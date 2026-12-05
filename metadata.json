@@ -1,0 +1,6 @@
+{
+  "name": "AUVYQ Crypto Trading Bot",
+  "description": "Crypto paper trading, real-time market bot engine, demo API developer sandbox, and live market exchange integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

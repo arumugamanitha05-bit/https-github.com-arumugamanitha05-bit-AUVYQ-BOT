@@ -1,0 +1,977 @@
+{
+  "entities": {
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Trusted registry of Super Admin accounts authorized to moderate users.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the administrator.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "UID or system identifier that granted admin privileges.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "grantedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Registered trader account with verification status, RBAC role, moderation state, and referral metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Trader display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Account email address (PII).",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether the user's email address is verified."
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["password", "google"],
+          "description": "Authentication provider used during registration."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["USER", "SUPER_ADMIN"],
+          "description": "Role-based access control tier."
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["PENDING_APPROVAL", "APPROVED", "SUSPENDED", "DEACTIVATED", "BLOCKED"],
+          "description": "Super Admin moderation lifecycle state."
+        },
+        "statusReason": {
+          "type": "string",
+          "description": "Optional reason provided by Super Admin for suspend, deactivate, or block actions.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "referralCode": {
+          "type": "string",
+          "description": "User's unique referral invite code.",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "referredByCode": {
+          "type": "string",
+          "description": "Referral code entered at registration time, or empty string.",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "referralPoints": {
+          "type": "number",
+          "description": "Total referral points earned through verified registrations."
+        },
+        "paperBalance": {
+          "type": "number",
+          "description": "Simulated paper trading USDT balance."
+        },
+        "demoBalance": {
+          "type": "number",
+          "description": "Demo API sandbox USDT balance."
+        },
+        "liveBalance": {
+          "type": "number",
+          "description": "Tracked live market USDT balance."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last account update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "emailVerified",
+        "authProvider",
+        "role",
+        "accountStatus",
+        "statusReason",
+        "referralCode",
+        "referredByCode",
+        "referralPoints",
+        "paperBalance",
+        "demoBalance",
+        "liveBalance",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Non-PII referral code mapping to resolve referrer UID during new user registration.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Referral code matching document ID.",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the user who owns this referral code.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Public display name of the referrer.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when referral code was registered."
+        }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    },
+    "ReferralSignupRecord": {
+      "title": "ReferralSignupRecord",
+      "description": "Audited record of a completed friend registration via referral code.",
+      "type": "object",
+      "properties": {
+        "referralId": {
+          "type": "string",
+          "description": "Unique identifier matching referee UID to enforce 1 claim per account.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerCode": {
+          "type": "string",
+          "description": "Referral code used during signup.",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "referrerUid": {
+          "type": "string",
+          "description": "UID of the referring user (empty if unresolved).",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "refereeUid": {
+          "type": "string",
+          "description": "UID of the newly registered user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "refereeName": {
+          "type": "string",
+          "description": "Display name of the newly registered user.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "refereeEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Email of the newly registered user.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "pointsAwarded": {
+          "type": "number",
+          "description": "Referral points credited upon registration."
+        },
+        "bonusUsdtAwarded": {
+          "type": "number",
+          "description": "USDT bonus credited upon registration."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["REGISTERED", "REWARD_CLAIMED"],
+          "description": "Status of the referral registration reward."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the referral signup."
+        }
+      },
+      "required": [
+        "referralId",
+        "referrerCode",
+        "referrerUid",
+        "refereeUid",
+        "refereeName",
+        "refereeEmail",
+        "pointsAwarded",
+        "bonusUsdtAwarded",
+        "status",
+        "createdAt"
+      ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable log of Super Admin moderation actions (Approve, Suspend, Deactivate, Block).",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "description": "Unique log identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "description": "Super Admin UID performing the moderation action.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Super Admin email.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "targetUid": {
+          "type": "string",
+          "description": "Target user UID being moderated.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Target user email.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "enum": ["APPROVED", "SUSPENDED", "DEACTIVATED", "BLOCKED", "PROMOTED_ADMIN"],
+          "description": "Moderation state transition applied."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Audit note or moderation reason.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of moderation event."
+        }
+      },
+      "required": [
+        "logId",
+        "actorUid",
+        "actorEmail",
+        "targetUid",
+        "targetEmail",
+        "action",
+        "reason",
+        "createdAt"
+      ]
+    },
+    "PaymentWalletMethod": {
+      "title": "PaymentWalletMethod",
+      "description": "User linked payment method, crypto wallet address, exchange pay ID, or bank account.",
+      "type": "object",
+      "properties": {
+        "walletId": {
+          "type": "string",
+          "description": "Unique wallet method identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "description": "Display label for this wallet or payment method.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "methodType": {
+          "type": "string",
+          "enum": ["CRYPTO_WALLET", "EXCHANGE_PAY", "BANK_ACCOUNT", "CARD"],
+          "description": "Category of payment method."
+        },
+        "networkOrProvider": {
+          "type": "string",
+          "description": "Network or provider name such as TRC20, ERC20, BEP20, Binance Pay, or Bank Wire.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "addressOrNumber": {
+          "type": "string",
+          "description": "Wallet address, pay ID, or masked account/card number.",
+          "minLength": 4,
+          "maxLength": 160
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USDT", "BTC", "ETH", "USDC", "USD", "LKR"],
+          "description": "Primary settlement currency."
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "Whether this is the default withdrawal/deposit method."
+        },
+        "isVerified": {
+          "type": "boolean",
+          "description": "Verification indicator for the payment method."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when payment method was added."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when payment method was last updated."
+        }
+      },
+      "required": [
+        "walletId",
+        "uid",
+        "label",
+        "methodType",
+        "networkOrProvider",
+        "addressOrNumber",
+        "currency",
+        "isDefault",
+        "isVerified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExchangeTransferRecord": {
+      "title": "ExchangeTransferRecord",
+      "description": "Record of wallet deposit, withdrawal, or internal exchange transfer executed from Profile.",
+      "type": "object",
+      "properties": {
+        "transferId": {
+          "type": "string",
+          "description": "Unique transfer identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["DEPOSIT_TO_BOT", "WITHDRAW_TO_WALLET", "EXCHANGE_INTERNAL"],
+          "description": "Direction of fund transfer."
+        },
+        "fromAccount": {
+          "type": "string",
+          "description": "Source wallet or trading balance label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "toAccount": {
+          "type": "string",
+          "description": "Destination wallet or trading balance label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "walletId": {
+          "type": "string",
+          "description": "Optional linked wallet ID or empty string.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "asset": {
+          "type": "string",
+          "enum": ["USDT", "BTC", "ETH", "USDC"],
+          "description": "Transferred asset symbol."
+        },
+        "network": {
+          "type": "string",
+          "description": "Settlement network or INTERNAL.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "amount": {
+          "type": "number",
+          "description": "Transfer amount in asset/USDT."
+        },
+        "fee": {
+          "type": "number",
+          "description": "Network or transfer fee."
+        },
+        "txHash": {
+          "type": "string",
+          "description": "Transaction hash or internal settlement ID.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["COMPLETED", "PROCESSING", "FAILED"],
+          "description": "Transfer completion state."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional user memo.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when transfer was recorded."
+        }
+      },
+      "required": [
+        "transferId",
+        "uid",
+        "direction",
+        "fromAccount",
+        "toAccount",
+        "walletId",
+        "asset",
+        "network",
+        "amount",
+        "fee",
+        "txHash",
+        "status",
+        "note",
+        "createdAt"
+      ]
+    },
+    "TradingBotDoc": {
+      "title": "TradingBotDoc",
+      "description": "Persisted crypto trading bot configuration, open position state, and counters.",
+      "type": "object",
+      "properties": {
+        "botId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pair": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "strategy": {
+          "type": "string",
+          "enum": ["REAL_SMART_CONFLUENCE", "GRID", "DCA", "RSI_MOMENTUM", "MACD_CROSS", "AI_ADAPTIVE", "FUTURES_GRID", "SCALP"]
+        },
+        "mode": { "type": "string", "enum": ["PAPER", "DEMO", "LIVE"] },
+        "status": { "type": "string", "enum": ["RUNNING", "PAUSED", "STOPPED"] },
+        "createdTime": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "startedAt": { "type": "string", "minLength": 0, "maxLength": 64, "description": "UTC ISO-8601 timestamp when bot started running." },
+        "lastActivityAt": { "type": "string", "minLength": 0, "maxLength": 64, "description": "UTC ISO-8601 timestamp of last bot activity." },
+        "totalPnL": { "type": "number" },
+        "pnlPercent": { "type": "number" },
+        "winCount": { "type": "number" },
+        "lossCount": { "type": "number" },
+        "tradesExecuted": { "type": "number" },
+        "activeOrdersCount": { "type": "number" },
+        "investmentAmount": { "type": "number" },
+        "takeProfitPercent": { "type": "number" },
+        "stopLossPercent": { "type": "number" },
+        "config": { "type": "object" },
+        "openPosition": { "type": "object" },
+        "activeGridOrders": { "type": "array" },
+        "runtimeState": { "type": "object" },
+        "recentLogs": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "botId", "uid", "name", "pair", "strategy", "mode", "status", "createdTime",
+        "totalPnL", "pnlPercent", "winCount", "lossCount", "tradesExecuted", "activeOrdersCount",
+        "investmentAmount", "takeProfitPercent", "stopLossPercent", "config", "recentLogs",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "TradingOrderDoc": {
+      "title": "TradingOrderDoc",
+      "description": "Persisted spot/paper trading order execution record including fees and simulated order-book slippage.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "botId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "symbol": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "side": { "type": "string", "enum": ["BUY", "SELL"] },
+        "type": { "type": "string", "enum": ["MARKET", "LIMIT", "STOP_LOSS", "TAKE_PROFIT"] },
+        "price": { "type": "number" },
+        "amount": { "type": "number" },
+        "total": { "type": "number" },
+        "fee": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "PARTIALLY_FILLED", "FILLED", "CANCELED", "EXPIRED"] },
+        "isDemo": { "type": "boolean" },
+        "mode": { "type": "string", "enum": ["PAPER", "DEMO", "LIVE"] },
+        "outcome": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "pnl": { "type": "number" },
+        "requestedQuantity": { "type": "number" },
+        "filledQuantity": { "type": "number" },
+        "remainingQuantity": { "type": "number" },
+        "requestedPrice": { "type": "number" },
+        "averageFillPrice": { "type": "number" },
+        "slippageCostUsdt": { "type": "number" },
+        "spreadPercentAtExecution": { "type": "number" },
+        "reason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "timestamp": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "entryTimestamp": { "type": "string", "minLength": 0, "maxLength": 64, "description": "UTC ISO-8601 timestamp when the trade/position entered." },
+        "exitTimestamp": { "type": "string", "minLength": 0, "maxLength": 64, "description": "UTC ISO-8601 timestamp when the trade/position exited." },
+        "isTestWalletOrder": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderId", "uid", "botId", "symbol", "side", "type", "price", "amount", "total", "fee",
+        "status", "isDemo", "mode", "outcome", "pnl", "requestedQuantity", "filledQuantity",
+        "remainingQuantity", "requestedPrice", "averageFillPrice", "slippageCostUsdt",
+        "spreadPercentAtExecution", "reason", "timestamp", "isTestWalletOrder", "createdAt", "updatedAt"
+      ]
+    },
+    "IsolatedTestWalletDoc": {
+      "title": "IsolatedTestWalletDoc",
+      "description": "Isolated Step 4 $100 USDT Paper Trading Test Wallet state including Bot A ($40), Bot B ($30), protected $30 reserve, and 3-loss circuit breaker state.",
+      "type": "object",
+      "properties": {
+        "testWalletId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "initialBalanceUsdt": { "type": "number" },
+        "unallocatedReserveFloorUsdt": { "type": "number" },
+        "totalCash": { "type": "number" },
+        "availableUsdt": { "type": "number" },
+        "reservedUsdt": { "type": "number" },
+        "realizedPnl": { "type": "number" },
+        "totalFeesPaid": { "type": "number" },
+        "holdings": { "type": "object" },
+        "cashReservations": { "type": "object" },
+        "bots": { "type": "array" },
+        "protection": { "type": "object" },
+        "ordersCount": { "type": "number" },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "testWalletId", "uid", "label", "initialBalanceUsdt", "unallocatedReserveFloorUsdt",
+        "totalCash", "availableUsdt", "reservedUsdt", "realizedPnl", "totalFeesPaid",
+        "holdings", "cashReservations", "bots", "protection", "ordersCount",
+        "createdAtIso", "updatedAtIso", "createdAt", "updatedAt"
+      ]
+    },
+    "WalletSnapshotDoc": {
+      "title": "WalletSnapshotDoc",
+      "description": "Persisted per-mode Spot WalletAccounting snapshot with cash, reservations, holdings, and recent ledger entries.",
+      "type": "object",
+      "properties": {
+        "modeId": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "enum": ["PAPER", "DEMO", "LIVE"] },
+        "initialDeposit": { "type": "number" },
+        "totalCash": { "type": "number" },
+        "availableUsdt": { "type": "number" },
+        "reservedUsdt": { "type": "number" },
+        "realizedPnl": { "type": "number" },
+        "totalFeesPaid": { "type": "number" },
+        "holdings": { "type": "object" },
+        "cashReservations": { "type": "object" },
+        "recentLedger": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "modeId", "uid", "mode", "initialDeposit", "totalCash", "availableUsdt",
+        "reservedUsdt", "realizedPnl", "totalFeesPaid", "holdings", "cashReservations",
+        "recentLedger", "createdAt", "updatedAt"
+      ]
+    },
+    "AiChatSessionDoc": {
+      "title": "AiChatSessionDoc",
+      "description": "Persisted AUVYQ AI Assistant conversation history per user.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messages": { "type": "array" },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "resetAtIso": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "uid", "messages", "updatedAtIso", "createdAt", "updatedAt"]
+    },
+    "SharedBotStrategy": {
+      "title": "SharedBotStrategy",
+      "description": "Publicly copyable, PII-free strategy snapshot published by an approved trader for Copy Trading.",
+      "type": "object",
+      "properties": {
+        "shareId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sourceBotId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "pair": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "strategy": {
+          "type": "string",
+          "enum": ["REAL_SMART_CONFLUENCE", "GRID", "DCA", "RSI_MOMENTUM", "MACD_CROSS", "AI_ADAPTIVE", "FUTURES_GRID", "SCALP"]
+        },
+        "marketType": { "type": "string", "enum": ["SPOT", "FUTURES"] },
+        "mode": { "type": "string", "enum": ["PAPER"] },
+        "pnlPercent": { "type": "number" },
+        "totalPnL": { "type": "number" },
+        "winRate": { "type": "number" },
+        "tradesExecuted": { "type": "number" },
+        "config": { "type": "object" },
+        "copyCount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shareId", "ownerUid", "ownerDisplayName", "sourceBotId", "title", "description",
+        "pair", "strategy", "marketType", "mode", "pnlPercent", "totalPnL", "winRate",
+        "tradesExecuted", "config", "copyCount", "isPublic", "createdAtIso", "updatedAtIso",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Real-time community feed post shared across approved traders (PII-free; media attachments stored via server media URLs).",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "content": { "type": "string", "minLength": 0, "maxLength": 3000 },
+        "pair": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "hasPnl": { "type": "boolean" },
+        "pnlPercent": { "type": "number" },
+        "tag": { "type": "string", "enum": ["PROFIT", "STRATEGY", "ANALYSIS", "GENERAL"] },
+        "attachments": { "type": "array" },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "postId", "authorUid", "authorName", "authorHandle", "content", "pair", "hasPnl",
+        "pnlPercent", "tag", "attachments", "likesCount", "commentsCount", "isPublic",
+        "createdAtIso", "updatedAtIso", "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityComment": {
+      "title": "CommunityComment",
+      "description": "Real-time member reply on a community post.",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "isPublic": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "commentId", "postId", "authorUid", "authorName", "text", "isPublic",
+        "createdAtIso", "createdAt"
+      ]
+    },
+    "CommunityPostLike": {
+      "title": "CommunityPostLike",
+      "description": "Per-user atomic like marker document preventing duplicate likes.",
+      "type": "object",
+      "properties": {
+        "likeUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["likeUid", "postId", "uid", "createdAt"]
+    },
+    "PlatformProgramConfig": {
+      "title": "PlatformProgramConfig",
+      "description": "Super Admin managed global referral reward parameters and bot subscription payment offer details (zero PII).",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referralEnabled": { "type": "boolean" },
+        "pointsPerReferral": { "type": "number" },
+        "bonusUsdtPerReferral": { "type": "number" },
+        "redeemPointsCost": { "type": "number" },
+        "redeemBonusUsdt": { "type": "number" },
+        "referralPromoText": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "offerActive": { "type": "boolean" },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "billingCycleLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "regularPriceUsd": { "type": "number" },
+        "offerPriceUsd": { "type": "number" },
+        "offerBadge": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "offerDescription": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "paymentInstructions": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "paymentContact": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "copyTradeProfitSplit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "updatedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "configId", "referralEnabled", "pointsPerReferral", "bonusUsdtPerReferral",
+        "redeemPointsCost", "redeemBonusUsdt", "referralPromoText", "offerActive",
+        "planName", "billingCycleLabel", "regularPriceUsd", "offerPriceUsd", "offerBadge",
+        "offerDescription", "paymentInstructions", "paymentContact", "copyTradeProfitSplit",
+        "updatedByEmail", "updatedAtIso", "updatedAt"
+      ]
+    },
+    "UserNotificationPrefs": {
+      "title": "UserNotificationPrefs",
+      "description": "Owner-only notification & Telegram alert configuration synced across sessions and devices.",
+      "type": "object",
+      "properties": {
+        "prefId": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramEnabled": { "type": "boolean" },
+        "telegramBotToken": { "type": "string", "minLength": 0, "maxLength": 180 },
+        "telegramChatId": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "telegramWebhook": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "tradeExecuted": { "type": "boolean" },
+        "stopLossTriggered": { "type": "boolean" },
+        "botErrorAlert": { "type": "boolean" },
+        "botStoppedAlert": { "type": "boolean" },
+        "dailyPnLSummary": { "type": "boolean" },
+        "soundEnabled": { "type": "boolean" },
+        "priceMoveAlertEnabled": { "type": "boolean" },
+        "priceMoveThresholdPct": { "type": "number" },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "prefId", "uid", "telegramEnabled", "telegramBotToken", "telegramChatId",
+        "telegramWebhook", "tradeExecuted", "stopLossTriggered", "botErrorAlert",
+        "botStoppedAlert", "dailyPnLSummary", "soundEnabled", "priceMoveAlertEnabled",
+        "priceMoveThresholdPct", "updatedAtIso", "createdAt", "updatedAt"
+      ]
+    },
+    "TournamentDoc": {
+      "title": "TournamentDoc",
+      "description": "Publicly visible trading tournament definition with mode scope, scoring metric, schedule, prize label, and atomic participant count (zero PII).",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "isOfficial": { "type": "boolean" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "mode": { "type": "string", "enum": ["PAPER", "DEMO", "LIVE"] },
+        "marketScope": { "type": "string", "enum": ["ALL", "FUTURES", "SPOT", "FOREX", "BINARY_OTC", "CURRENCIES", "LOCAL_SHARES"] },
+        "tradingType": { "type": "string", "enum": ["ALL", "MANUAL_ONLY", "BOT_ONLY"] },
+        "scoringMetric": { "type": "string", "enum": ["ROI_PCT", "NET_PNL", "WIN_RATE"] },
+        "status": { "type": "string", "enum": ["UPCOMING", "ACTIVE", "ENDED"] },
+        "prizeLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "maxParticipants": { "type": "number" },
+        "participantCount": { "type": "number" },
+        "minTradesToQualify": { "type": "number" },
+        "startAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "endAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "winnerUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "winnerName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "isPublic": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tournamentId", "hostUid", "hostName", "isOfficial", "title", "description",
+        "mode", "marketScope", "scoringMetric", "status", "prizeLabel", "maxParticipants",
+        "participantCount", "minTradesToQualify", "startAtIso", "endAtIso", "winnerUid",
+        "winnerName", "isPublic", "createdAtIso", "updatedAtIso", "createdAt", "updatedAt"
+      ]
+    },
+    "TournamentEntryDoc": {
+      "title": "TournamentEntryDoc",
+      "description": "Participant registration and real-time leaderboard stats synced from actual bot and trade results (zero PII).",
+      "type": "object",
+      "properties": {
+        "entryUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "isPublic": { "type": "boolean" },
+        "joinedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "baselineRealizedPnl": { "type": "number" },
+        "baselineTradesCount": { "type": "number" },
+        "baselineWinCount": { "type": "number" },
+        "baselineLossCount": { "type": "number" },
+        "capitalBase": { "type": "number" },
+        "realizedPnl": { "type": "number" },
+        "roiPercent": { "type": "number" },
+        "winRate": { "type": "number" },
+        "tradesCount": { "type": "number" },
+        "winCount": { "type": "number" },
+        "lossCount": { "type": "number" },
+        "activeBotsCount": { "type": "number" },
+        "bestPair": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "lastSyncedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "entryUid", "tournamentId", "uid", "displayName", "isPublic", "joinedAtIso",
+        "baselineRealizedPnl", "baselineTradesCount", "baselineWinCount", "baselineLossCount",
+        "capitalBase", "realizedPnl", "roiPercent", "winRate", "tradesCount", "winCount",
+        "lossCount", "activeBotsCount", "bestPair", "lastSyncedAtIso", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Trusted administrator lookup collection."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User authentication profiles, verification status, moderation status, and wallet balances."
+    },
+    "/users/{uid}/wallets/{walletId}": {
+      "schema": { "$ref": "#/entities/PaymentWalletMethod" },
+      "description": "User's linked payment methods and crypto wallets."
+    },
+    "/users/{uid}/transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/ExchangeTransferRecord" },
+      "description": "User's deposit, withdrawal, and exchange transfer history."
+    },
+    "/users/{uid}/tradingBots/{botId}": {
+      "schema": { "$ref": "#/entities/TradingBotDoc" },
+      "description": "User's persisted algorithmic trading bots and configs."
+    },
+    "/users/{uid}/tradingOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/TradingOrderDoc" },
+      "description": "User's persisted Spot Paper trading orders (and isolated test wallet orders flagged by isTestWalletOrder)."
+    },
+    "/users/{uid}/testWallets/{testWalletId}": {
+      "schema": { "$ref": "#/entities/IsolatedTestWalletDoc" },
+      "description": "Isolated Step 4 $100 USDT Paper Trading Test Wallet state."
+    },
+    "/users/{uid}/walletSnapshots/{modeId}": {
+      "schema": { "$ref": "#/entities/WalletSnapshotDoc" },
+      "description": "Per-mode WalletAccount cash, holdings, reservations, and bounded ledger summary."
+    },
+    "/users/{uid}/aiChats/{chatId}": {
+      "schema": { "$ref": "#/entities/AiChatSessionDoc" },
+      "description": "User's persistent AUVYQ AI Copilot conversation history."
+    },
+    "/users/{uid}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserNotificationPrefs" },
+      "description": "Owner-isolated Telegram credentials and notification trigger preferences."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Public-safe exact-lookup mapping from referral code to owner UID."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralSignupRecord" },
+      "description": "Referral registration events keyed by referee UID."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Super Admin moderation audit trail."
+    },
+    "/sharedStrategies/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedBotStrategy" },
+      "description": "Community-shared, PII-free algorithmic bot strategy snapshots available for 1-click Copy Trading."
+    },
+    "/communityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Real-time community posts, trading discussions, and media URL references shared across all approved members."
+    },
+    "/communityPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CommunityComment" },
+      "description": "Real-time member comments under a community post."
+    },
+    "/communityPosts/{postId}/likes/{likeUid}": {
+      "schema": { "$ref": "#/entities/CommunityPostLike" },
+      "description": "Per-user like marker document keyed by voter UID."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformProgramConfig" },
+      "description": "Super Admin managed global referral rewards and bot subscription payment offer configuration."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/TournamentDoc" },
+      "description": "Publicly visible trading tournaments with real-time participant counts and winner declarations."
+    },
+    "/tournaments/{tournamentId}/entries/{entryUid}": {
+      "schema": { "$ref": "#/entities/TournamentEntryDoc" },
+      "description": "Real-time participant leaderboard entries keyed by trader UID."
+    }
+  }
+}

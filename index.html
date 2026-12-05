@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AUVYQ - Crypto Trading Bot & Demo API Engine</title>
+    <meta name="description" content="Crypto paper trading, automated bot engine, demo API developer sandbox, and live market exchange integration." />
+    <meta property="og:title" content="AUVYQ - Crypto Trading Bot & Demo API Engine" />
+    <meta property="og:description" content="Crypto paper trading, automated bot engine, demo API developer sandbox, and live market exchange integration." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#020617" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="AUVYQ Bot" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400..700;1,400..700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  </head>
+  <body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-emerald-500/30 selection:text-emerald-300">
+    <div id="root"></div>
+    <script>
+      (function () {
+        var root = document.getElementById('root');
+        if (!root) return;
+        var recovered = false;
+
+        function hasMounted() {
+          return root.childElementCount > 0;
+        }
+
+        function clearAndReload(force) {
+          try {
+            if (!force && sessionStorage.getItem('auvyq_boot_recover') === '1') {
+              renderFallbackCard();
+              return;
+            }
+            sessionStorage.setItem('auvyq_boot_recover', '1');
+          } catch (e) {}
+
+          var tasks = [];
+          try {
+            if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                })
+              );
+            }
+            if ('caches' in window && caches.keys) {
+              tasks.push(
+                caches.keys().then(function (keys) {
+                  return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+                })
+              );
+            }
+          } catch (e) {}
+
+          Promise.all(tasks)
+            .catch(function () {})
+            .finally(function () {
+              window.location.reload();
+            });
+        }
+
+        function renderFallbackCard() {
+          if (hasMounted() || recovered) return;
+          recovered = true;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#020617;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif;">' +
+              '<div style="max-width:420px;width:100%;background:#0f172a;border:1px solid #334155;border-radius:16px;padding:24px;text-align:center;">' +
+                '<div style="font-size:18px;font-weight:700;color:#ffffff;margin-bottom:8px;">AUVYQ App Update Required</div>' +
+                '<p style="font-size:13px;color:#94a3b8;line-height:1.5;margin:0 0 18px 0;">A cached version prevented the screen from loading cleanly. Tap below to refresh the latest build.</p>' +
+                '<button id="auvyq-recover-btn" type="button" style="width:100%;padding:12px 16px;border:none;border-radius:10px;background:#10b981;color:#020617;font-weight:700;font-size:14px;cursor:pointer;">Clear Cache & Reload</button>' +
+              '</div>' +
+            '</div>';
+          var btn = document.getElementById('auvyq-recover-btn');
+          if (btn) {
+            btn.addEventListener('click', function () {
+              try { sessionStorage.removeItem('auvyq_boot_recover'); } catch (e) {}
+              clearAndReload(true);
+            });
+          }
+        }
+
+        function onBootFailure() {
+          if (hasMounted() || recovered) return;
+          setTimeout(function () {
+            if (!hasMounted()) clearAndReload(false);
+          }, 1200);
+        }
+
+        window.addEventListener('error', onBootFailure, true);
+        window.addEventListener('unhandledrejection', onBootFailure);
+
+        var watchdog = setInterval(function () {
+          if (hasMounted()) {
+            clearInterval(watchdog);
+            window.removeEventListener('error', onBootFailure, true);
+            window.removeEventListener('unhandledrejection', onBootFailure);
+            try { sessionStorage.removeItem('auvyq_boot_recover'); } catch (e) {}
+          }
+        }, 400);
+
+        setTimeout(function () {
+          if (!hasMounted()) {
+            clearInterval(watchdog);
+            clearAndReload(false);
+          }
+        }, 10000);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
