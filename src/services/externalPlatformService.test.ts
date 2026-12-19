@@ -4,10 +4,23 @@ import {
   buildConsolidatedProfitSummary,
   calculateMt5FloatingPnl,
   closeMt5Trade,
+  createDefaultExternalPlatformsState,
   settleBinaryTrade,
 } from './externalPlatformService';
 import { ExternalTradeRecord } from '../types/navigation';
 import { BotModel, Order } from '../types/trading';
+
+test('createDefaultExternalPlatformsState starts DEMO and LIVE balances at 0 without dummy configs', () => {
+  const state = createDefaultExternalPlatformsState();
+  assert.equal(state.balances.MT5.DEMO, 0);
+  assert.equal(state.balances.MT5.LIVE, 0);
+  assert.equal(state.balances.QUOTEX.DEMO, 0);
+  assert.equal(state.balances.QUOTEX.LIVE, 0);
+  assert.equal(state.balances.POCKET_OPTION.DEMO, 0);
+  assert.equal(state.balances.POCKET_OPTION.LIVE, 0);
+  assert.equal(state.configs.MT5.DEMO.serverName, '');
+  assert.ok(state.balances.MT5.PAPER > 0);
+});
 
 test('settleBinaryTrade settles winning CALL and losing PUT accurately with payout', () => {
   const callTrade: ExternalTradeRecord = {
@@ -172,3 +185,71 @@ test('buildConsolidatedProfitSummary aggregates Crypto Futures, Spot, MT5, Quote
   assert.equal(summary.overallWinRate, 75);
   assert.equal(summary.bestPlatform?.id, 'CRYPTO_FUTURES');
 });
+
+test('buildConsolidatedProfitSummary isolates DEMO mode PnL from PAPER and LIVE history', () => {
+  const orders: Order[] = [
+    {
+      id: 'ord_paper_1',
+      botId: 'bot_spot_paper',
+      symbol: 'SOL/USDT',
+      side: 'SELL',
+      type: 'TAKE_PROFIT',
+      price: 180,
+      amount: 1,
+      total: 180,
+      fee: 0.1,
+      status: 'FILLED',
+      timestamp: new Date().toISOString(),
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'WIN',
+      pnl: 171.13,
+    },
+    {
+      id: 'ord_live_no_mode',
+      botId: 'bot_spot_live',
+      symbol: 'BTC/USDT',
+      side: 'SELL',
+      type: 'TAKE_PROFIT',
+      price: 90000,
+      amount: 0.01,
+      total: 900,
+      fee: 0.5,
+      status: 'FILLED',
+      timestamp: new Date().toISOString(),
+      isDemo: false,
+      outcome: 'WIN',
+      pnl: 50,
+    },
+  ];
+
+  const demoSummary = buildConsolidatedProfitSummary({
+    bots: [],
+    orders,
+    externalTrades: [],
+    modeFilter: 'DEMO',
+  });
+  assert.equal(demoSummary.totalRealizedPnl, 0);
+  assert.equal(demoSummary.totalTrades, 0);
+  assert.equal(demoSummary.totalWins, 0);
+  assert.equal(demoSummary.totalLosses, 0);
+
+  const paperSummary = buildConsolidatedProfitSummary({
+    bots: [],
+    orders,
+    externalTrades: [],
+    modeFilter: 'PAPER',
+  });
+  assert.equal(paperSummary.totalRealizedPnl, 171.13);
+  assert.equal(paperSummary.totalTrades, 1);
+
+  const liveSummary = buildConsolidatedProfitSummary({
+    bots: [],
+    orders,
+    externalTrades: [],
+    modeFilter: 'LIVE',
+  });
+  assert.equal(liveSummary.totalRealizedPnl, 50);
+  assert.equal(liveSummary.totalTrades, 1);
+});
+

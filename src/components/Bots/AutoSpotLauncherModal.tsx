@@ -130,9 +130,17 @@ export const AutoSpotLauncherModal: React.FC<AutoSpotLauncherModalProps> = ({
   const [isScanning, setIsScanning] = useState<boolean>(false);
 
   const [desiredCount, setDesiredCount] = useState<number>(pilotConfig?.maxConcurrentBots || 3);
-  const [capitalPerBot, setCapitalPerBot] = useState<number>(
-    pilotConfig?.capitalPerBot || Math.min(1000, Math.max(100, Math.floor((availableBalance || 1000) / 4)))
-  );
+  const [capitalPerBot, setCapitalPerBot] = useState<number>(() => {
+    if (mode !== 'PAPER' && availableBalance <= 0) return 0;
+    if (pilotConfig?.capitalPerBot && (mode === 'PAPER' || availableBalance >= pilotConfig.capitalPerBot)) {
+      return pilotConfig.capitalPerBot;
+    }
+    return availableBalance > 0
+      ? Math.min(1000, Math.max(50, Math.floor(availableBalance / 4)))
+      : mode === 'PAPER'
+      ? 500
+      : 0;
+  });
   const [strategyPreference, setStrategyPreference] = useState<AutoSpotPilotConfig['strategyPreference']>(
     pilotConfig?.strategyPreference || 'AUTO'
   );
@@ -169,12 +177,18 @@ export const AutoSpotLauncherModal: React.FC<AutoSpotLauncherModalProps> = ({
       setScanSource(res.source);
       setScannedPairsCount(res.scannedPairs);
 
-      const maxAffordable = Math.floor(Math.max(0, availableBalance) / Math.max(50, capitalPerBot));
-      const autoLimit = Math.min(countToPick, Math.max(1, maxAffordable || countToPick));
-      const autoPicked = res.candidates
-        .filter((c) => !runningSpotPairs.has(c.symbol))
-        .slice(0, autoLimit)
-        .map((c) => c.symbol);
+      const effectiveCap = mode === 'PAPER' ? Math.max(50, capitalPerBot || 500) : Math.max(50, capitalPerBot || 0);
+      const maxAffordable = availableBalance > 0 ? Math.floor(availableBalance / effectiveCap) : 0;
+      const autoLimit =
+        mode !== 'PAPER' && availableBalance < 50
+          ? 0
+          : Math.min(countToPick, Math.max(1, maxAffordable || countToPick));
+      const autoPicked = autoLimit > 0
+        ? res.candidates
+            .filter((c) => !runningSpotPairs.has(c.symbol))
+            .slice(0, autoLimit)
+            .map((c) => c.symbol)
+        : [];
       setSelectedSymbols(autoPicked);
     } finally {
       setIsScanning(false);
@@ -186,20 +200,30 @@ export const AutoSpotLauncherModal: React.FC<AutoSpotLauncherModalProps> = ({
       setCoinSearch('');
       setCoinLookupError(null);
       setPilotEnabled(Boolean(pilotConfig?.enabled));
-      if (pilotConfig?.capitalPerBot) setCapitalPerBot(pilotConfig.capitalPerBot);
+      if (mode !== 'PAPER' && availableBalance <= 0) {
+        setCapitalPerBot(0);
+      } else if (pilotConfig?.capitalPerBot) {
+        setCapitalPerBot(pilotConfig.capitalPerBot);
+      } else if (mode === 'PAPER' && capitalPerBot <= 0) {
+        setCapitalPerBot(Math.min(1000, Math.max(100, Math.floor((availableBalance || 1000) / 4))));
+      }
       if (pilotConfig?.maxConcurrentBots) setDesiredCount(pilotConfig.maxConcurrentBots);
       if (pilotConfig?.strategyPreference) setStrategyPreference(pilotConfig.strategyPreference);
       runScan(pilotConfig?.strategyPreference || strategyPreference, pilotConfig?.maxConcurrentBots || desiredCount);
     }
-  }, [isOpen]);
+  }, [isOpen, mode, availableBalance]);
 
   if (!isOpen) return null;
 
-  const safeCapital = Math.max(50, Number(capitalPerBot) || 500);
+  const safeCapital =
+    mode === 'PAPER'
+      ? Math.max(50, Number(capitalPerBot) || 500)
+      : Math.max(0, Number(capitalPerBot) || 0);
   const requiresExchangeKey = mode === 'LIVE' || mode === 'DEMO';
   const missingExchangeKey = requiresExchangeKey && !connectedExchangeName;
   const totalRequiredUsdt = selectedSymbols.length * safeCapital;
-  const insufficientBalance = availableBalance < 50 || totalRequiredUsdt > availableBalance + 0.01;
+  const insufficientBalance =
+    availableBalance < 50 || safeCapital < 50 || totalRequiredUsdt > availableBalance + 0.01;
 
   const handleDesiredCountChange = (count: number) => {
     setDesiredCount(count);
@@ -386,10 +410,12 @@ export const AutoSpotLauncherModal: React.FC<AutoSpotLauncherModalProps> = ({
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
-                  min={50}
+                  min={mode === 'PAPER' ? 50 : 0}
                   step={50}
                   value={capitalPerBot}
-                  onChange={(e) => setCapitalPerBot(Math.max(50, Number(e.target.value) || 50))}
+                  onChange={(e) =>
+                    setCapitalPerBot(Math.max(mode === 'PAPER' ? 50 : 0, Number(e.target.value) || 0))
+                  }
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white font-bold focus:outline-none focus:border-emerald-500"
                 />
                 {[250, 500, 1000].map((preset) => (

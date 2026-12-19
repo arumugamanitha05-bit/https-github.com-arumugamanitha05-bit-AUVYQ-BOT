@@ -25,10 +25,12 @@ import {
   Tag,
   CreditCard,
   RotateCcw,
+  Trash2,
 } from 'lucide-react';
 import {
   AccountStatus,
   AdminAuditLogRecord,
+  EmailRegistrationLockRecord,
   FirebaseUserAccount,
   PlatformProgramConfig,
 } from '../../types/trading';
@@ -37,7 +39,13 @@ import {
   PLATFORM_CONFIG_BOUNDS,
   savePlatformConfig,
 } from '../../services/platformConfigService';
-import { moderateUserAccount, promoteUserRole } from '../../services/authService';
+import {
+  evaluateEmailApprovalEligibility,
+  moderateUserAccount,
+  normalizeEmailAddress,
+  promoteUserRole,
+  deleteUserAccount,
+} from '../../services/authService';
 import {
   AdminInspectedUserDetails,
   adminUpdateUserBalances,
@@ -49,6 +57,7 @@ import { Language } from '../../services/languageService';
 interface SuperAdminPanelProps {
   currentAdmin: FirebaseUserAccount;
   users: FirebaseUserAccount[];
+  emailLocks?: EmailRegistrationLockRecord[];
   auditLogs: AdminAuditLogRecord[];
   platformConfig?: PlatformProgramConfig;
   initialWorkspaceTab?: AdminWorkspaceTab;
@@ -71,6 +80,7 @@ const PRESET_REASONS: Record<'APPROVED' | 'SUSPENDED' | 'DEACTIVATED' | 'BLOCKED
 export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
   currentAdmin,
   users,
+  emailLocks = [],
   auditLogs,
   platformConfig = DEFAULT_PLATFORM_CONFIG,
   initialWorkspaceTab = 'USERS',
@@ -100,6 +110,11 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     user: FirebaseUserAccount;
     action: 'APPROVED' | 'SUSPENDED' | 'DEACTIVATED' | 'BLOCKED';
     reason: string;
+  } | null>(null);
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<{
+    user: FirebaseUserAccount;
+    reason: string;
+    releaseEmailLock: boolean;
   } | null>(null);
 
   // User Details Inspector state
@@ -208,11 +223,26 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
     );
   }, [auditLogs, selectedUser]);
 
+  const emailApprovalMap = useMemo(
+    () => evaluateEmailApprovalEligibility(users, emailLocks),
+    [users, emailLocks]
+  );
+
+  const selectedUserDecision = selectedUser ? emailApprovalMap[selectedUser.uid] : undefined;
+
   const executeModeration = async (
     targetUser: FirebaseUserAccount,
     action: 'APPROVED' | 'SUSPENDED' | 'DEACTIVATED' | 'BLOCKED',
     reason: string
   ) => {
+    if (action === 'APPROVED') {
+      const decision = emailApprovalMap[targetUser.uid];
+      if (decision && !decision.allowedToApprove) {
+        onNotify(`⚠️ ${isTa ? decision.blockReasonTa : decision.blockReasonEn}`);
+        return;
+      }
+    }
+
     setBusyUid(targetUser.uid);
     try {
       await moderateUserAccount({
@@ -220,6 +250,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
         targetUser,
         action,
         reason,
+        allUsers: users,
       });
       setPendingAction(null);
       onNotify(`✅ ${targetUser.displayName} (${targetUser.email}) -> ${action}`);
@@ -243,6 +274,51 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
       onNotify(`🛡️ Updated ${targetUser.displayName} role to ${nextRole}`);
     } catch (err) {
       onNotify(`❌ Role update failed: ${err instanceof Error ? err.message : 'Permission denied'}`);
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const requestDeleteUser = (targetUser: FirebaseUserAccount) => {
+    if (targetUser.uid === currentAdmin.uid) return;
+    setPendingDeleteUser({
+      user: targetUser,
+      reason: 'Account deleted permanently by Super Admin',
+      releaseEmailLock: false,
+    });
+  };
+
+  const confirmDeleteUser = async () => {
+    if (!pendingDeleteUser) return;
+    const { user: targetUser, reason, releaseEmailLock } = pendingDeleteUser;
+    if (targetUser.uid === currentAdmin.uid) {
+      setPendingDeleteUser(null);
+      return;
+    }
+    const targetNormEmail = normalizeEmailAddress(targetUser.email);
+    const remainingSameEmailUsers = users.filter(
+      (u) => u.uid !== targetUser.uid && normalizeEmailAddress(u.email) === targetNormEmail
+    );
+    setBusyUid(targetUser.uid);
+    try {
+      await deleteUserAccount({
+        actor: currentAdmin,
+        targetUser,
+        reason: reason.trim() || 'Account deleted permanently by Super Admin',
+        remainingSameEmailUsers,
+        releaseEmailLock,
+      });
+      if (selectedUid === targetUser.uid) {
+        setSelectedUid(null);
+      }
+      setPendingDeleteUser(null);
+      onNotify(
+        isTa
+          ? `🗑️ பயனர் ${targetUser.email} நிரந்தரமாக நீக்கப்பட்டார்.`
+          : `🗑️ User ${targetUser.email} deleted permanently.`
+      );
+    } catch (err) {
+      onNotify(`❌ Delete failed: ${err instanceof Error ? err.message : 'Permission denied'}`);
     } finally {
       setBusyUid(null);
     }
@@ -1079,6 +1155,15 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                     {filteredUsers.map((user) => {
                       const isSelected = user.uid === selectedUid;
                       const isBusy = busyUid === user.uid;
+                      const decision = emailApprovalMap[user.uid];
+                      const canApproveThisUser = decision ? decision.allowedToApprove : true;
+                      const isDuplicateEntry = Boolean(decision && decision.duplicateCount > 1 && !decision.isPrimaryRegistration);
+                      const canDeleteRow =
+                        user.uid !== currentAdmin.uid &&
+                        (user.accountStatus === 'SUSPENDED' ||
+                          user.accountStatus === 'DEACTIVATED' ||
+                          user.accountStatus === 'BLOCKED' ||
+                          isDuplicateEntry);
                       return (
                         <tr
                           key={user.uid}
@@ -1099,6 +1184,14 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                               </span>
                               {user.role === 'SUPER_ADMIN' && (
                                 <span className="text-[10px] font-mono text-purple-300">Admin</span>
+                              )}
+                              {!canApproveThisUser && user.accountStatus !== 'APPROVED' && (
+                                <span
+                                  className="text-[10px] font-mono text-amber-300"
+                                  title={isTa ? decision?.blockReasonTa : decision?.blockReasonEn}
+                                >
+                                  {isTa ? 'நகல்' : 'Duplicate'}
+                                </span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-400 truncate max-w-[230px]">
@@ -1127,13 +1220,26 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                               {user.accountStatus !== 'APPROVED' && user.uid !== currentAdmin.uid && (
                                 <button
                                   type="button"
-                                  disabled={isBusy}
+                                  disabled={isBusy || !canApproveThisUser}
                                   onClick={() => executeModeration(user, 'APPROVED', 'Approved by Super Admin')}
-                                  className="px-2.5 py-1 rounded text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer"
+                                  title={!canApproveThisUser ? (isTa ? decision?.blockReasonTa : decision?.blockReasonEn) : 'Approve account'}
+                                  className="px-2.5 py-1 rounded text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-35 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 cursor-pointer"
                                 >
-                                  Approve
+                                  {!canApproveThisUser ? (isTa ? 'பூட்டு' : 'Locked') : 'Approve'}
                                 </button>
                               )}
+                              {canDeleteRow && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => requestDeleteUser(user)}
+                                    className="px-2.5 py-1 rounded text-[11px] font-semibold bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 text-rose-300 border border-rose-500/30 inline-flex items-center gap-1 cursor-pointer"
+                                    title={isTa ? 'பயனரை நிரந்தரமாக நீக்கு' : 'Delete user'}
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>{isTa ? 'நீக்கு' : 'Delete'}</span>
+                                  </button>
+                                )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1162,6 +1268,16 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
               <div className="md:hidden divide-y divide-slate-800/80">
                 {filteredUsers.map((user) => {
                   const isSelected = user.uid === selectedUid;
+                  const isBusy = busyUid === user.uid;
+                  const decision = emailApprovalMap[user.uid];
+                  const canApproveThisUser = decision ? decision.allowedToApprove : true;
+                  const isDuplicateEntry = Boolean(decision && decision.duplicateCount > 1 && !decision.isPrimaryRegistration);
+                  const canDirectDelete =
+                    user.uid !== currentAdmin.uid &&
+                    (user.accountStatus === 'SUSPENDED' ||
+                      user.accountStatus === 'DEACTIVATED' ||
+                      user.accountStatus === 'BLOCKED' ||
+                      isDuplicateEntry);
                   return (
                     <div
                       key={user.uid}
@@ -1180,10 +1296,42 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                       <div className="text-xs text-slate-400 truncate">
                         {user.email} · <span className="font-mono">{user.referralCode}</span>
                       </div>
+                      {!canApproveThisUser && user.accountStatus !== 'APPROVED' && (
+                        <div className="text-[11px] text-amber-300">
+                          {isTa ? decision?.blockReasonTa : decision?.blockReasonEn}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-xs font-mono tabular-nums pt-1">
                         <span className="text-slate-300">Paper: {formatUsd(user.paperBalance)}</span>
                         <span className="text-emerald-400">Live: {formatUsd(user.liveBalance)}</span>
                       </div>
+                      {(user.accountStatus !== 'APPROVED' && user.uid !== currentAdmin.uid) && (
+                        <div
+                          className="flex items-center justify-end gap-2 pt-1.5 border-t border-slate-800/60"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            disabled={isBusy || !canApproveThisUser}
+                            onClick={() => executeModeration(user, 'APPROVED', 'Approved by Super Admin')}
+                            title={!canApproveThisUser ? (isTa ? decision?.blockReasonTa : decision?.blockReasonEn) : 'Approve account'}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-35 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 cursor-pointer"
+                          >
+                            {!canApproveThisUser ? (isTa ? 'பூட்டு' : 'Locked') : 'Approve'}
+                          </button>
+                          {canDirectDelete && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => requestDeleteUser(user)}
+                              className="px-2.5 py-1 rounded text-[11px] font-semibold bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 text-rose-300 border border-rose-500/30 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>{isTa ? 'நீக்கு' : 'Delete'}</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1410,12 +1558,22 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                       <div className="text-xs font-semibold text-white">
                         {isTa ? 'கணக்கு கட்டுப்பாட்டு நடவடிக்கைகள்' : 'Account Moderation Actions'}
                       </div>
+                      {selectedUserDecision && !selectedUserDecision.allowedToApprove && selectedUser.accountStatus !== 'APPROVED' && (
+                        <div className="rounded-lg bg-amber-950/40 border border-amber-500/40 p-2.5 text-[11px] text-amber-200 flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                          <span>{isTa ? selectedUserDecision.blockReasonTa : selectedUserDecision.blockReasonEn}</span>
+                        </div>
+                      )}
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          disabled={busyUid === selectedUser.uid || selectedUser.accountStatus === 'APPROVED'}
+                          disabled={
+                            busyUid === selectedUser.uid ||
+                            selectedUser.accountStatus === 'APPROVED' ||
+                            Boolean(selectedUserDecision && !selectedUserDecision.allowedToApprove)
+                          }
                           onClick={() => executeModeration(selectedUser, 'APPROVED', 'Approved by Super Admin')}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>Approve</span>
@@ -1480,6 +1638,16 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                             <span>{selectedUser.role === 'SUPER_ADMIN' ? 'Set User' : 'Make Admin'}</span>
                           </button>
                         )}
+
+                        <button
+                          type="button"
+                          disabled={busyUid === selectedUser.uid}
+                          onClick={() => requestDeleteUser(selectedUser)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 disabled:opacity-40 text-white border border-red-500/50 flex items-center gap-1.5 cursor-pointer shadow-md"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{isTa ? 'பயனரை நீக்கு' : 'Delete User'}</span>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -1700,6 +1868,127 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
         )}
       </div>
         </>
+      )}
+
+      {/* In-App Permanent User Deletion Confirmation Modal (no window.confirm) */}
+      {pendingDeleteUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-user-modal-title"
+          onClick={() => {
+            if (busyUid !== pendingDeleteUser.user.uid) setPendingDeleteUser(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-slate-900 border border-rose-500/50 rounded-2xl p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4 text-rose-400" />
+                </div>
+                <div>
+                  <h3 id="delete-user-modal-title" className="text-sm font-bold text-white">
+                    {isTa ? 'பயனர் கணக்கை நிரந்தரமாக நீக்கு' : 'Permanently Delete User Account'}
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    {pendingDeleteUser.user.displayName} ({pendingDeleteUser.user.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busyUid === pendingDeleteUser.user.uid}
+                onClick={() => setPendingDeleteUser(null)}
+                className="text-slate-400 hover:text-white p-1 cursor-pointer"
+                aria-label="Close delete confirmation"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-lg bg-rose-950/40 border border-rose-500/30 p-3 text-xs text-rose-200 leading-relaxed">
+              {isTa
+                ? 'இந்தப் பயனர் கணக்கு நிரந்தரமாக நீக்கப்படும் மற்றும் Audit Log-இல் DELETED எனப் பதியப்படும். இதை மீண்டும் மாற்ற முடியாது.'
+                : 'This permanently deletes the user record and writes a DELETED audit log entry. This action cannot be undone.'}
+            </div>
+
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-slate-300">
+                {isTa ? 'நீக்குவதற்கான காரணம் (Audit Reason)' : 'Deletion Reason (Audit Log)'}
+              </span>
+              <input
+                type="text"
+                maxLength={300}
+                value={pendingDeleteUser.reason}
+                onChange={(e) =>
+                  setPendingDeleteUser({ ...pendingDeleteUser, reason: e.target.value })
+                }
+                placeholder="Account deleted permanently by Super Admin"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
+              />
+            </label>
+
+            {pendingDeleteUser.user.accountStatus !== 'BLOCKED' &&
+              pendingDeleteUser.user.accountStatus !== 'APPROVED' &&
+              !(emailApprovalMap[pendingDeleteUser.user.uid]?.approvedElsewhereUid) &&
+              users.filter(
+                (u) =>
+                  u.uid !== pendingDeleteUser.user.uid &&
+                  normalizeEmailAddress(u.email) === normalizeEmailAddress(pendingDeleteUser.user.email)
+              ).length === 0 && (
+                <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer select-none bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+                  <input
+                    type="checkbox"
+                    checked={pendingDeleteUser.releaseEmailLock}
+                    onChange={(e) =>
+                      setPendingDeleteUser({
+                        ...pendingDeleteUser,
+                        releaseEmailLock: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 rounded border-slate-700 bg-slate-900 text-amber-500 focus:ring-amber-500"
+                  />
+                  <span>
+                    {isTa
+                      ? 'இந்த மின்னஞ்சல் எதிர்காலத்தில் மீண்டும் ஒருமுறை பதிவு செய்ய அனுமதி (இயல்புநிலை: பூட்டப்படும்).'
+                      : 'Allow this email to register once again in the future (default keeps this email locked against re-registration).'}
+                  </span>
+                </label>
+              )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                disabled={busyUid === pendingDeleteUser.user.uid}
+                onClick={() => setPendingDeleteUser(null)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 cursor-pointer"
+              >
+                {isTa ? 'ரத்து செய்' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={busyUid === pendingDeleteUser.user.uid}
+                onClick={confirmDeleteUser}
+                className="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>
+                  {busyUid === pendingDeleteUser.user.uid
+                    ? isTa
+                      ? 'நீக்குகிறது...'
+                      : 'Deleting...'
+                    : isTa
+                    ? 'ஆம், நிரந்தரமாக நீக்கு'
+                    : 'Delete Permanently'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

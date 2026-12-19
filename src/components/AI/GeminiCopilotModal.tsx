@@ -24,6 +24,7 @@ import {
   CryptoTicker,
   BotModel,
   Mode,
+  Order,
   DailyLossProtection,
   StrategyType,
   AiBotDraft,
@@ -39,14 +40,22 @@ import {
   syncAiChatHistoryToFirestore,
   TradingSyncTracker,
 } from '../../services/tradingFirestoreService';
+import { getOptionalFirebaseAuthHeaders } from '../../services/firebase';
+import {
+  computeScannerSignalAccounting,
+  loadScannerSingleBotState,
+} from '../../services/scannerSingleBotEngine';
+import { computeQuantAssistantTradeStats } from '../../services/quantAssistantLocal';
 
 interface GeminiCopilotModalProps {
   isOpen: boolean;
   onClose: () => void;
   tickers: CryptoTicker[];
   bots?: BotModel[];
+  orders?: Order[];
   mode?: Mode;
   activeBalance?: number;
+  futuresBalance?: number;
   dailyLossProtection?: DailyLossProtection;
   panicSwitchActive?: boolean;
   language?: Language;
@@ -111,17 +120,17 @@ const COPY = {
     ],
   },
   ta: {
-    title: 'AUVYQ AI Support Bot',
-    subtitle: '100 Futures Algorithms, நேரடி சந்தை & பாட் சோதனை',
+    title: 'AUVYQ AI Trader Mentor',
+    subtitle: '100 Futures Algorithms & அனுபவமிக்க ட்ரேடர் பயிற்சி',
     greeting:
-      'வணக்கம்! நான் உங்கள் AUVYQ AI Support Bot. 100 Futures Profit Algorithms-இல் சிறந்ததைத் தேர்வு செய்யவும், செயலில் உள்ள மற்றும் 0-வர்த்தக பாட்களை ஆய்வு செய்யவும், உடனே செயல்படுத்தக்கூடிய 3× Isolated Futures / Spot பாட்களை உருவாக்கவும் உதவுவேன்.',
-    placeholder: 'நாணயம், 100 Futures Algorithms, லாபம் அல்லது ஆபத்து பற்றி கேளுங்கள்...',
+      'வணக்கம் ட்ரேடர்! நான் உங்கள் AUVYQ AI Trader Mentor. ஒரு அனுபவமிக்க ஆசிரியர் போல உங்கள் பாட்கள், தொடர் இழப்புக்கான காரணங்கள், நேரடி சந்தை நிலை மற்றும் Stop-Loss பாதுகாப்பை துல்லியமாக ஆய்வு செய்து உங்களுக்கு வழிகாட்டுவேன். இன்று எதைப் பற்றி ஆய்வு செய்ய வேண்டும்?',
+    placeholder: 'நாணயம், தொடர் இழப்புக் காரணம், 100 Futures அல்காரிதம் பற்றி கேளுங்கள்...',
     send: 'அனுப்பு',
     clear: 'புதிய உரையாடல்',
     confirmClear: 'வரலாற்றை அழிக்கவா?',
     cancelClear: 'வேண்டாம்',
     savedBadge: 'சேமிக்கப்பட்டது',
-    thinking: 'AUVYQ AI Support Bot நேரடி சந்தை மற்றும் பாட்களை ஆய்வு செய்கிறது...',
+    thinking: 'AUVYQ AI Trader Mentor நேரடி சந்தை மற்றும் பாட்களை ஆய்வு செய்கிறது...',
     running: 'இயங்கும்',
     zeroTrades: '0 வர்த்தகம்',
     focusPair: 'நாணயம்',
@@ -133,9 +142,9 @@ const COPY = {
     tpSl: 'TP / SL',
     retry: 'மீண்டும் முயற்சி',
     quickPrompts: [
+      'மொத்தம் எத்தனை trade நடந்திருக்கு?',
       'சிறந்த 3× Futures Profit Algorithm அமைப்பு கொடு',
       'என் பாட்கள் & 0 வர்த்தக பாட்களை ஆய்வு செய்',
-      'ETH/USDT Futures Long / Short உத்தி கொடு',
       'என் Stop-Loss & Risk நிலையை சரிபார்',
     ],
   },
@@ -191,8 +200,10 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
   onClose,
   tickers,
   bots = [],
+  orders = [],
   mode = 'PAPER',
   activeBalance = 0,
+  futuresBalance,
   dailyLossProtection,
   panicSwitchActive = false,
   language = 'en',
@@ -382,8 +393,19 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
   if (!isOpen) return null;
 
   const runningBotsCount = bots.filter((b) => b.status === 'RUNNING').length;
-  const zeroTradesCount = bots.filter((b) => b.tradesExecuted === 0).length;
+  const zeroTradesCount = bots.filter((b) => Number(b.tradesExecuted || 0) === 0).length;
   const persistedTurnsCount = messages.filter((m) => m.id !== 'msg_welcome' && !m.isError).length;
+  const latestSource = [...messages]
+    .reverse()
+    .find((m) => m.role === 'assistant' && !m.isError && m.source)?.source;
+  const headerEngineLabel =
+    latestSource === 'GEMINI_4_HYDROGEN'
+      ? 'GEMINI 4'
+      : latestSource === 'GEMINI_3_5_FLASH_LITE' || latestSource === 'GEMINI_3_1_FLASH_LITE'
+      ? 'GEMINI FLASH LITE'
+      : latestSource === 'LOCAL_QUANT_ENGINE'
+      ? 'QUANT ENGINE'
+      : 'AUVYQ AI · GEMINI';
   const focusTicker = tickers.find((t) => t.symbol === selectedFocusPair) || tickers[0];
   const filteredFuturesAlgos = recommendFuturesAlgorithmsForCondition({
     query: algoSearch,
@@ -471,6 +493,24 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
           content: m.content,
         }));
 
+      const sortedBotsForContext = [...bots].sort((a, b) => {
+        const tradeDiff = Number(b.tradesExecuted || 0) - Number(a.tradesExecuted || 0);
+        if (tradeDiff !== 0) return tradeDiff;
+        if (a.status === 'RUNNING' && b.status !== 'RUNNING') return -1;
+        if (b.status === 'RUNNING' && a.status !== 'RUNNING') return 1;
+        return 0;
+      });
+      const scannerState = loadScannerSingleBotState(userId);
+      const scannerAccounting = computeScannerSignalAccounting(scannerState);
+      const tradeStats = computeQuantAssistantTradeStats({
+        bots,
+        orders,
+        mode,
+        futuresBalance,
+        scannerAccounting,
+        dailyLossProtection,
+      });
+
       const requestBody = JSON.stringify({
         message: cleanText,
         history: historyPayload,
@@ -479,7 +519,10 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
         context: {
           mode,
           activeBalance,
+          futuresBalance,
           focusPair: selectedFocusPair,
+          tradeStats,
+          lossForensics: tradeStats.lossForensics,
           tickers: tickers.slice(0, 6).map((t) => ({
             symbol: t.symbol,
             price: t.price,
@@ -487,7 +530,7 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
             high24h: t.high24h,
             low24h: t.low24h,
           })),
-          bots: bots.slice(0, 10).map((b) => ({
+          bots: sortedBotsForContext.slice(0, 25).map((b) => ({
             id: b.id,
             name: b.name,
             pair: b.pair,
@@ -498,34 +541,61 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
             tradesExecuted: b.tradesExecuted,
             winCount: b.winCount,
             lossCount: b.lossCount,
+            pausedBy: b.pausedBy,
+            pauseReason: b.pauseReason,
+            recentLog: b.logs?.[0]?.message,
+            config: {
+              stopLossPercent: b.config?.stopLossPercent,
+              takeProfitPercent: b.config?.takeProfitPercent,
+              leverage: b.config?.leverage,
+              futuresSide: b.config?.futuresSide,
+            },
           })),
-          dailyLossCount: dailyLossProtection?.currentDayLosses ?? 0,
+          dailyLossCount:
+            dailyLossProtection?.currentDayLosses ??
+            tradeStats.lossForensics?.dailyLossCount ??
+            0,
           maxDailyLosses: dailyLossProtection?.maxLossesPerDay ?? 3,
-          circuitBreakerTripped: Boolean(dailyLossProtection?.isCircuitBreakerTripped),
+          circuitBreakerTripped: Boolean(
+            dailyLossProtection?.isCircuitBreakerTripped ||
+              tradeStats.lossForensics?.circuitBreakerTripped
+          ),
           panicSwitchActive,
         },
       });
 
       const controller = new AbortController();
       activeAbortRef.current = controller;
-      const timeoutId = window.setTimeout(() => controller.abort(), 24000);
+      let timeoutId = window.setTimeout(() => controller.abort(), 24000);
+      const resetStreamWatchdog = (ms: number) => {
+        window.clearTimeout(timeoutId);
+        timeoutId = window.setTimeout(() => controller.abort(), ms);
+      };
 
-      let res: Response;
       try {
-        res = await fetch('/api/ai/assistant', {
+        const authHeaders = await getOptionalFirebaseAuthHeaders();
+        const res = await fetch('/api/ai/assistant', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: requestBody,
           signal: controller.signal,
         });
-      } finally {
-        window.clearTimeout(timeoutId);
-      }
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || `Request failed (${res.status})`);
-      }
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          if (res.status === 401) {
+            throw new Error(
+              language === 'ta'
+                ? 'AUVYQ AI பயன்படுத்த மின்னஞ்சல் சரிபார்க்கப்பட்ட கணக்கில் உள்நுழையவும்.'
+                : language === 'si'
+                ? 'AUVYQ AI භාවිතා කිරීමට සත්‍යාපිත ගිණුමකින් පිවිසෙන්න.'
+                : 'Please sign in with a verified account to use AUVYQ AI.'
+            );
+          }
+          throw new Error(errData.error || `Request failed (${res.status})`);
+        }
+
+        resetStreamWatchdog(20000);
 
       const contentType = res.headers.get('content-type') || '';
       if (contentType.includes('text/event-stream') && res.body) {
@@ -576,6 +646,7 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
+          resetStreamWatchdog(20000);
           sseBuffer += decoder.decode(value, { stream: true });
           const frames = sseBuffer.split('\n\n');
           sseBuffer = frames.pop() || '';
@@ -648,6 +719,9 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
     } catch (err: any) {
       isStreamingRef.current = false;
       const isTimeout = err?.name === 'AbortError';
@@ -747,7 +821,7 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
                   {copy.title}
                 </h2>
                 <span className="text-[9px] font-mono bg-cyan-950 text-cyan-300 px-1.5 py-0.5 rounded border border-cyan-800/80 font-bold">
-                  GEMINI 4 HYDROGEN
+                  {headerEngineLabel}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 truncate">{copy.subtitle}</p>
@@ -962,7 +1036,7 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
                         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
                           {m.source === 'GEMINI_4_HYDROGEN'
                             ? 'GEMINI 4'
-                            : m.source === 'GEMINI_3_1_FLASH_LITE'
+                            : m.source === 'GEMINI_3_5_FLASH_LITE' || m.source === 'GEMINI_3_1_FLASH_LITE'
                             ? 'GEMINI FLASH LITE'
                             : 'QUANT ENGINE'}
                         </span>

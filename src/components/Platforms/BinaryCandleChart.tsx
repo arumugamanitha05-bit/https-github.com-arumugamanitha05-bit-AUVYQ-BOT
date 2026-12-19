@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { Candle } from '../../types/trading';
 import { BinaryTechnicalAnalysis } from '../../services/binarySignalEngine';
+import { formatChartTimestamp, getActiveTimeZone, subscribeActiveTimeZoneChange } from '../../services/dateTimeService';
 import { ExternalTradeRecord } from '../../types/navigation';
 
 interface BinaryCandleChartProps {
@@ -11,7 +12,7 @@ interface BinaryCandleChartProps {
   openTrades: ExternalTradeRecord[];
   decimals: number;
   dataSource: string;
-  interval: '1m' | '5m';
+  interval: '1m' | '5m' | '15m';
 }
 
 function fmtPx(price: number, decimals: number): string {
@@ -30,6 +31,15 @@ export const BinaryCandleChart: React.FC<BinaryCandleChartProps> = ({
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [activeTz, setActiveTz] = useState<string>(() => getActiveTimeZone());
+
+  useEffect(() => {
+    const initialTz = getActiveTimeZone();
+    setActiveTz((prev) => (prev === initialTz ? prev : initialTz));
+    return subscribeActiveTimeZoneChange((nextTz) => {
+      setActiveTz((prev) => (prev === nextTz ? prev : nextTz));
+    });
+  }, []);
 
   const visibleCandles = useMemo(() => candles.slice(-55), [candles]);
   const offset = Math.max(0, candles.length - visibleCandles.length);
@@ -358,9 +368,9 @@ export const BinaryCandleChart: React.FC<BinaryCandleChartProps> = ({
     tickIndices.forEach((idx) => {
       const c = visibleCandles[idx];
       if (!c) return;
-      const label = new Date(c.timestamp).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
+      const label = formatChartTimestamp(c.timestamp, {
+        compact: true,
+        timeZone: activeTz,
       });
       root
         .append('text')
@@ -402,7 +412,7 @@ export const BinaryCandleChart: React.FC<BinaryCandleChartProps> = ({
         setHoverIdx(idx);
       })
       .on('mouseleave', () => setHoverIdx(null));
-  }, [visibleCandles, analysis, openTrades, decimals, offset, inspectedIdx, symbol, interval]);
+  }, [visibleCandles, analysis, openTrades, decimals, offset, inspectedIdx, symbol, interval, activeTz]);
 
   return (
     <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">

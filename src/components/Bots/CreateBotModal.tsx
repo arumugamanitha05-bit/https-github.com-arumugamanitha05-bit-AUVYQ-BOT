@@ -30,6 +30,7 @@ import { fetchAutoSpotOpportunities } from '../../services/spotAutoScanner';
 import { fetchAllBinancePairs, validateAndFetchBinancePair } from '../../services/marketData';
 import { fetchBacktestCandles, runConfiguredBacktest } from '../../services/backtestEngine';
 import { evaluatePreLaunchBacktest, getStrategyPlaybookEntry } from '../../services/strategyPlaybook';
+import { getOptionalFirebaseAuthHeaders } from '../../services/firebase';
 
 interface CreateBotModalProps {
   isOpen: boolean;
@@ -67,18 +68,19 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
   const [botName, setBotName] = useState('My Automated Bot');
   const [strategy, setStrategy] = useState<StrategyType>('GRID');
   const [symbol, setSymbol] = useState(selectedSymbol);
-  const [investment, setInvestment] = useState<string>('5000');
+  const [investment, setInvestment] = useState<string>(mode === 'PAPER' ? '5000' : '');
 
   const initialTicker = tickers.find((t) => t.symbol === selectedSymbol) || tickers[0];
-  const initialPrice = initialTicker?.price || 50000;
-  const [lowerPrice, setLowerPrice] = useState<string>((initialPrice * 0.94).toFixed(2));
-  const [upperPrice, setUpperPrice] = useState<string>((initialPrice * 1.06).toFixed(2));
+  const initialPrice = initialTicker?.price && initialTicker.price > 0 ? initialTicker.price : 0;
+  const [lowerPrice, setLowerPrice] = useState<string>(initialPrice > 0 ? (initialPrice * 0.94).toFixed(2) : '');
+  const [upperPrice, setUpperPrice] = useState<string>(initialPrice > 0 ? (initialPrice * 1.06).toFixed(2) : '');
   const [gridCount, setGridCount] = useState<number>(8);
 
   // DCA params
-  const [baseOrder, setBaseOrder] = useState<string>('500');
-  const [safetyOrder, setSafetyOrder] = useState<string>('1000');
+  const [baseOrder, setBaseOrder] = useState<string>(mode === 'PAPER' ? '500' : '');
+  const [safetyOrder, setSafetyOrder] = useState<string>(mode === 'PAPER' ? '1000' : '');
   const [maxSafety, setMaxSafety] = useState<number>(3);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // RSI params
   const [rsiBuy, setRsiBuy] = useState<number>(44);
@@ -129,25 +131,48 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
       setSymbol(targetSym);
       setPairSearch('');
       setPairLookupError(null);
+      setSubmitError(null);
       const t = tickers.find((tk) => tk.symbol === targetSym) || tickers[0];
 
       if (initialDraft) {
         if (initialDraft.name) setBotName(initialDraft.name);
         if (initialDraft.strategy) setStrategy(initialDraft.strategy);
-        if (initialDraft.investmentAmount) setInvestment(String(initialDraft.investmentAmount));
+        if (initialDraft.investmentAmount) {
+          setInvestment(String(initialDraft.investmentAmount));
+        } else {
+          setInvestment(
+            mode === 'PAPER'
+              ? initialDraft.strategy === 'FUTURES_GRID'
+                ? '300'
+                : '5000'
+              : ''
+          );
+        }
         if (initialDraft.lowerPrice) {
           setLowerPrice(String(initialDraft.lowerPrice));
-        } else if (t) {
+        } else if (t && t.price > 0) {
           setLowerPrice((t.price * 0.94).toFixed(2));
+        } else {
+          setLowerPrice('');
         }
         if (initialDraft.upperPrice) {
           setUpperPrice(String(initialDraft.upperPrice));
-        } else if (t) {
+        } else if (t && t.price > 0) {
           setUpperPrice((t.price * 1.06).toFixed(2));
+        } else {
+          setUpperPrice('');
         }
         if (initialDraft.gridCount) setGridCount(initialDraft.gridCount);
-        if (initialDraft.baseOrderSize !== undefined) setBaseOrder(String(initialDraft.baseOrderSize));
-        if (initialDraft.safetyOrderSize !== undefined) setSafetyOrder(String(initialDraft.safetyOrderSize));
+        if (initialDraft.baseOrderSize !== undefined) {
+          setBaseOrder(String(initialDraft.baseOrderSize));
+        } else if (mode !== 'PAPER') {
+          setBaseOrder('');
+        }
+        if (initialDraft.safetyOrderSize !== undefined) {
+          setSafetyOrder(String(initialDraft.safetyOrderSize));
+        } else if (mode !== 'PAPER') {
+          setSafetyOrder('');
+        }
         if (initialDraft.maxSafetyOrders !== undefined) setMaxSafety(initialDraft.maxSafetyOrders);
         if (initialDraft.rsiBuyThreshold !== undefined) setRsiBuy(initialDraft.rsiBuyThreshold);
         if (initialDraft.rsiSellThreshold !== undefined) setRsiSell(initialDraft.rsiSellThreshold);
@@ -159,7 +184,7 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
         setAutoPauseOnTradeClose(initialDraft.autoPauseOnTradeClose ?? true);
         if (initialDraft.leverage !== undefined) setFuturesLeverage(Math.max(1, Math.min(10, initialDraft.leverage)));
         setFuturesSide(initialDraft.futuresSide || 'AUTO');
-        setMarginType('ISOLATED');
+        setMarginType(initialDraft.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED');
         setMultiTpEnabled(initialDraft.multiTpEnabled ?? true);
         setMoveSlOnTp1(initialDraft.moveSlOnTp1 ?? true);
         if (initialDraft.tp1ClosePercent !== undefined) setTp1ClosePercent(initialDraft.tp1ClosePercent);
@@ -174,12 +199,14 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
           if (initialDraft.takeProfitPercent === undefined) setTakeProfit(baseTp3);
           if (initialDraft.stopLossPercent === undefined || initialDraft.stopLossPercent < 1.5) setStopLoss(4.0);
           if (initialDraft.trailingStopPercent === undefined) setTrailingStopPercent(0.6);
-          if (!initialDraft.investmentAmount) setInvestment('300');
         }
         setAiAnalysisText(initialDraft.rationale || 'Loaded strategy parameters from Backtest / AUVYQ AI.');
       } else {
         setAiAnalysisText(null);
         setAutoPickedReason(null);
+        setInvestment(mode === 'PAPER' ? (strategy === 'FUTURES_GRID' ? '300' : '5000') : '');
+        setBaseOrder(mode === 'PAPER' ? '500' : '');
+        setSafetyOrder(mode === 'PAPER' ? '1000' : '');
         setStopLoss(strategy === 'FUTURES_GRID' ? 4.0 : 2.0);
         setTakeProfit(strategy === 'FUTURES_GRID' ? 10.0 : strategy === 'SCALP' ? 1.4 : 3.5);
         setMultiTpEnabled(true);
@@ -193,16 +220,19 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
         setTrailingUpGridEnabled(false);
         setAutoPauseOnTradeClose(true);
         setMarginType('ISOLATED');
-        if (t) {
+        if (t && t.price > 0) {
           setLowerPrice((t.price * 0.94).toFixed(2));
           setUpperPrice((t.price * 1.06).toFixed(2));
+        } else {
+          setLowerPrice('');
+          setUpperPrice('');
         }
       }
       setQuickBacktestResult(null);
       setQuickBacktestSignature('');
       setQuickBacktestError(null);
     }
-  }, [isOpen, selectedSymbol, initialDraft]);
+  }, [isOpen, selectedSymbol, initialDraft, mode]);
 
   const handleAutoPickBestPair = async () => {
     setIsPickingBestPair(true);
@@ -343,20 +373,31 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
   const handleAiOptimize = async () => {
     setIsAiLoading(true);
     setAiAnalysisText(null);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 18000);
     try {
+      const authHeaders = await getOptionalFirebaseAuthHeaders();
       const res = await fetch('/api/ai/analyze-strategy', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        signal: controller.signal,
         body: JSON.stringify({
           symbol,
           strategyType: strategy,
           currentPrice: selectedTicker.price,
           language,
-          userNotes: `Optimize parameters for current market price $${selectedTicker.price} (24h change: ${selectedTicker.change24h}%)`,
+          userNotes: `Optimize parameters for current market price $${selectedTicker.price} (24h change: ${selectedTicker.change24h}%)${strategy === 'FUTURES_GRID' ? ` with ${safeFuturesLev}x ISOLATED Futures margin` : ''}`,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 401) {
+          throw new Error(
+            language === 'ta'
+              ? 'AI உத்தி ஆலோசனைக்கு சரிபார்க்கப்பட்ட கணக்கில் உள்நுழையவும் (அல்லது மேலே உள்ள Apply Optimal Defaults பயன்படுத்தவும்).'
+              : 'Sign in with a verified account to run AI Optimizer (or use Apply Optimal Defaults above).'
+          );
+        }
         throw new Error(data.error || 'Failed to analyze strategy');
       }
       if (data.analysis) {
@@ -366,13 +407,28 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
         if (data.recommendedConfig.lowerPrice) setLowerPrice(String(data.recommendedConfig.lowerPrice));
         if (data.recommendedConfig.upperPrice) setUpperPrice(String(data.recommendedConfig.upperPrice));
         if (data.recommendedConfig.gridCount) setGridCount(data.recommendedConfig.gridCount);
-        if (data.recommendedConfig.takeProfitPercent) setTakeProfit(data.recommendedConfig.takeProfitPercent);
-        if (data.recommendedConfig.stopLossPercent) setStopLoss(data.recommendedConfig.stopLossPercent);
+        if (data.recommendedConfig.takeProfitPercent) {
+          const nextTp = Number(data.recommendedConfig.takeProfitPercent);
+          setTakeProfit(nextTp);
+          if (strategy === 'FUTURES_GRID' && Number.isFinite(nextTp) && nextTp > 0) {
+            setTp3Percent(nextTp);
+            setTp2Percent(Number((nextTp * 0.6).toFixed(1)));
+            setTp1Percent(Number((nextTp * 0.3).toFixed(1)));
+          }
+        }
+        if (data.recommendedConfig.stopLossPercent) setStopLoss(Number(data.recommendedConfig.stopLossPercent));
       }
     } catch (err: any) {
       console.error(err);
-      setAiAnalysisText(err?.message || 'Unable to optimize strategy right now. Please try again.');
+      setAiAnalysisText(
+        err?.name === 'AbortError'
+          ? language === 'ta'
+            ? 'AI பகுப்பாய்வு நேரம் முடிந்தது. மீண்டும் முயற்சிக்கவும்.'
+            : 'AI optimization timed out. Please retry.'
+          : err?.message || 'Unable to optimize strategy right now. Please try again.'
+      );
     } finally {
+      window.clearTimeout(timeoutId);
       setIsAiLoading(false);
     }
   };
@@ -438,7 +494,7 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
             gridCount,
             leverage: isFutures ? safeFuturesLev : undefined,
             futuresSide: isFutures ? (futuresSide === 'AUTO' ? undefined : futuresSide) : undefined,
-            marginType: isFutures ? 'ISOLATED' : undefined,
+            marginType: isFutures ? marginType : undefined,
             baseOrderSize: parseFloat(baseOrder) || undefined,
             safetyOrderSize: parseFloat(safetyOrder) || undefined,
             maxSafetyOrders: maxSafety,
@@ -457,7 +513,7 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
 
       setQuickBacktestResult(simResult);
       setQuickBacktestSignature(
-        `${symbol}|${strategy}|${investment}|${takeProfit}|${stopLoss}|${trailingStopEnabled}|${trailingStopPercent}|${gridCount}|${lowerPrice}|${upperPrice}|${baseOrder}|${safetyOrder}|${maxSafety}|${safeFuturesLev}|${futuresSide}|${targetPeriod}`
+        `${symbol}|${strategy}|${investment}|${takeProfit}|${stopLoss}|${trailingStopEnabled}|${trailingStopPercent}|${gridCount}|${lowerPrice}|${upperPrice}|${baseOrder}|${safetyOrder}|${maxSafety}|${safeFuturesLev}|${futuresSide}|${marginType}|${targetPeriod}`
       );
     } catch (err: any) {
       setQuickBacktestError(
@@ -473,11 +529,27 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     if (missingExchangeKey) {
       return;
     }
     const isFutures = strategy === 'FUTURES_GRID';
-    const invAmount = parseFloat(investment) || (isFutures ? 300 : 5000);
+    const rawInv = parseFloat(investment);
+    const invAmount = Number.isFinite(rawInv) && rawInv > 0 ? rawInv : 0;
+    if (invAmount <= 0) {
+      setSubmitError(
+        isFutures
+          ? 'Enter a valid Isolated Margin amount (> $0 USDT).'
+          : 'Enter a valid Capital Investment amount (> $0 USDT).'
+      );
+      return;
+    }
+    if ((mode === 'DEMO' || mode === 'LIVE') && invAmount > paperBalance + 0.01) {
+      setSubmitError(
+        `Insufficient ${mode} balance ($${paperBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })} USDT available).`
+      );
+      return;
+    }
     const safeTp = isFutures
       ? Math.max(2.0, (multiTpEnabled ? tp3Percent : takeProfit) || 6.0)
       : takeProfit;
@@ -508,7 +580,7 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
         gridCount,
         leverage: isFutures ? safeFuturesLev : undefined,
         futuresSide: isFutures ? (futuresSide === 'AUTO' ? undefined : futuresSide) : undefined,
-        marginType: isFutures ? 'ISOLATED' : undefined,
+        marginType: isFutures ? marginType : undefined,
         multiTpEnabled: isFutures ? multiTpEnabled : undefined,
         tp1Percent: isFutures && multiTpEnabled ? safeTp1 : undefined,
         tp2Percent: isFutures && multiTpEnabled ? safeTp2 : undefined,
@@ -636,7 +708,11 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
                       setFuturesLeverage(3);
                       setMarginType('ISOLATED');
                       setFuturesSide('AUTO');
-                      setInvestment('300');
+                      if (mode === 'PAPER') {
+                        setInvestment('300');
+                      } else if (investment === '5000' || investment === '300') {
+                        setInvestment('');
+                      }
                     } else {
                       setTakeProfit(nextStrat === 'SCALP' ? 1.4 : 3.5);
                       setStopLoss(2.0);
@@ -945,18 +1021,41 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
             </div>
           </div>
 
-          {/* Futures Isolated Margin Configuration */}
+          {/* Futures Margin Configuration (Isolated or Cross Margin) */}
           {strategy === 'FUTURES_GRID' && (
             <div className="p-4 bg-slate-950 rounded-xl border border-amber-500/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                   <Sliders className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{mode === 'PAPER' ? 'Paper Futures Isolated Margin Settings' : `${mode} Futures Isolated Margin Settings`}</span>
+                  <span>{mode === 'PAPER' ? 'Paper Futures Margin Settings' : `${mode} Futures Margin Settings`}</span>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold">
-                  {marginType} MARGIN · {mode === 'PAPER' ? 'VIRTUAL WALLET' : `${mode} EXCHANGE`}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {(['ISOLATED', 'CROSS'] as const).map((mType) => (
+                    <button
+                      key={mType}
+                      type="button"
+                      onClick={() => setMarginType(mType)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
+                        marginType === mType
+                          ? mType === 'CROSS'
+                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {mType}
+                    </button>
+                  ))}
+                  <span className="px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800 text-[10px] font-mono font-bold">
+                    {mode === 'PAPER' ? 'VIRTUAL WALLET' : `${mode} EXCHANGE`}
+                  </span>
+                </div>
               </div>
+              {marginType === 'CROSS' && (
+                <div className="text-[10px] font-mono text-cyan-300 bg-cyan-950/30 border border-cyan-500/30 rounded px-2.5 py-1.5">
+                  ⚖️ Cross Margin active: shared Futures wallet margin backs this position against liquidation; losses above initial allocation debit shared collateral.
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1282,14 +1381,19 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
               </label>
               <input
                 type="number"
-                min={strategy === 'FUTURES_GRID' ? 50 : 10}
+                step="any"
+                min={mode === 'PAPER' ? (strategy === 'FUTURES_GRID' ? 50 : 10) : 0}
                 value={investment}
-                onChange={(e) => setInvestment(e.target.value)}
+                onChange={(e) => {
+                  setInvestment(e.target.value);
+                  setSubmitError(null);
+                }}
+                placeholder={mode === 'PAPER' ? (strategy === 'FUTURES_GRID' ? '300' : '5000') : '0.00'}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
               />
               {strategy === 'FUTURES_GRID' && (
                 <span className="block text-[10px] text-amber-300/80 font-mono mt-0.5">
-                  Notional: ${((parseFloat(investment) || 300) * safeFuturesLev).toLocaleString()} ({safeFuturesLev}x)
+                  Notional: ${(((parseFloat(investment) || (mode === 'PAPER' ? 300 : 0)) * safeFuturesLev)).toLocaleString()} ({safeFuturesLev}x)
                 </span>
               )}
             </div>
@@ -1680,6 +1784,12 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
               );
             })()}
           </div>
+
+          {submitError && (
+            <div className="p-3 rounded-lg bg-red-950/60 border border-red-500/40 text-red-300 text-xs font-mono">
+              {submitError}
+            </div>
+          )}
 
           {/* Submit Action */}
           <button

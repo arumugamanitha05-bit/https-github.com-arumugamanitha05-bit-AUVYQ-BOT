@@ -36,8 +36,8 @@ export const DemoApiDashboard: React.FC<DemoApiDashboardProps> = ({
 import time
 
 # AUVYQ Demo API Configuration
-API_KEY = "auv_demo_7f8a91b2c3d4e5f6g7h8i9j0"
-BASE_URL = "https://auvyq.io/api/v1/demo"
+API_KEY = "${demoKeys[0]?.apiKey || 'YOUR_DEMO_API_KEY'}"
+BASE_URL = "/api/v1/demo"
 
 def run_trading_bot():
     print("[1] Fetching live ticker price for BTC/USDT...")
@@ -117,16 +117,22 @@ run_trading_bot()`);
     setRestResponse(null);
     try {
       let url = '/api/v1/demo/' + testEndpoint;
-      let options: RequestInit = { method: 'GET' };
+      const activeDemoKey = demoKeys[0]?.apiKey || '';
+      let options: RequestInit = {
+        method: 'GET',
+        headers: activeDemoKey ? { 'X-API-KEY': activeDemoKey } : undefined,
+      };
       if (testEndpoint === 'order') {
         options = {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-API-KEY': demoKeys[0]?.apiKey || 'auv_demo_7f8a91' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(activeDemoKey ? { 'X-API-KEY': activeDemoKey } : {}),
+          },
           body: JSON.stringify({
             symbol: 'BTC/USDT',
             side: testOrderSide,
             type: 'MARKET',
-            price: 88450.25,
             amount: parseFloat(testOrderAmount) || 0.05
           })
         };
@@ -335,6 +341,16 @@ for i in range(3):
             <h3 className="text-sm font-bold text-white">Active Demo API Keys</h3>
 
             <div className="space-y-3 font-mono text-xs">
+              {demoKeys.length === 0 && (
+                <div className="p-5 bg-slate-950 border border-dashed border-slate-800 rounded-xl text-center space-y-1">
+                  <div className="text-sm font-sans font-semibold text-slate-200">
+                    No Demo API Keys Generated
+                  </div>
+                  <p className="text-xs font-sans text-slate-400">
+                    Create a Demo API key above to authenticate sandbox requests.
+                  </p>
+                </div>
+              )}
               {demoKeys.map((k) => (
                 <div key={k.id} className="p-4 bg-slate-950 border border-slate-800 rounded-xl flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1">

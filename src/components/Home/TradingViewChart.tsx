@@ -19,10 +19,16 @@ import {
   Zap,
 } from 'lucide-react';
 import { Language } from '../../services/languageService';
+import {
+  getActiveTimeZone,
+  getTimeZoneOffsetLabel,
+  subscribeActiveTimeZoneChange,
+} from '../../services/dateTimeService';
 import { StrategyType } from '../../types/trading';
 import {
   TradingViewIndicatorPreset,
   buildTradingViewIframeSrcDoc,
+  formatTradingViewIntervalLabel,
   formatTradingViewSymbol,
   getTradingViewExternalUrl,
   getTradingViewStudiesForPreset,
@@ -39,6 +45,7 @@ interface TradingViewChartProps {
   symbol: string;
   marketType: 'SPOT' | 'FUTURES';
   timeframe: string;
+  timezone?: string;
   language?: Language;
   defaultHeightClass?: string;
   isExpanded?: boolean;
@@ -63,6 +70,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   symbol,
   marketType,
   timeframe,
+  timezone,
   language = 'en',
   defaultHeightClass = 'h-[62dvh] min-h-[420px] sm:h-[68dvh] lg:h-[74dvh] lg:min-h-[560px]',
   isExpanded = false,
@@ -78,6 +86,16 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   const isTa = language === 'ta';
   const containerRef = useRef<HTMLDivElement | null>(null);
   const botMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const [subscribedTz, setSubscribedTz] = useState<string>(() => getActiveTimeZone());
+  useEffect(() => {
+    const initialTz = getActiveTimeZone();
+    setSubscribedTz((prev) => (prev === initialTz ? prev : initialTz));
+    return subscribeActiveTimeZoneChange((nextTz) => {
+      setSubscribedTz((prev) => (prev === nextTz ? prev : nextTz));
+    });
+  }, []);
+  const activeTimeZone = timezone || subscribedTz;
 
   const [preset, setPreset] = useState<TradingViewIndicatorPreset>('EMA_RSI');
   const [showDrawingTools, setShowDrawingTools] = useState<boolean>(() =>
@@ -111,6 +129,14 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
     () => mapTimeframeToTradingViewInterval(timeframe),
     [timeframe]
   );
+  const intervalLabel = useMemo(
+    () => formatTradingViewIntervalLabel(tvInterval, timeframe),
+    [tvInterval, timeframe]
+  );
+  const tzBadgeLabel = useMemo(
+    () => getTimeZoneOffsetLabel(activeTimeZone),
+    [activeTimeZone]
+  );
   const studies = useMemo(() => getTradingViewStudiesForPreset(preset), [preset]);
   const externalChartUrl = useMemo(
     () => getTradingViewExternalUrl(tvSymbol, tvInterval),
@@ -125,18 +151,22 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
         interval: timeframe,
         studies,
         hideSideToolbar: !showDrawingTools,
-        timezone: 'Asia/Colombo',
+        timezone: activeTimeZone,
         locale: 'en',
       }),
-    [symbol, marketType, timeframe, studies, showDrawingTools]
+    [symbol, marketType, timeframe, studies, showDrawingTools, activeTimeZone]
   );
 
-  const widgetKey = `${tvSymbol}_${tvInterval}_${preset}_${showDrawingTools ? 'tools' : 'clean'}_${
+  const widgetKey = `${tvSymbol}_${tvInterval}_${activeTimeZone}_${preset}_${showDrawingTools ? 'tools' : 'clean'}_${
     isFullscreen ? 'fs' : 'inline'
   }_${isCssRotatedLandscape ? 'rot' : 'std'}`;
 
   useEffect(() => {
     setIframeLoaded(false);
+    const loadTimeout = setTimeout(() => {
+      setIframeLoaded(true);
+    }, 3200);
+    return () => clearTimeout(loadTimeout);
   }, [widgetKey]);
 
   useEffect(() => {
@@ -313,13 +343,22 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
         <div className="flex items-center gap-1.5 sm:gap-2 font-mono text-slate-400 tabular-nums min-w-0 shrink-0">
           <span className="font-bold text-white whitespace-nowrap">{tvSymbol}</span>
           <span aria-hidden="true">·</span>
-          <span className="whitespace-nowrap">
-            {tvInterval === 'D' ? '1D' : tvInterval === '60' ? '1H' : `${tvInterval}m`}
+          <span
+            className="whitespace-nowrap"
+            title={
+              timeframe.trim().toLowerCase() === '2m' && tvInterval === '3'
+                ? 'TradingView widget does not offer 2m natively and displays nearest 3m bars; Signal Chart computes exact 2m candles.'
+                : undefined
+            }
+          >
+            {intervalLabel}
           </span>
           {!isLandscapeActive && (
             <>
               <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span className="hidden sm:inline whitespace-nowrap">SL UTC+5:30</span>
+              <span className="hidden sm:inline whitespace-nowrap" title={activeTimeZone}>
+                {tzBadgeLabel}
+              </span>
             </>
           )}
         </div>

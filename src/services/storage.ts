@@ -1,7 +1,7 @@
 import { BotModel, Order, DemoApiKey, ExchangeKeyConfig, UserProfile, CryptoTicker, Mode, IsolatedTestWalletState, TestWalletHistoryBackup, WalletAccount, AiChatMessage } from '../types/trading';
 import { INITIAL_TICKERS } from './marketData';
 import { compactWalletLedgerForStorage } from './walletAccountingEngine';
-import { getBotLastActivityIso, toUtcIso } from './dateTimeService';
+import { getBotLastActivityIso, setActiveTimeZone, toUtcIso } from './dateTimeService';
 
 const KEYS = {
   PROFILE: 'auvyq_user_profile_v1',
@@ -14,6 +14,7 @@ const KEYS = {
   AI_CHAT: 'auvyq_ai_chat_history_v1',
   AI_CHAT_RESET: 'auvyq_ai_chat_reset_v1',
   DELETED_ORDER_IDS: 'auvyq_deleted_order_ids_v1',
+  DELETED_BOT_IDS: 'auvyq_deleted_bot_ids_v1',
   HISTORY_CLEARED_AT: 'auvyq_history_cleared_at_v1',
 };
 
@@ -28,8 +29,8 @@ const DEFAULT_PROFILE: UserProfile = {
   paperBalance: 50000.00,
   futuresPaperBalance: 5000.00,
   futuresPaperInitialBalance: 5000.00,
-  demoBalance: 32450.20,
-  liveBalance: 12500.00,
+  demoBalance: 0,
+  liveBalance: 0,
   initialPaperBalance: 50000,
   panicKillSwitchActive: false,
   maxDailyLossLimit: 5,
@@ -59,9 +60,12 @@ const DEFAULT_PROFILE: UserProfile = {
     telegramWebhook: '',
     priceMoveAlertEnabled: true,
     priceMoveThresholdPct: 3.5,
+    morningGreetingEnabled: true,
+    lastMorningGreetingDate: '',
   },
   theme: 'dark',
   language: 'en',
+  timezone: 'Asia/Colombo',
   referralCode: 'AUV-78921',
   referralPoints: 750,
   totalReferredUsers: 3,
@@ -96,7 +100,7 @@ const DEFAULT_PROFILE: UserProfile = {
     }
   ],
   autoSpotPilot: {
-    enabled: true,
+    enabled: false,
     maxConcurrentBots: 3,
     capitalPerBot: 500,
     strategyPreference: 'AUTO',
@@ -346,7 +350,8 @@ export function compactProfileForStorage(
   for (const mode of ['PAPER', 'DEMO', 'LIVE'] as Mode[]) {
     const w = profile.wallets[mode];
     if (w) {
-      compactedWallets[mode] = compactWalletLedgerForStorage(w, maxLedgerPerMode, maxKeysPerMode);
+      const maxHashes = maxKeysPerMode <= 50 ? 2500 : 10000;
+      compactedWallets[mode] = compactWalletLedgerForStorage(w, maxLedgerPerMode, maxKeysPerMode, maxHashes);
     }
     if (!deduplicateHoldings && profile.spotHoldings?.[mode]) {
       compactedHoldings[mode] = profile.spotHoldings[mode];
@@ -472,40 +477,26 @@ export function exportLocalStorageSnapshot(): string {
 
 const SEEDED_ORDERS: Order[] = [];
 
-const SEEDED_DEMO_KEYS: DemoApiKey[] = [
-  {
-    id: 'key_demo_01',
-    name: 'Python Trading Script Key',
-    apiKey: 'auv_demo_7f8a91b2c3d4e5f6g7h8i9j0',
-    apiSecret: 'sec_8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a',
-    permissions: ['READ', 'TRADE'],
-    createdAt: new Date(Date.now() - 86400000 * 10).toLocaleDateString(),
-    lastUsed: 'Just now'
-  }
-];
+const SEEDED_DEMO_KEYS: DemoApiKey[] = [];
 
-const SEEDED_EXCHANGE_KEYS: ExchangeKeyConfig[] = [
-  {
-    exchangeId: 'binance',
-    name: 'Binance Production (Add API Key)',
-    apiKey: 'vmPU...9kL2',
-    apiSecret: '••••••••••••••••••••••••••••••••',
-    isConnected: false,
-    isTestnet: false,
-    ipWhitelist: [],
-    lastValidated: 'Not configured'
-  },
-  {
-    exchangeId: 'bybit',
-    name: 'Bybit Testnet (Add API Key)',
-    apiKey: 'by_test_88a91',
-    apiSecret: '••••••••••••••••••••••••••••••••',
-    isConnected: false,
-    isTestnet: true,
-    ipWhitelist: [],
-    lastValidated: 'Not configured'
-  }
-];
+const SEEDED_EXCHANGE_KEYS: ExchangeKeyConfig[] = [];
+
+function isLegacyDummyDemoKey(key: DemoApiKey | null | undefined): boolean {
+  if (!key || typeof key !== 'object') return true;
+  return (
+    key.id === 'key_demo_01' &&
+    key.apiKey === 'auv_demo_7f8a91b2c3d4e5f6g7h8i9j0'
+  );
+}
+
+function isLegacyDummyExchangeKey(key: ExchangeKeyConfig | null | undefined): boolean {
+  if (!key || typeof key !== 'object') return true;
+  const apiKey = (key.apiKey || '').trim();
+  const apiSecret = (key.apiSecret || '').trim();
+  if (apiKey === 'vmPU...9kL2' || apiKey === 'by_test_88a91') return true;
+  if (!key.isConnected && (apiKey.includes('...') || apiSecret.includes('••'))) return true;
+  return false;
+}
 
 function dedupeById<T extends { id: string }>(items: T[]): T[] {
   if (!Array.isArray(items)) return [];
@@ -624,9 +615,11 @@ export const storage = {
         }
       }
       // Preserve legacy stored balances, wallets, holdings, and Futures config verbatim without mutating localStorage
+      const hydratedTz = setActiveTimeZone(parsed.timezone || DEFAULT_PROFILE.timezone);
       return {
         ...DEFAULT_PROFILE,
         ...parsed,
+        timezone: hydratedTz,
         spotHoldings: Object.keys(restoredHoldings).length > 0 ? restoredHoldings : parsed.spotHoldings,
         futuresPaperBalance:
           parsed.futuresPaperBalance !== undefined
@@ -678,6 +671,9 @@ export const storage = {
     safeSetItem(KEYS.MODE, mode);
   },
   saveProfile(profile: UserProfile): void {
+    if (profile.timezone) {
+      setActiveTimeZone(profile.timezone);
+    }
     const compactedPrimary = compactProfileForStorage(profile, 200, 600, true);
     safeSetItem(KEYS.PROFILE, JSON.stringify(compactedPrimary), [
       () => JSON.stringify(compactProfileForStorage(profile, 50, 200, true)),
@@ -685,6 +681,13 @@ export const storage = {
     ]);
   },
 
+  hasExplicitBotsState(): boolean {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem(KEYS.BOTS) !== null;
+    } catch {
+      return false;
+    }
+  },
   getBots(): BotModel[] {
     try {
       const data = localStorage.getItem(KEYS.BOTS);
@@ -721,18 +724,26 @@ export const storage = {
           deduped.map((b) => ({
             ...b,
             logs: (b.logs || []).slice(0, 5),
-            processedSignalKeys: undefined,
+            processedSignalKeys: (b.processedSignalKeys || []).slice(-100),
             activeGridOrders: compactGridOrders(b.activeGridOrders, 30, true),
           }))
         ),
       () =>
         JSON.stringify(
-          deduped.map((b) => ({
-            ...b,
-            logs: (b.logs || []).slice(0, 2),
-            processedSignalKeys: undefined,
-            activeGridOrders: compactGridOrders(b.activeGridOrders, 0, true),
-          }))
+          deduped.map((b) => {
+            const activePosIds = [b.openPosition?.id, b.openPosition?.entryOrderId, b.futuresPosition?.id].filter(Boolean) as string[];
+            const allKeys = b.processedSignalKeys || [];
+            const pinned = activePosIds.length > 0
+              ? allKeys.filter((k) => activePosIds.some((id) => k.includes(id)))
+              : [];
+            const merged = Array.from(new Set([...pinned, ...allKeys.slice(-30)]));
+            return {
+              ...b,
+              logs: (b.logs || []).slice(0, 2),
+              processedSignalKeys: merged.length > 0 ? merged : undefined,
+              activeGridOrders: compactGridOrders(b.activeGridOrders, 0, true),
+            };
+          })
         ),
     ]);
   },
@@ -773,7 +784,10 @@ export const storage = {
   getDemoApiKeys(): DemoApiKey[] {
     try {
       const data = localStorage.getItem(KEYS.DEMO_API_KEYS);
-      return data ? JSON.parse(data) : SEEDED_DEMO_KEYS;
+      if (!data) return SEEDED_DEMO_KEYS;
+      const parsed = JSON.parse(data);
+      if (!Array.isArray(parsed)) return SEEDED_DEMO_KEYS;
+      return parsed.filter((k) => !isLegacyDummyDemoKey(k));
     } catch {
       return SEEDED_DEMO_KEYS;
     }
@@ -785,7 +799,10 @@ export const storage = {
   getExchangeKeys(): ExchangeKeyConfig[] {
     try {
       const data = localStorage.getItem(KEYS.EXCHANGE_KEYS);
-      return data ? JSON.parse(data) : SEEDED_EXCHANGE_KEYS;
+      if (!data) return SEEDED_EXCHANGE_KEYS;
+      const parsed = JSON.parse(data);
+      if (!Array.isArray(parsed)) return SEEDED_EXCHANGE_KEYS;
+      return parsed.filter((k) => !isLegacyDummyExchangeKey(k));
     } catch {
       return SEEDED_EXCHANGE_KEYS;
     }
@@ -802,7 +819,7 @@ export const storage = {
     return profile;
   },
 
-  resetDemoBalance(amount: number = 32450.20): UserProfile {
+  resetDemoBalance(amount: number = 0): UserProfile {
     const profile = this.getProfile();
     profile.demoBalance = amount;
     this.saveProfile(profile);
@@ -939,6 +956,69 @@ export const storage = {
     cleanIds.forEach((id) => existing.add(id));
     const bounded = Array.from(existing).slice(-1500);
     safeSetItem(key, JSON.stringify(bounded));
+  },
+
+  getDeletedBotIds(uid?: string): Set<string> {
+    try {
+      if (typeof localStorage === 'undefined') return new Set<string>();
+      const out = new Set<string>();
+      const baseRaw = localStorage.getItem(KEYS.DELETED_BOT_IDS);
+      if (baseRaw) {
+        const parsed = JSON.parse(baseRaw);
+        if (Array.isArray(parsed)) parsed.forEach((id) => typeof id === 'string' && id && out.add(id));
+      }
+      if (uid) {
+        const scopedRaw = localStorage.getItem(`${KEYS.DELETED_BOT_IDS}_${uid}`);
+        if (scopedRaw) {
+          const parsed = JSON.parse(scopedRaw);
+          if (Array.isArray(parsed)) parsed.forEach((id) => typeof id === 'string' && id && out.add(id));
+        }
+      }
+      return out;
+    } catch {
+      return new Set<string>();
+    }
+  },
+
+  addDeletedBotIds(ids: string[], uid?: string): void {
+    if (typeof localStorage === 'undefined' || !Array.isArray(ids) || ids.length === 0) return;
+    const cleanIds = ids.filter((id) => typeof id === 'string' && id.length > 0);
+    if (cleanIds.length === 0) return;
+    const targetKeys = uid ? [KEYS.DELETED_BOT_IDS, `${KEYS.DELETED_BOT_IDS}_${uid}`] : [KEYS.DELETED_BOT_IDS];
+    for (const key of targetKeys) {
+      const existing = new Set<string>();
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) parsed.forEach((id) => typeof id === 'string' && id && existing.add(id));
+        }
+      } catch {
+        // ignore parse errors
+      }
+      cleanIds.forEach((id) => existing.add(id));
+      const bounded = Array.from(existing).slice(-500);
+      safeSetItem(key, JSON.stringify(bounded));
+    }
+  },
+
+  removeDeletedBotIds(ids: string[], uid?: string): void {
+    if (typeof localStorage === 'undefined' || !Array.isArray(ids) || ids.length === 0) return;
+    const removeSet = new Set(ids.filter((id) => typeof id === 'string' && id.length > 0));
+    if (removeSet.size === 0) return;
+    const targetKeys = uid ? [KEYS.DELETED_BOT_IDS, `${KEYS.DELETED_BOT_IDS}_${uid}`] : [KEYS.DELETED_BOT_IDS];
+    for (const key of targetKeys) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) continue;
+        const next = parsed.filter((id) => typeof id === 'string' && !removeSet.has(id));
+        safeSetItem(key, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    }
   },
 
   getHistoryClearedMap(uid?: string): Partial<Record<'ALL' | Mode, number>> {

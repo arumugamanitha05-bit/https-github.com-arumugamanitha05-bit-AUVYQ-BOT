@@ -13,7 +13,8 @@ export type TelegramAlertEventType =
   | 'BOT_STOPPED'
   | 'PRICE_MOVE'
   | 'ERROR'
-  | 'DAILY_SUMMARY';
+  | 'DAILY_SUMMARY'
+  | 'MORNING_GREETING';
 
 export interface TelegramAlertLogEntry {
   id: string;
@@ -155,6 +156,8 @@ export function shouldDispatchTelegramEvent(
       return notifications.botErrorAlert !== false;
     case 'DAILY_SUMMARY':
       return notifications.dailyPnLSummary !== false;
+    case 'MORNING_GREETING':
+      return notifications.morningGreetingEnabled !== false;
     default:
       return false;
   }
@@ -169,7 +172,6 @@ const STRATEGY_DISPLAY_NAMES: Record<string, string> = {
   AI_ADAPTIVE: 'AI Adaptive',
   FUTURES_GRID: 'Futures Grid',
   SCALP: 'Scalp',
-  TRADINGVIEW_WEBHOOK: 'TradingView Webhook',
 };
 
 export function formatAlertPrice(price: number): string {
@@ -275,12 +277,22 @@ export function formatTradeTelegramMessage(params: {
   const isTa = language === 'ta';
   const upperReason = (order.reason || '').toUpperCase();
   const isLiq = upperReason.includes('LIQUIDATION');
+  const isProtectedBeSl = upperReason.includes('BREAKEVEN STOP-LOSS');
+  const isProtectedTp1Sl = upperReason.includes('TP1-LOCKED STOP-LOSS');
   const isStopOrLiq =
     order.type === 'STOP_LOSS' ||
     isLiq ||
     upperReason.includes('RISK PROTECTION');
   const isFutures =
     bot?.strategy === 'FUTURES_GRID' || order.executionVenue === 'PAPER_FUTURES_ISOLATED';
+
+  const tpStage: 'TP1' | 'TP2' | 'TP3' | null = /\bTP1 HIT\b|\bTP1\b/.test(upperReason) && order.outcome === 'WIN'
+    ? 'TP1'
+    : /\bTP2 HIT\b|\bTP2\b/.test(upperReason) && order.outcome === 'WIN'
+    ? 'TP2'
+    : /\bTP3 FINAL\b|\bTP3 HIT\b|\bTP3\b/.test(upperReason) && order.outcome === 'WIN'
+    ? 'TP3'
+    : null;
 
   const parsed = parseOrderReasonDetails(order.reason);
   const direction: 'LONG' | 'SHORT' =
@@ -307,6 +319,10 @@ export function formatTradeTelegramMessage(params: {
   let headerLine: string;
   if (isLiq) {
     headerLine = `💥 <b>${isTa ? 'LIQUIDATION எச்சரிக்கை (LIQUIDATED)' : 'LIQUIDATION TRIGGERED'} · ${pairSafe}</b>`;
+  } else if (isProtectedTp1Sl) {
+    headerLine = `🔒 <b>${isTa ? 'TP1 லாபப் பாதுகாப்பு (TP1-LOCKED SL HIT)' : 'TP1 PROFIT LOCKED EXIT'} · ${pairSafe}</b>`;
+  } else if (isProtectedBeSl) {
+    headerLine = `🛡️ <b>${isTa ? 'BREAKEVEN பாதுகாப்பு (BE SL HIT)' : 'BREAKEVEN SL PROTECTED EXIT'} · ${pairSafe}</b>`;
   } else if (isStopOrLiq) {
     headerLine = `🚨 <b>${isTa ? 'அவசர நஷ்டத் தடுப்பு (PRIORITY RISK EXIT)' : 'PRIORITY RISK EXIT'} · ${pairSafe}</b>`;
   } else if (isEntry) {
@@ -315,6 +331,12 @@ export function formatTradeTelegramMessage(params: {
     } else {
       headerLine = `🔵 <b>${isTa ? 'SPOT BUY நிறைவேறியது' : 'SPOT BUY FILLED'} · ${pairSafe}</b>`;
     }
+  } else if (tpStage === 'TP1') {
+    headerLine = `✅ <b>${isTa ? 'TP1 இலக்கு எட்டப்பட்டது (TP1 HIT)' : 'TP1 TARGET HIT'} · ${pairSafe}</b>`;
+  } else if (tpStage === 'TP2') {
+    headerLine = `🎯 <b>${isTa ? 'TP2 இலக்கு எட்டப்பட்டது (TP2 HIT)' : 'TP2 TARGET HIT'} · ${pairSafe}</b>`;
+  } else if (tpStage === 'TP3') {
+    headerLine = `🏆 <b>${isTa ? 'TP3 இறுதி இலக்கு (TP3 FINAL HIT)' : 'TP3 FINAL TARGET HIT'} · ${pairSafe}</b>`;
   } else if (order.outcome === 'WIN') {
     headerLine = `✅ <b>${isTa ? 'லாபம் பதிவு (PROFIT LOCKED)' : 'PROFIT LOCKED'} · ${pairSafe}</b>`;
   } else if (order.outcome === 'LOSS') {
@@ -438,14 +460,42 @@ export function formatTradeTelegramMessage(params: {
     }
   } else if (isFutures && !isEntry && bot?.futuresPosition && bot.futuresPosition.quantity > 0) {
     const fPos = bot.futuresPosition;
-    const slTag = fPos.tp2Hit ? 'SL Locked @ TP1' : fPos.tp1Hit ? 'SL Moved to BE' : 'SL';
     const nextTargets: string[] = [];
-    if (!fPos.tp2Hit && fPos.tp2Price) nextTargets.push(`<b>Next TP2:</b> ${formatAlertPrice(fPos.tp2Price)}`);
-    if (fPos.tp3Price || fPos.takeProfitPrice) {
-      nextTargets.push(`<b>TP3:</b> ${formatAlertPrice(fPos.tp3Price || fPos.takeProfitPrice)}`);
+    if (tpStage === 'TP1') {
+      if (fPos.tp2Price) {
+        nextTargets.push(`<b>${isTa ? 'அடுத்த இலக்கு TP2' : 'Next TP2'}:</b> ${formatAlertPrice(fPos.tp2Price)}`);
+      }
+      if (fPos.tp3Price || fPos.takeProfitPrice) {
+        nextTargets.push(`<b>TP3:</b> ${formatAlertPrice(fPos.tp3Price || fPos.takeProfitPrice)}`);
+      }
+      const bePx = fPos.tp2Hit ? fPos.entryPrice : fPos.stopLossPrice;
+      nextTargets.push(`<b>${isTa ? 'SL → Breakeven' : 'SL Moved to BE'}:</b> ${formatAlertPrice(bePx)}`);
+    } else if (tpStage === 'TP2') {
+      if (fPos.tp3Price || fPos.takeProfitPrice) {
+        nextTargets.push(`<b>${isTa ? 'அடுத்த இலக்கு TP3' : 'Next TP3'}:</b> ${formatAlertPrice(fPos.tp3Price || fPos.takeProfitPrice)}`);
+      }
+      nextTargets.push(`<b>${isTa ? 'SL → TP1 பாதுகாப்பு' : 'SL Locked @ TP1'}:</b> ${formatAlertPrice(fPos.stopLossPrice)}`);
+    } else if (tpStage !== 'TP3') {
+      const slTag = fPos.tp2Hit
+        ? isTa
+          ? 'SL → TP1 பாதுகாப்பு'
+          : 'SL Locked @ TP1'
+        : fPos.tp1Hit
+        ? isTa
+          ? 'SL → Breakeven'
+          : 'SL Moved to BE'
+        : 'SL';
+      if (!fPos.tp2Hit && fPos.tp2Price) {
+        nextTargets.push(`<b>${isTa ? 'அடுத்த இலக்கு TP2' : 'Next TP2'}:</b> ${formatAlertPrice(fPos.tp2Price)}`);
+      }
+      if (fPos.tp3Price || fPos.takeProfitPrice) {
+        nextTargets.push(`<b>TP3:</b> ${formatAlertPrice(fPos.tp3Price || fPos.takeProfitPrice)}`);
+      }
+      nextTargets.push(`<b>${slTag}:</b> ${formatAlertPrice(fPos.stopLossPrice)}`);
     }
-    nextTargets.push(`<b>${slTag}:</b> ${formatAlertPrice(fPos.stopLossPrice)}`);
-    lines.push(`🛡️ ${nextTargets.join(' · ')}`);
+    if (nextTargets.length > 0) {
+      lines.push(`🛡️ ${nextTargets.join(' · ')}`);
+    }
   }
 
   if (parsed.cleanReason) {
@@ -557,6 +607,95 @@ export function formatTestTelegramMessage(language: 'en' | 'ta' | 'si' = 'en'): 
     '🟢 Clear Entry alerts (Price, Size, Margin, TP/SL, Liq)',
     '💰 Clean Exit alerts (Net Profit/Loss & ROI first)',
     '🚨 Priority Risk, Stop-Loss & Circuit Breaker alerts',
+  ].join('\n');
+}
+
+export function getMorningScheduleState(
+  nowMs: number = Date.now(),
+  utcOffsetMinutes?: number
+): { dateKey: string; hour: number; isMorningWindow: boolean; isPreNoon: boolean } {
+  if (typeof utcOffsetMinutes === 'number' && Number.isFinite(utcOffsetMinutes)) {
+    const shifted = new Date(nowMs + utcOffsetMinutes * 60_000);
+    const yyyy = shifted.getUTCFullYear();
+    const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(shifted.getUTCDate()).padStart(2, '0');
+    const hour = shifted.getUTCHours();
+    return {
+      dateKey: `${yyyy}-${mm}-${dd}`,
+      hour,
+      isMorningWindow: hour >= 5 && hour < 12,
+      isPreNoon: hour >= 0 && hour < 12,
+    };
+  }
+  const local = new Date(nowMs);
+  const yyyy = local.getFullYear();
+  const mm = String(local.getMonth() + 1).padStart(2, '0');
+  const dd = String(local.getDate()).padStart(2, '0');
+  const hour = local.getHours();
+  return {
+    dateKey: `${yyyy}-${mm}-${dd}`,
+    hour,
+    isMorningWindow: hour >= 5 && hour < 12,
+    isPreNoon: hour >= 0 && hour < 12,
+  };
+}
+
+export function shouldSendMorningGreetingNow(
+  notifications: UserProfile['notifications'] | undefined | null,
+  dateKey: string,
+  isMorningWindow: boolean
+): boolean {
+  if (!isMorningWindow || !dateKey) return false;
+  if (!shouldDispatchTelegramEvent(notifications, 'MORNING_GREETING')) return false;
+  return String(notifications?.lastMorningGreetingDate || '').trim() !== dateKey;
+}
+
+export function shouldSendPreSignalMorningGreeting(
+  enabled: boolean | undefined,
+  lastSentDate: string | undefined,
+  dateKey: string,
+  isPreNoon: boolean
+): boolean {
+  if (enabled === false || !isPreNoon || !dateKey) return false;
+  return String(lastSentDate || '').trim() !== dateKey;
+}
+
+export function formatMorningGreetingTelegramMessage(language: 'en' | 'ta' | 'si' = 'en'): string {
+  if (language === 'ta') {
+    return [
+      '☀️ <b>Good morning AUVYQ trader!</b>',
+      '<i>இனிய காலை வணக்கம் AUVYQ வர்த்தகரே! உங்களது புதிய வர்த்தக நாள் சிறப்பான லாபத்துடன் மலர வாழ்த்துகிறேன்.</i>',
+      '──────────────────',
+      '🎯 <b>இன்றைய வர்த்தக மந்திரம்:</b>',
+      '• <b>Consistency over intensity:</b> அவசரம் வேண்டாம்; விதிகளுக்குட்பட்டு பொறுமையாக வர்த்தகம் செய்யுங்கள்.',
+      '• <b>Stop-Loss முதல் விதி:</b> ஒவ்வொரு ஆர்டரிலும் Stop-Loss கட்டாயம் இருக்கட்டும்.',
+      '• <b>Discipline:</b> இலக்கு அடைந்ததும் லேப்டாப்பை மூடிவிட்டு ஓய்வெடுங்கள்!',
+      '──────────────────',
+      '🚀 <i>AUVYQ AI பாட் &amp; 100 Futures Profit Algorithms உங்களை வழிநடத்த தயாராக உள்ளன!</i>'
+    ].join('\n');
+  }
+  if (language === 'si') {
+    return [
+      '☀️ <b>Good morning AUVYQ trader!</b>',
+      '<i>සුභ උදෑසනක්! අද දවස සාර්ථක, විනයගරුක සහ ලාභදායී වෙළඳ දිනයක් වේවා!</i>',
+      '──────────────────',
+      '🎯 <b>අද දින වෙළඳ මන්ත්‍රය:</b>',
+      '• නීති රීතිවලට පමණක් අනුගත වන්න.',
+      '• Stop-Loss නොවරදවාම සකසන්න.',
+      '──────────────────',
+      '🚀 <i>AUVYQ AI Bot සමූහය ඔබ වෙනුවෙන් සූදානම්!</i>'
+    ].join('\n');
+  }
+  return [
+    '☀️ <b>Good morning AUVYQ trader!</b>',
+    '<i>Rise and grind! Wishing you a disciplined, profitable, and stress-free trading day ahead.</i>',
+    '──────────────────',
+    '🎯 <b>Today\'s Trading Mantra:</b>',
+    '• <b>Consistency over intensity:</b> Stick strictly to your rules, execute with calm, and protect your capital.',
+    '• <b>Protect downside:</b> Set your Stop-Loss before every click and never move it.',
+    '• <b>Know when to stop:</b> Close the laptop once your target or session limit is reached.',
+    '──────────────────',
+    '🚀 <i>Your AUVYQ AI bot fleet &amp; 100 Futures Profit Algorithms are primed and ready!</i>'
   ].join('\n');
 }
 
@@ -683,6 +822,15 @@ export function detectSignificantPriceMoves(params: {
   return alerts;
 }
 
+async function getOptionalAuthHeaders(): Promise<Record<string, string>> {
+  try {
+    const mod = await import('./firebase');
+    return await mod.getOptionalFirebaseAuthHeaders();
+  } catch {
+    return {};
+  }
+}
+
 export async function sendTelegramAlert(
   payload: TelegramAlertPayload
 ): Promise<{ success: boolean; error?: string }> {
@@ -694,9 +842,10 @@ export async function sendTelegramAlert(
       return { success: false, error: 'Telegram Bot Token and Chat ID are required.' };
     }
 
+    const authHeaders = await getOptionalAuthHeaders();
     const res = await fetch('/api/telegram/send', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         botToken: cleanToken,
         useServerScannerToken: useServerToken,
@@ -718,10 +867,13 @@ export async function sendTelegramAlert(
 
 export async function detectTelegramChatIds(
   botToken?: string,
-  options?: { useServerScannerToken?: boolean }
+  options?: { useServerScannerToken?: boolean; candidateChatId?: string }
 ): Promise<{
   success: boolean;
   chats?: Array<{ chatId: string; label: string; type: string }>;
+  botUsername?: string;
+  botName?: string;
+  candidateChatError?: string;
   error?: string;
 }> {
   try {
@@ -730,20 +882,34 @@ export async function detectTelegramChatIds(
     if (!useServerToken && (!cleaned || !cleaned.includes(':'))) {
       return { success: false, error: 'Please paste your valid @BotFather Bot Token first.' };
     }
+    const authHeaders = await getOptionalAuthHeaders();
     const res = await fetch('/api/telegram/detect-chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         botToken: cleaned,
         useServerScannerToken: useServerToken,
+        candidateChatId: options?.candidateChatId || '',
       }),
       signal: AbortSignal.timeout(9000),
     });
     const data = await res.json();
     if (res.ok && data.success) {
-      return { success: true, chats: Array.isArray(data.chats) ? data.chats : [] };
+      return {
+        success: true,
+        chats: Array.isArray(data.chats) ? data.chats : [],
+        botUsername: typeof data.botUsername === 'string' ? data.botUsername : undefined,
+        botName: typeof data.botName === 'string' ? data.botName : undefined,
+        candidateChatError:
+          typeof data.candidateChatError === 'string' ? data.candidateChatError : undefined,
+      };
     }
-    return { success: false, error: data.error || 'Could not detect Chat ID.' };
+    return {
+      success: false,
+      botUsername: typeof data?.botUsername === 'string' ? data.botUsername : undefined,
+      botName: typeof data?.botName === 'string' ? data.botName : undefined,
+      error: data.error || 'Could not detect Chat ID.',
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Network error detecting Chat ID.' };
   }
@@ -757,10 +923,13 @@ export async function fetchScannerChannelServerStatus(): Promise<{
   detectedChannelId?: string;
   detectedChannelLabel?: string;
   chats?: Array<{ chatId: string; label: string; type: string }>;
+  error?: string;
 }> {
   try {
+    const authHeaders = await getOptionalAuthHeaders();
     const res = await fetch('/api/scanner-bot/channel-status', {
       method: 'GET',
+      headers: { ...authHeaders },
       signal: AbortSignal.timeout(7000),
     });
     const data = await res.json();
@@ -772,8 +941,10 @@ export async function fetchScannerChannelServerStatus(): Promise<{
       detectedChannelId: typeof data?.detectedChannelId === 'string' ? data.detectedChannelId : undefined,
       detectedChannelLabel: typeof data?.detectedChannelLabel === 'string' ? data.detectedChannelLabel : undefined,
       chats: Array.isArray(data?.chats) ? data.chats : [],
+      error: typeof data?.error === 'string' ? data.error : undefined,
     };
   } catch {
     return { success: false, serverTokenConfigured: false, chats: [] };
   }
 }
+

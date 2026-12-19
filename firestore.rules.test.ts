@@ -50,7 +50,12 @@ function canCreateUser(auth: MockAuth | null, docId: string, data: Record<string
   if (isBootstrappedAdmin) {
     return data.role === 'SUPER_ADMIN' && data.accountStatus === 'APPROVED';
   }
-  return data.role === 'USER' && data.accountStatus === 'PENDING_APPROVAL' && data.statusReason.length === 0 && data.referralPoints === 0;
+  return (
+    data.role === 'USER' &&
+    data.accountStatus === 'PENDING_APPROVAL' &&
+    (data.statusReason.length === 0 || /^PendingAutoPay:.{6,100}$/.test(data.statusReason)) &&
+    data.referralPoints === 0
+  );
 }
 
 function canUpdateUser(
@@ -79,6 +84,17 @@ function canUpdateUser(
 
   if (isAdmin) {
     const allowed = new Set(['accountStatus', 'statusReason', 'role', 'emailVerified', 'referralPoints', 'paperBalance', 'demoBalance', 'liveBalance', 'updatedAt']);
+    return changedKeys.every((k) => allowed.has(k));
+  }
+
+  if (
+    auth.uid === docId &&
+    existing.accountStatus === 'PENDING_APPROVAL' &&
+    incoming.accountStatus === 'PENDING_APPROVAL' &&
+    typeof incoming.statusReason === 'string' &&
+    /^PendingAutoPay:.{6,100}$/.test(incoming.statusReason)
+  ) {
+    const allowed = new Set(['statusReason', 'updatedAt']);
     return changedKeys.every((k) => allowed.has(k));
   }
 
@@ -721,10 +737,13 @@ const USER_PREFS_KEYS = [
   'priceMoveThresholdPct', 'updatedAtIso', 'createdAt', 'updatedAt',
 ];
 
+const USER_PREFS_OPTIONAL_KEYS = ['morningGreetingEnabled', 'lastMorningGreetingDate'];
+const USER_PREFS_ALLOWED_KEYS = [...USER_PREFS_KEYS, ...USER_PREFS_OPTIONAL_KEYS];
+
 function isValidUserNotificationPrefsPayload(data: Record<string, any>): boolean {
   const keys = Object.keys(data);
   if (!USER_PREFS_KEYS.every((k) => keys.includes(k))) return false;
-  if (!keys.every((k) => USER_PREFS_KEYS.includes(k))) return false;
+  if (!keys.every((k) => USER_PREFS_ALLOWED_KEYS.includes(k))) return false;
   if (typeof data.prefId !== 'string' || !VALID_ID_RE.test(data.prefId) || data.prefId !== 'notifications') return false;
   if (typeof data.uid !== 'string' || !VALID_ID_RE.test(data.uid) || data.uid.length > 128) return false;
   if (typeof data.telegramEnabled !== 'boolean') return false;
@@ -739,6 +758,8 @@ function isValidUserNotificationPrefsPayload(data: Record<string, any>): boolean
   if (typeof data.soundEnabled !== 'boolean') return false;
   if (typeof data.priceMoveAlertEnabled !== 'boolean') return false;
   if (typeof data.priceMoveThresholdPct !== 'number' || data.priceMoveThresholdPct < 0.5 || data.priceMoveThresholdPct > 50) return false;
+  if ('morningGreetingEnabled' in data && typeof data.morningGreetingEnabled !== 'boolean') return false;
+  if ('lastMorningGreetingDate' in data && (typeof data.lastMorningGreetingDate !== 'string' || data.lastMorningGreetingDate.length > 32)) return false;
   if (typeof data.updatedAtIso !== 'string' || data.updatedAtIso.length < 1 || data.updatedAtIso.length > 64) return false;
   return typeof data.createdAt === 'number' && typeof data.updatedAt === 'number';
 }
@@ -835,7 +856,13 @@ test('UserNotificationPrefs Gate: strictly owner-only (denies Super Admin non-ow
       'user_tg_1',
       'notifications',
       validPrefs,
-      { ...validPrefs, telegramChatId: '111222333', updatedAt: later },
+      {
+        ...validPrefs,
+        telegramChatId: '111222333',
+        morningGreetingEnabled: false,
+        lastMorningGreetingDate: '2026-12-10',
+        updatedAt: later,
+      },
       later
     ),
     true
@@ -1039,5 +1066,452 @@ test('Tournaments Gate: blocks non-admin isOfficial, non-zero initial participan
   assert.equal(
     canUpdateTournamentEntry(trader, 'trader_1', 'ENDED', baseEntry, { ...baseEntry, realizedPnl: 999, updatedAt: NOW + 60 }, true, NOW + 60, new Set()),
     false
+  );
+});
+
+test('AutoPay Anti-Bypass Gate: blocks self-approval via AutoPay: prefix on create & update, permits PendingAutoPay while staying PENDING_APPROVAL', () => {
+  const normalUser: MockAuth = { uid: 'user_autopay', email: 'autopay@example.com', email_verified: true };
+
+  // Forged self-approval during account creation MUST fail
+  assert.equal(
+    canCreateUser(
+      normalUser,
+      'user_autopay',
+      baseUser('user_autopay', 'autopay@example.com', {
+        accountStatus: 'APPROVED',
+        statusReason: 'AutoPay:FAKE_TX_123456',
+      }),
+      NOW
+    ),
+    false
+  );
+
+  // Submitting PendingAutoPay reference on creation while staying PENDING_APPROVAL is permitted
+  const pendingAccount = baseUser('user_autopay', 'autopay@example.com', {
+    accountStatus: 'PENDING_APPROVAL',
+    statusReason: 'PendingAutoPay:TRX9842109854',
+  });
+  assert.equal(canCreateUser(normalUser, 'user_autopay', pendingAccount, NOW), true);
+
+  // Updating from PENDING_APPROVAL -> APPROVED using AutoPay: MUST fail for non-admin owner
+  assert.equal(
+    canUpdateUser(
+      normalUser,
+      'user_autopay',
+      pendingAccount,
+      {
+        ...pendingAccount,
+        accountStatus: 'APPROVED',
+        statusReason: 'AutoPay:FAKE_TX_123456',
+        updatedAt: NOW + 30,
+      },
+      NOW + 30,
+      new Set()
+    ),
+    false
+  );
+
+  // Updating only PendingAutoPay reference while staying PENDING_APPROVAL is permitted
+  assert.equal(
+    canUpdateUser(
+      normalUser,
+      'user_autopay',
+      pendingAccount,
+      {
+        ...pendingAccount,
+        statusReason: 'PendingAutoPay:NEW_HASH_999888',
+        updatedAt: NOW + 30,
+      },
+      NOW + 30,
+      new Set()
+    ),
+    true
+  );
+});
+
+function isParentApprovedRule(
+  auth: MockAuth | null,
+  userId: string,
+  parentAccountStatus: string | null
+): boolean {
+  if (!auth || !auth.email_verified) return false;
+  const isBootstrappedSuperAdmin =
+    auth.email === SUPER_ADMIN_EMAIL && auth.email_verified;
+  if (isBootstrappedSuperAdmin && auth.uid === userId) return true;
+  return parentAccountStatus === 'APPROVED';
+}
+
+test('isParentApproved & Server Auto-Runner Order Gate: permits verified bootstrapped Super Admin own subcollections while blocking unapproved/unverified users', () => {
+  const superAdmin: MockAuth = {
+    uid: 'gVC4JTsv4ATlX6To8pJmQb3SqVR2',
+    email: SUPER_ADMIN_EMAIL,
+    email_verified: true,
+  };
+  const spoofAdmin: MockAuth = {
+    uid: 'gVC4JTsv4ATlX6To8pJmQb3SqVR2',
+    email: SUPER_ADMIN_EMAIL,
+    email_verified: false,
+  };
+  const normalPending: MockAuth = {
+    uid: 'user_pending',
+    email: 'pending@example.com',
+    email_verified: true,
+  };
+
+  assert.equal(isParentApprovedRule(superAdmin, superAdmin.uid, null), true);
+  assert.equal(isParentApprovedRule(superAdmin, 'other_pending_uid', 'PENDING_APPROVAL'), false);
+  assert.equal(isParentApprovedRule(spoofAdmin, spoofAdmin.uid, null), false);
+  assert.equal(isParentApprovedRule(normalPending, normalPending.uid, 'PENDING_APPROVAL'), false);
+  assert.equal(isParentApprovedRule(normalPending, normalPending.uid, 'APPROVED'), true);
+
+  const serverAutoOrder: Record<string, any> = {
+    orderId: 'ord_bot_auto_srv_mxfi8d0g_1_buy_1_1796783043042_1_5i8ga',
+    uid: superAdmin.uid,
+    botId: 'bot_auto_srv_mxfi8d0g_1',
+    symbol: 'BTC/USDT',
+    side: 'BUY',
+    type: 'LIMIT',
+    price: 47320.96,
+    amount: 0.000219,
+    total: 10.36,
+    fee: 0.01036329,
+    status: 'FILLED',
+    isDemo: true,
+    mode: 'PAPER',
+    outcome: 'ENTRY',
+    pnl: 0,
+    requestedQuantity: 0.000219,
+    filledQuantity: 0.000219,
+    remainingQuantity: 0,
+    requestedPrice: 47320.96,
+    averageFillPrice: 47320.96,
+    slippageCostUsdt: 0,
+    spreadPercentAtExecution: 0,
+    reason: 'Grid Buy filled at $47320.96 (Market $47290.8) (Fee: $0.0104)',
+    timestamp: '2026-12-09T02:30:01.635Z',
+    entryTimestamp: '2026-12-09T02:30:01.635Z',
+    exitTimestamp: null,
+    isTestWalletOrder: false,
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+  assert.equal(isValidOrderPayload(serverAutoOrder), true);
+});
+
+const AUDIT_LOG_ALLOWED_ACTIONS = new Set([
+  'APPROVED',
+  'SUSPENDED',
+  'DEACTIVATED',
+  'BLOCKED',
+  'PROMOTED_ADMIN',
+  'DELETED',
+]);
+
+function canDeleteUserAndLogAudit(
+  auth: MockAuth | null,
+  targetUid: string,
+  auditAction: string,
+  admins: Set<string>
+): boolean {
+  if (!auth || !auth.email_verified) return false;
+  const isAdminUser =
+    (auth.email === SUPER_ADMIN_EMAIL && auth.email_verified) || admins.has(auth.uid);
+  if (!isAdminUser) return false;
+  if (!VALID_ID_RE.test(targetUid) || targetUid === auth.uid) return false;
+  return AUDIT_LOG_ALLOWED_ACTIONS.has(auditAction);
+}
+
+test('User Deletion & DELETED Audit Log Gate: permits Super Admin deleting non-self accounts and recording DELETED audit log, blocks self-delete and non-admins', () => {
+  const superAdmin: MockAuth = {
+    uid: 'gVC4JTsv4ATlX6To8pJmQb3SqVR2',
+    email: SUPER_ADMIN_EMAIL,
+    email_verified: true,
+  };
+  const normalUser: MockAuth = {
+    uid: 'user_1',
+    email: 'user1@example.com',
+    email_verified: true,
+  };
+
+  assert.equal(
+    canDeleteUserAndLogAudit(superAdmin, 'suspended_user_1', 'DELETED', new Set([superAdmin.uid])),
+    true
+  );
+  assert.equal(
+    canDeleteUserAndLogAudit(superAdmin, superAdmin.uid, 'DELETED', new Set([superAdmin.uid])),
+    false
+  );
+  assert.equal(
+    canDeleteUserAndLogAudit(normalUser, 'suspended_user_1', 'DELETED', new Set([superAdmin.uid])),
+    false
+  );
+  assert.equal(
+    canDeleteUserAndLogAudit(superAdmin, 'suspended_user_1', 'UNKNOWN_ACTION', new Set([superAdmin.uid])),
+    false
+  );
+});
+
+import { createHash } from 'node:crypto';
+
+function emailLockIdRule(email: string): string {
+  return createHash('sha256').update(email.trim().toLowerCase(), 'utf8').digest('hex').toLowerCase();
+}
+
+function isValidEmailRegistrationLockRule(data: Record<string, any>): boolean {
+  const req = ['emailKey', 'normalizedEmail', 'ownerUid', 'approvedUid', 'accountStatus', 'createdAt', 'updatedAt'];
+  const keys = Object.keys(data);
+  if (!req.every((k) => keys.includes(k)) || !keys.every((k) => req.includes(k))) return false;
+  if (typeof data.emailKey !== 'string' || !/^[a-f0-9]{64}$/.test(data.emailKey)) return false;
+  if (
+    typeof data.normalizedEmail !== 'string' ||
+    data.normalizedEmail.length < 3 ||
+    data.normalizedEmail.length > 160 ||
+    data.normalizedEmail !== data.normalizedEmail.trim().toLowerCase()
+  ) {
+    return false;
+  }
+  if (typeof data.ownerUid !== 'string' || !VALID_ID_RE.test(data.ownerUid)) return false;
+  if (
+    typeof data.approvedUid !== 'string' ||
+    data.approvedUid.length > 128 ||
+    (data.approvedUid.length > 0 && !VALID_ID_RE.test(data.approvedUid))
+  ) {
+    return false;
+  }
+  if (!['PENDING_APPROVAL', 'APPROVED', 'SUSPENDED', 'DEACTIVATED', 'BLOCKED', 'DELETED'].includes(data.accountStatus)) {
+    return false;
+  }
+  return typeof data.createdAt === 'number' && typeof data.updatedAt === 'number';
+}
+
+function canGetEmailLockRule(auth: MockAuth | null, emailKey: string, admins: Set<string>): boolean {
+  if (!VALID_ID_RE.test(emailKey)) return false;
+  if (!auth || !auth.email_verified) return false;
+  const isAdmin = (auth.email === SUPER_ADMIN_EMAIL && auth.email_verified) || admins.has(auth.uid);
+  if (isAdmin) return true;
+  return typeof auth.email === 'string' && emailKey === emailLockIdRule(auth.email);
+}
+
+function canListEmailLocksRule(auth: MockAuth | null, admins: Set<string>): boolean {
+  if (!auth || !auth.email_verified) return false;
+  return (auth.email === SUPER_ADMIN_EMAIL && auth.email_verified) || admins.has(auth.uid);
+}
+
+function canCreateSingleEmailRegistrationRule(params: {
+  auth: MockAuth | null;
+  emailKey: string;
+  lockData: Record<string, any>;
+  existingLock: Record<string, any> | null;
+  userDocAfterExists: boolean;
+  requestTime: number;
+}): boolean {
+  const { auth, emailKey, lockData, existingLock, userDocAfterExists, requestTime } = params;
+  if (existingLock) return false;
+  if (!auth || !auth.email_verified || !VALID_ID_RE.test(emailKey)) return false;
+  if (!isValidEmailRegistrationLockRule(lockData)) return false;
+  if (lockData.emailKey !== emailKey || emailKey !== emailLockIdRule(lockData.normalizedEmail)) return false;
+  if (lockData.createdAt !== requestTime || lockData.updatedAt !== requestTime) return false;
+  if (typeof auth.email !== 'string' || emailKey !== emailLockIdRule(auth.email)) return false;
+  if (lockData.normalizedEmail !== auth.email.trim().toLowerCase()) return false;
+  if (lockData.ownerUid !== auth.uid || !userDocAfterExists) return false;
+
+  const isBootstrappedAdmin = auth.email === SUPER_ADMIN_EMAIL && auth.email_verified;
+  if (isBootstrappedAdmin && lockData.approvedUid === auth.uid && lockData.accountStatus === 'APPROVED') {
+    return true;
+  }
+  return lockData.approvedUid === '' && lockData.accountStatus === 'PENDING_APPROVAL';
+}
+
+function canAdminApproveWithEmailLockRule(params: {
+  auth: MockAuth | null;
+  targetUid: string;
+  existingUser: Record<string, any>;
+  incomingUser: Record<string, any>;
+  existingLock: Record<string, any> | null;
+  incomingLockAfter: Record<string, any> | null;
+  admins: Set<string>;
+  requestTime: number;
+}): boolean {
+  const { auth, targetUid, existingUser, incomingUser, existingLock, incomingLockAfter, admins, requestTime } = params;
+  if (!canUpdateUser(auth, targetUid, existingUser, incomingUser, requestTime, admins)) return false;
+
+  if (existingLock && incomingLockAfter) {
+    if (!isValidEmailRegistrationLockRule(incomingLockAfter)) return false;
+    if (
+      incomingLockAfter.emailKey !== existingLock.emailKey ||
+      incomingLockAfter.normalizedEmail !== existingLock.normalizedEmail ||
+      incomingLockAfter.ownerUid !== existingLock.ownerUid ||
+      incomingLockAfter.createdAt !== existingLock.createdAt ||
+      incomingLockAfter.updatedAt !== requestTime
+    ) {
+      return false;
+    }
+    if (existingLock.approvedUid !== '' && incomingLockAfter.approvedUid !== existingLock.approvedUid) {
+      return false;
+    }
+    if (incomingLockAfter.approvedUid !== '' && incomingLockAfter.approvedUid !== existingLock.ownerUid) {
+      return false;
+    }
+    if (incomingLockAfter.accountStatus === 'APPROVED' && incomingLockAfter.approvedUid !== existingLock.ownerUid) {
+      return false;
+    }
+  }
+
+  if (
+    incomingUser.accountStatus !== 'APPROVED' ||
+    existingUser.accountStatus === 'APPROVED' ||
+    existingUser.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+  ) {
+    return true;
+  }
+
+  if (!incomingLockAfter) return false;
+  return (
+    incomingLockAfter.emailKey === emailLockIdRule(existingUser.email) &&
+    incomingLockAfter.ownerUid === targetUid &&
+    incomingLockAfter.approvedUid === targetUid &&
+    incomingLockAfter.accountStatus === 'APPROVED'
+  );
+}
+
+test('Single-Email Registration & Approval Invariant: enforces 1 registration and 1 approval per normalized email in rules', () => {
+  const superAdmin: MockAuth = {
+    uid: 'gVC4JTsv4ATlX6To8pJmQb3SqVR2',
+    email: SUPER_ADMIN_EMAIL,
+    email_verified: true,
+  };
+  const admins = new Set<string>([superAdmin.uid]);
+
+  const user1Auth: MockAuth = { uid: 'uid_primary_1', email: 'Trader.One@Example.COM', email_verified: true };
+  const user2Auth: MockAuth = { uid: 'uid_dup_2', email: 'trader.one@example.com', email_verified: true };
+  const unverifiedAuth: MockAuth = { uid: 'uid_unverified', email: 'trader.one@example.com', email_verified: false };
+  const otherAuth: MockAuth = { uid: 'uid_other', email: 'other@example.com', email_verified: true };
+  const lockKey = emailLockIdRule('trader.one@example.com');
+
+  const validLock1 = {
+    emailKey: lockKey,
+    normalizedEmail: 'trader.one@example.com',
+    ownerUid: user1Auth.uid,
+    approvedUid: '',
+    accountStatus: 'PENDING_APPROVAL',
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+
+  assert.equal(canGetEmailLockRule(null, lockKey, admins), false);
+  assert.equal(canGetEmailLockRule(unverifiedAuth, lockKey, admins), false);
+  assert.equal(canGetEmailLockRule(otherAuth, lockKey, admins), false);
+  assert.equal(canGetEmailLockRule(user1Auth, lockKey, admins), true);
+  assert.equal(canGetEmailLockRule(superAdmin, lockKey, admins), true);
+  assert.equal(canListEmailLocksRule(user1Auth, admins), false);
+  assert.equal(canListEmailLocksRule(superAdmin, admins), true);
+
+  assert.equal(
+    canCreateSingleEmailRegistrationRule({
+      auth: unverifiedAuth,
+      emailKey: lockKey,
+      lockData: { ...validLock1, ownerUid: unverifiedAuth.uid },
+      existingLock: null,
+      userDocAfterExists: true,
+      requestTime: NOW,
+    }),
+    false
+  );
+  assert.equal(
+    canCreateSingleEmailRegistrationRule({
+      auth: user1Auth,
+      emailKey: lockKey,
+      lockData: { ...validLock1, approvedUid: user1Auth.uid, accountStatus: 'APPROVED' },
+      existingLock: null,
+      userDocAfterExists: true,
+      requestTime: NOW,
+    }),
+    false
+  );
+
+  assert.equal(
+    canCreateSingleEmailRegistrationRule({
+      auth: user1Auth,
+      emailKey: lockKey,
+      lockData: validLock1,
+      existingLock: null,
+      userDocAfterExists: true,
+      requestTime: NOW,
+    }),
+    true
+  );
+
+  assert.equal(
+    canCreateSingleEmailRegistrationRule({
+      auth: user2Auth,
+      emailKey: lockKey,
+      lockData: { ...validLock1, ownerUid: user2Auth.uid },
+      existingLock: validLock1,
+      userDocAfterExists: true,
+      requestTime: NOW + 10,
+    }),
+    false
+  );
+  assert.equal(
+    canCreateSingleEmailRegistrationRule({
+      auth: user2Auth,
+      emailKey: lockKey,
+      lockData: { ...validLock1, ownerUid: user2Auth.uid },
+      existingLock: { ...validLock1, accountStatus: 'DELETED' },
+      userDocAfterExists: true,
+      requestTime: NOW + 10,
+    }),
+    false
+  );
+
+  const user1Existing = baseUser(user1Auth.uid, 'trader.one@example.com');
+  const user2Existing = baseUser(user2Auth.uid, 'trader.one@example.com');
+  const approvedLock1 = {
+    ...validLock1,
+    approvedUid: user1Auth.uid,
+    accountStatus: 'APPROVED',
+    updatedAt: NOW + 20,
+  };
+
+  assert.equal(
+    canAdminApproveWithEmailLockRule({
+      auth: superAdmin,
+      targetUid: user1Auth.uid,
+      existingUser: user1Existing,
+      incomingUser: { ...user1Existing, accountStatus: 'APPROVED', updatedAt: NOW + 20 },
+      existingLock: validLock1,
+      incomingLockAfter: approvedLock1,
+      admins,
+      requestTime: NOW + 20,
+    }),
+    true
+  );
+
+  assert.equal(
+    canAdminApproveWithEmailLockRule({
+      auth: superAdmin,
+      targetUid: user2Auth.uid,
+      existingUser: user2Existing,
+      incomingUser: { ...user2Existing, accountStatus: 'APPROVED', updatedAt: NOW + 30 },
+      existingLock: approvedLock1,
+      incomingLockAfter: { ...approvedLock1, approvedUid: user2Auth.uid, updatedAt: NOW + 30 },
+      admins,
+      requestTime: NOW + 30,
+    }),
+    false
+  );
+
+  assert.equal(
+    canAdminApproveWithEmailLockRule({
+      auth: superAdmin,
+      targetUid: user1Auth.uid,
+      existingUser: { ...user1Existing, accountStatus: 'SUSPENDED' },
+      incomingUser: { ...user1Existing, accountStatus: 'APPROVED', updatedAt: NOW + 40 },
+      existingLock: { ...approvedLock1, accountStatus: 'SUSPENDED' },
+      incomingLockAfter: { ...approvedLock1, accountStatus: 'APPROVED', updatedAt: NOW + 40 },
+      admins,
+      requestTime: NOW + 40,
+    }),
+    true
   );
 });

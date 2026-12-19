@@ -411,4 +411,184 @@ test('sendTelegramAlert and detectTelegramChatIds forward useServerScannerToken 
   }
 });
 
+test('formatTradeTelegramMessage renders explicit TP1/TP2/TP3 stage headers and accurate next-level targets', () => {
+  const futBot: BotModel = {
+    id: 'bot_uni',
+    name: 'Auto UNI 2x Futures',
+    pair: 'UNI/USDT',
+    strategy: 'FUTURES_GRID',
+    mode: 'PAPER',
+    status: 'RUNNING',
+    createdTime: new Date().toISOString(),
+    totalPnL: 18.5,
+    pnlPercent: 6.1,
+    winCount: 2,
+    lossCount: 0,
+    tradesExecuted: 3,
+    activeOrdersCount: 1,
+    config: { investmentAmount: 300, leverage: 2, marginType: 'ISOLATED' },
+    futuresPosition: {
+      id: 'pos_uni',
+      botId: 'bot_uni',
+      symbol: 'UNI/USDT',
+      side: 'LONG',
+      leverage: 2,
+      marginType: 'ISOLATED',
+      entryPrice: 3.12,
+      quantity: 57.6,
+      entryTotal: 179.71,
+      marginUsed: 90,
+      entryFee: 0.14,
+      liquidationPrice: 1.62,
+      takeProfitPrice: 3.276,
+      tp1Price: 3.1668,
+      tp2Price: 3.2136,
+      tp3Price: 3.276,
+      tp1Hit: true,
+      tp2Hit: true,
+      stopLossPrice: 3.1668,
+      bestPrice: 3.22,
+      openedAt: new Date().toISOString(),
+    },
+    logs: [],
+  };
+
+  const tp1Order: Order = {
+    id: 'ord_tp1',
+    botId: 'bot_uni',
+    symbol: 'UNI/USDT',
+    side: 'SELL',
+    type: 'TAKE_PROFIT',
+    price: 3.167,
+    amount: 67.3,
+    total: 213.14,
+    fee: 0.1,
+    status: 'FILLED',
+    timestamp: new Date().toISOString(),
+    isDemo: true,
+    mode: 'PAPER',
+    outcome: 'WIN',
+    pnl: 3.1,
+    executionVenue: 'PAPER_FUTURES_ISOLATED',
+    reason: '🔥 [PAPER FUTURES 2x LONG] TP1 Hit (+3% Margin ROI · Closed 35%)',
+  };
+
+  // Even when final position has tp2Hit=true on the same tick, TP1 alert still announces TP1 HIT + Next TP2!
+  const tp1En = formatTradeTelegramMessage({ order: tp1Order, bot: futBot, mode: 'PAPER', language: 'en' });
+  assert.ok(tp1En.includes('TP1 TARGET HIT · UNI/USDT'));
+  assert.ok(tp1En.includes('Next TP2:</b> $3.2136'));
+  assert.ok(tp1En.includes('SL Moved to BE'));
+
+  const tp2Order: Order = {
+    ...tp1Order,
+    id: 'ord_tp2',
+    price: 3.214,
+    reason: '🔥 [PAPER FUTURES 2x LONG] TP2 Hit (+6% Margin ROI · Closed 35%)',
+  };
+  const tp2Ta = formatTradeTelegramMessage({ order: tp2Order, bot: futBot, mode: 'PAPER', language: 'ta' });
+  assert.ok(tp2Ta.includes('TP2 இலக்கு எட்டப்பட்டது (TP2 HIT) · UNI/USDT'));
+  assert.ok(tp2Ta.includes('அடுத்த இலக்கு TP3:</b> $3.276'));
+  assert.ok(tp2Ta.includes('SL → TP1 பாதுகாப்பு'));
+
+  const tp3Order: Order = {
+    ...tp1Order,
+    id: 'ord_tp3',
+    price: 3.277,
+    reason: '🔥 [PAPER FUTURES 2x LONG] TP3 Final Target (+10% Margin ROI)',
+  };
+  const tp3En = formatTradeTelegramMessage({ order: tp3Order, bot: futBot, mode: 'PAPER', language: 'en' });
+  assert.ok(tp3En.includes('TP3 FINAL TARGET HIT · UNI/USDT'));
+  assert.ok(!tp3En.includes('Next TP2'));
+});
+
+test('Morning greeting formatter and schedule helpers trigger cleanly once per morning window', async () => {
+  const {
+    formatMorningGreetingTelegramMessage,
+    getMorningScheduleState,
+    shouldSendMorningGreetingNow,
+    shouldSendPreSignalMorningGreeting,
+  } = await import('./telegramService');
+
+  const enMsg = formatMorningGreetingTelegramMessage('en');
+  const taMsg = formatMorningGreetingTelegramMessage('ta');
+  const siMsg = formatMorningGreetingTelegramMessage('si');
+  assert.ok(enMsg.includes('Good morning AUVYQ trader'));
+  assert.ok(taMsg.includes('Good morning AUVYQ trader'));
+  assert.ok(siMsg.includes('Good morning AUVYQ trader'));
+  assert.ok(!/[\u4e00-\u9fff]/.test(taMsg));
+
+  // 06:15 UTC+5:30 -> inside morning window
+  const morningUtcMs = Date.UTC(2026, 11, 10, 0, 45, 0);
+  const state = getMorningScheduleState(morningUtcMs, 330);
+  assert.equal(state.dateKey, '2026-12-10');
+  assert.equal(state.hour, 6);
+  assert.equal(state.isMorningWindow, true);
+  assert.equal(state.isPreNoon, true);
+
+  assert.equal(
+    shouldSendMorningGreetingNow(
+      { ...baseNotifications, morningGreetingEnabled: true, lastMorningGreetingDate: '' },
+      state.dateKey,
+      state.isMorningWindow
+    ),
+    true
+  );
+  // Already sent today -> false
+  assert.equal(
+    shouldSendMorningGreetingNow(
+      { ...baseNotifications, morningGreetingEnabled: true, lastMorningGreetingDate: '2026-12-10' },
+      state.dateKey,
+      state.isMorningWindow
+    ),
+    false
+  );
+  // Toggle disabled -> false
+  assert.equal(
+    shouldSendMorningGreetingNow(
+      { ...baseNotifications, morningGreetingEnabled: false, lastMorningGreetingDate: '' },
+      state.dateKey,
+      state.isMorningWindow
+    ),
+    false
+  );
+  // Nighttime -> false
+  assert.equal(
+    shouldSendMorningGreetingNow(
+      { ...baseNotifications, morningGreetingEnabled: true, lastMorningGreetingDate: '' },
+      state.dateKey,
+      false
+    ),
+    false
+  );
+
+  // 04:15 UTC+5:30 -> outside 05:00 timer window, yet still pre-noon when first signal fires!
+  const earlySignalUtcMs = Date.UTC(2026, 11, 9, 22, 45, 0);
+  const earlyState = getMorningScheduleState(earlySignalUtcMs, 330);
+  assert.equal(earlyState.dateKey, '2026-12-10');
+  assert.equal(earlyState.hour, 4);
+  assert.equal(earlyState.isMorningWindow, false);
+  assert.equal(earlyState.isPreNoon, true);
+  assert.equal(
+    shouldSendPreSignalMorningGreeting(true, '', earlyState.dateKey, earlyState.isPreNoon),
+    true
+  );
+  assert.equal(
+    shouldSendPreSignalMorningGreeting(true, '2026-12-10', earlyState.dateKey, earlyState.isPreNoon),
+    false
+  );
+  assert.equal(
+    shouldSendPreSignalMorningGreeting(false, '', earlyState.dateKey, earlyState.isPreNoon),
+    false
+  );
+
+  // 14:30 UTC+5:30 -> afternoon -> pre-signal morning barrier stays off
+  const afternoonUtcMs = Date.UTC(2026, 11, 10, 9, 0, 0);
+  const afternoonState = getMorningScheduleState(afternoonUtcMs, 330);
+  assert.equal(afternoonState.isPreNoon, false);
+  assert.equal(
+    shouldSendPreSignalMorningGreeting(true, '', afternoonState.dateKey, afternoonState.isPreNoon),
+    false
+  );
+});
+
 

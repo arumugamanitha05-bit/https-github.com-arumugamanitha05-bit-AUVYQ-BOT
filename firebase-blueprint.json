@@ -294,7 +294,7 @@
         },
         "action": {
           "type": "string",
-          "enum": ["APPROVED", "SUSPENDED", "DEACTIVATED", "BLOCKED", "PROMOTED_ADMIN"],
+          "enum": ["APPROVED", "SUSPENDED", "DEACTIVATED", "BLOCKED", "PROMOTED_ADMIN", "DELETED"],
           "description": "Moderation state transition applied."
         },
         "reason": {
@@ -808,6 +808,8 @@
         "soundEnabled": { "type": "boolean" },
         "priceMoveAlertEnabled": { "type": "boolean" },
         "priceMoveThresholdPct": { "type": "number" },
+        "morningGreetingEnabled": { "type": "boolean" },
+        "lastMorningGreetingDate": { "type": "string", "minLength": 0, "maxLength": 32 },
         "updatedAtIso": { "type": "string", "minLength": 1, "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -890,12 +892,69 @@
         "capitalBase", "realizedPnl", "roiPercent", "winRate", "tradesCount", "winCount",
         "lossCount", "activeBotsCount", "bestPair", "lastSyncedAtIso", "createdAt", "updatedAt"
       ]
+    },
+    "EmailRegistrationLock": {
+      "title": "EmailRegistrationLock",
+      "description": "Single-registration and single-approval per email enforcement lock keyed by lowercase SHA-256 hex digest of normalized email.",
+      "type": "object",
+      "properties": {
+        "emailKey": {
+          "type": "string",
+          "description": "Lowercase SHA-256 hex digest of trimmed lowercase email matching document ID.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "normalizedEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Trimmed lowercase email address (PII).",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Single registered user UID permitted for this email.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "approvedUid": {
+          "type": "string",
+          "description": "UID that received Super Admin approval for this email, or empty string if never approved.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["PENDING_APPROVAL", "APPROVED", "SUSPENDED", "DEACTIVATED", "BLOCKED", "DELETED"],
+          "description": "Synchronized moderation state of the registered account for this email."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when email registration lock was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last lock state change."
+        }
+      },
+      "required": [
+        "emailKey", "normalizedEmail", "ownerUid", "approvedUid", "accountStatus",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminEntry" },
       "description": "Trusted administrator lookup collection."
+    },
+    "/emailRegistry/{emailKey}": {
+      "schema": { "$ref": "#/entities/EmailRegistrationLock" },
+      "description": "Opaque SHA-256 email uniqueness lock enforcing at most one registration and one approval per email address."
     },
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/UserAccount" },

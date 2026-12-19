@@ -12,6 +12,12 @@ import {
 import { Candle, CryptoTicker, MarketAnalysisVerdict } from '../../types/trading';
 import { Language } from '../../services/languageService';
 import {
+  formatChartTimestamp,
+  getActiveTimeZone,
+  getTimeZoneOffsetLabel,
+  subscribeActiveTimeZoneChange,
+} from '../../services/dateTimeService';
+import {
   CHART_ANALYSIS_TIMEFRAMES,
   ChartAnalysisTimeframe,
   MultiTimeframeAnalysisBundle,
@@ -49,12 +55,17 @@ function computeEmaSeries(values: number[], period: number): number[] {
   return series;
 }
 
-function formatCandleTime(timestampMs: number, tf: ChartAnalysisTimeframe): string {
-  const d = new Date(timestampMs);
-  if (tf === '1h') {
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function formatCandleTime(
+  timestampMs: number,
+  tf: ChartAnalysisTimeframe,
+  timeZone: string = getActiveTimeZone(),
+  compact: boolean = false
+): string {
+  return formatChartTimestamp(timestampMs, {
+    includeDate: tf === '1h' || tf === '15m',
+    compact,
+    timeZone,
+  });
 }
 
 function getVerdictLabel(verdict: MarketAnalysisVerdict, language: Language): string {
@@ -108,6 +119,15 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
   const [refreshNonce, setRefreshNonce] = useState<number>(0);
   const [chartEngine, setChartEngine] = useState<'TRADINGVIEW' | 'SIGNAL'>('TRADINGVIEW');
   const [isTvExpanded, setIsTvExpanded] = useState<boolean>(true);
+  const [activeTimeZone, setActiveTimeZone] = useState<string>(() => getActiveTimeZone());
+
+  useEffect(() => {
+    const initialTz = getActiveTimeZone();
+    setActiveTimeZone((prev) => (prev === initialTz ? prev : initialTz));
+    return subscribeActiveTimeZoneChange((nextTz) => {
+      setActiveTimeZone((prev) => (prev === nextTz ? prev : nextTz));
+    });
+  }, []);
 
   const selectedTicker = useMemo(
     () => tickers.find((t) => t.symbol === selectedSymbol) || tickers[0],
@@ -150,12 +170,13 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
   const chartGeometry = useMemo(() => {
     if (displayCandles.length === 0) return null;
     const width = 920;
-    const height = 270;
+    const height = 286;
     const padLeft = 10;
     const padRight = 72;
     const padTop = 14;
-    const volHeight = 44;
-    const priceHeight = height - padTop - volHeight - 16;
+    const axisBottomH = 18;
+    const volHeight = 42;
+    const priceHeight = height - padTop - volHeight - axisBottomH - 12;
 
     const closes = displayCandles.map((c) => c.close);
     const ema9 = computeEmaSeries(closes, 9);
@@ -185,6 +206,7 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
       padLeft,
       padRight,
       padTop,
+      axisBottomH,
       priceHeight,
       volHeight,
       minY,
@@ -481,6 +503,7 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
                 symbol={activeSymbol}
                 marketType={marketType}
                 timeframe={activeTimeframe}
+                timezone={activeTimeZone}
                 language={language}
                 isExpanded={isTvExpanded}
                 onToggleExpand={() => setIsTvExpanded((prev) => !prev)}
@@ -500,8 +523,8 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums border-b border-slate-800/80 pb-2.5">
                   {inspectedCandle ? (
                     <div className="flex flex-wrap items-center gap-3 text-slate-300">
-                      <span className="font-bold text-white">
-                        {activeTimeframe} · {formatCandleTime(inspectedCandle.timestamp, activeTimeframe)}
+                      <span className="font-bold text-white" title={getTimeZoneOffsetLabel(activeTimeZone)}>
+                        {activeTimeframe} · {formatCandleTime(inspectedCandle.timestamp, activeTimeframe, activeTimeZone)} · {getTimeZoneOffsetLabel(activeTimeZone)}
                       </span>
                       <span>
                         O <strong className="text-slate-100">{formatPriceValue(inspectedCandle.open)}</strong>
@@ -610,7 +633,7 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
                     const isUp = c.close >= c.open;
                     const x = chartGeometry.toX(idx);
                     const barH = (c.volume / chartGeometry.maxVol) * chartGeometry.volHeight;
-                    const barY = chartGeometry.height - barH - 4;
+                    const barY = chartGeometry.height - chartGeometry.axisBottomH - barH - 2;
                     return (
                       <rect
                         key={`vol_${c.timestamp}_${idx}`}
@@ -648,7 +671,7 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
                           x={x - chartGeometry.stepX / 2}
                           y={chartGeometry.padTop}
                           width={chartGeometry.stepX}
-                          height={chartGeometry.height - chartGeometry.padTop}
+                          height={chartGeometry.height - chartGeometry.padTop - chartGeometry.axisBottomH}
                           fill="transparent"
                         />
                         {hoveredIdx === idx && (
@@ -656,7 +679,7 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
                             x1={x}
                             y1={chartGeometry.padTop}
                             x2={x}
-                            y2={chartGeometry.height - 4}
+                            y2={chartGeometry.height - chartGeometry.axisBottomH - 2}
                             stroke="#475569"
                             strokeDasharray="2 2"
                             strokeWidth="1"
@@ -697,6 +720,40 @@ export const LiveChartAnalysisSection: React.FC<LiveChartAnalysisSectionProps> =
                     strokeOpacity="0.85"
                     points={chartGeometry.ema21Points}
                   />
+
+                  {/* Bottom Time Axis Ticks in Active Timezone */}
+                  {Array.from(
+                    new Set([
+                      0,
+                      Math.floor(displayCandles.length * 0.25),
+                      Math.floor(displayCandles.length * 0.5),
+                      Math.floor(displayCandles.length * 0.75),
+                      Math.max(0, displayCandles.length - 1),
+                    ])
+                  ).map((tickIdx) => {
+                    const tickCandle = displayCandles[tickIdx];
+                    if (!tickCandle) return null;
+                    const tx = chartGeometry.toX(tickIdx);
+                    const anchor =
+                      tickIdx === 0
+                        ? 'start'
+                        : tickIdx === displayCandles.length - 1
+                        ? 'end'
+                        : 'middle';
+                    return (
+                      <text
+                        key={`x_tick_${tickIdx}`}
+                        x={tx}
+                        y={chartGeometry.height - 4}
+                        textAnchor={anchor}
+                        fill="#64748b"
+                        fontSize="10"
+                        fontFamily="monospace"
+                      >
+                        {formatCandleTime(tickCandle.timestamp, activeTimeframe, activeTimeZone, true)}
+                      </text>
+                    );
+                  })}
                 </svg>
               </div>
             ) : (

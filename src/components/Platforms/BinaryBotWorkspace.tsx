@@ -26,6 +26,7 @@ import {
   ExternalTradeRecord,
 } from '../../types/navigation';
 import { Language } from '../../services/languageService';
+import { sanitizeExternalHttpUrl } from '../../utils/safeUrl';
 import {
   POCKET_OPTION_INSTRUMENTS,
   QUOTEX_INSTRUMENTS,
@@ -83,7 +84,9 @@ export const BinaryBotWorkspace: React.FC<BinaryBotWorkspaceProps> = ({
 
   const [selectedSymbol, setSelectedSymbol] = useState(instruments[0].symbol);
   const [interval, setIntervalTf] = useState<'1m' | '5m'>('1m');
-  const [stakeUsd, setStakeUsd] = useState<string>(String(currentConfig.defaultRiskUsd ?? 25));
+  const [stakeUsd, setStakeUsd] = useState<string>(
+    String(currentConfig.defaultRiskUsd ?? (activeMode === 'PAPER' ? (isQuotex ? 25 : 20) : 0))
+  );
   const [expirySeconds, setExpirySeconds] = useState<number>(
     Math.max(60, currentConfig.defaultExpirySeconds ?? 60)
   );
@@ -132,6 +135,12 @@ export const BinaryBotWorkspace: React.FC<BinaryBotWorkspaceProps> = ({
     setCandles([]);
     setFeedSource('CONNECTING...');
   }, [platform]);
+
+  useEffect(() => {
+    const cfg = configs[activeMode] || {};
+    setStakeUsd(String(cfg.defaultRiskUsd ?? (activeMode === 'PAPER' ? (isQuotex ? 25 : 20) : 0)));
+    setExpirySeconds(Math.max(60, cfg.defaultExpirySeconds ?? 60));
+  }, [activeMode, platform]);
 
   const instrument = useMemo(
     () => instruments.find((i) => i.symbol === selectedSymbol) || instruments[0],
@@ -351,7 +360,15 @@ export const BinaryBotWorkspace: React.FC<BinaryBotWorkspaceProps> = ({
         return;
       }
 
-      const parsedStake = Math.max(1, parseFloat(stakeUsd) || 10);
+      const parsedStake = parseFloat(stakeUsd);
+      if (!Number.isFinite(parsedStake) || parsedStake < 1) {
+        onNotify(
+          language === 'ta'
+            ? 'சரியான Stake தொகையை (குறைந்தபட்சம் $1) உள்ளிடவும்.'
+            : 'Enter a valid stake amount (minimum $1) before placing a trade.'
+        );
+        return;
+      }
       const available = balances[activeMode] ?? 0;
 
       if ((activeMode === 'DEMO' || activeMode === 'LIVE') && !currentConfig.loginId?.trim()) {
@@ -825,7 +842,7 @@ export const BinaryBotWorkspace: React.FC<BinaryBotWorkspaceProps> = ({
                     </label>
                     <input
                       type="number"
-                      min="1"
+                      min="0"
                       value={stakeUsd}
                       onChange={(e) => setStakeUsd(e.target.value)}
                       className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-white tabular-nums"
@@ -1000,6 +1017,8 @@ export const BinaryBotWorkspace: React.FC<BinaryBotWorkspaceProps> = ({
                               const t =
                                 language === 'ta' && ev.titleTa
                                   ? ev.titleTa
+                                  : language === 'si' && ev.titleSi
+                                  ? ev.titleSi
                                   : ev.title;
                               const when =
                                 ev.minutesUntil <= 0
@@ -1058,6 +1077,8 @@ export const BinaryBotWorkspace: React.FC<BinaryBotWorkspaceProps> = ({
                           const evTitle =
                             language === 'ta' && ev.titleTa
                               ? ev.titleTa
+                              : language === 'si' && ev.titleSi
+                              ? ev.titleSi
                               : ev.title;
                           return (
                             <div
@@ -1125,12 +1146,14 @@ export const BinaryBotWorkspace: React.FC<BinaryBotWorkspaceProps> = ({
                       <div className="space-y-2">
                         {displayFxNews.map((item) => {
                           const loc = newsService.getLocalizedNews(item, language);
+                          const safeItemUrl = sanitizeExternalHttpUrl(item.url);
                           return (
                             <a
                               key={item.id}
-                              href={item.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                              href={safeItemUrl || '#'}
+                              target={safeItemUrl ? '_blank' : undefined}
+                              rel={safeItemUrl ? 'noopener noreferrer' : undefined}
+                              onClick={!safeItemUrl ? (e) => e.preventDefault() : undefined}
                               className="block p-2.5 bg-slate-950/80 hover:bg-slate-800/70 border border-slate-800 hover:border-slate-700 rounded-lg transition-colors group"
                             >
                               <div className="flex items-center justify-between gap-2 text-[10px] font-mono">

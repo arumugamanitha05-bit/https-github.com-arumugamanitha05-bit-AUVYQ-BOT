@@ -1,11 +1,152 @@
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+
+// firebase-applet-config.json
+var firebase_applet_config_default;
+var init_firebase_applet_config = __esm({
+  "firebase-applet-config.json"() {
+    firebase_applet_config_default = {
+      projectId: "gen-lang-client-0743828830",
+      appId: "1:687404320465:web:b6b3451b3f719b69eee7f0",
+      apiKey: "AIzaSyA8quMwoStibF7viIgqrmorEzyUrxqdL5g",
+      authDomain: "gen-lang-client-0743828830.firebaseapp.com",
+      firestoreDatabaseId: "ai-studio-auvyqcryptotradi-284e5698-fd3c-4fb0-9258-c2b882186541",
+      storageBucket: "gen-lang-client-0743828830.firebasestorage.app",
+      messagingSenderId: "687404320465",
+      measurementId: "",
+      oAuthClientId: "687404320465-8pvsffkrgmvct5475fvbrbc7inm7a520.apps.googleusercontent.com",
+      recaptchaSiteKey: ""
+    };
+  }
+});
+
+// src/services/firebase.ts
+import { initializeApp } from "firebase/app";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import {
+  initializeFirestore,
+  getFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  memoryLocalCache,
+  setLogLevel,
+  doc,
+  getDocFromServer
+} from "firebase/firestore";
+function initFirestoreClient() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager()
+        }),
+        experimentalAutoDetectLongPolling: true
+      },
+      firebase_applet_config_default.firestoreDatabaseId
+    );
+  } catch {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          localCache: memoryLocalCache(),
+          experimentalAutoDetectLongPolling: true
+        },
+        firebase_applet_config_default.firestoreDatabaseId
+      );
+    } catch {
+      return getFirestore(app, firebase_applet_config_default.firestoreDatabaseId);
+    }
+  }
+}
+function isFirestoreTransientNetworkError(error) {
+  if (!error) return false;
+  const code = error?.code || "";
+  const rawMessage = error instanceof Error ? error.message : typeof error?.message === "string" ? error.message : String(error);
+  const msg = rawMessage.toLowerCase();
+  return code === "unavailable" || code === "deadline-exceeded" || code === "cancelled" || code === "auth/network-request-failed" || code === "unknown" && (msg.includes("network") || msg.includes("auth token")) || msg.includes("client is offline") || msg.includes("unavailable") || msg.includes("fetching auth token failed") || msg.includes("network-request-failed") || msg.includes("failed to fetch") || msg.includes("could not reach cloud firestore backend") || msg.includes("missing stream token");
+}
+async function verifyAuthTokenIfSignedIn() {
+  if (!auth.currentUser) return true;
+  try {
+    await auth.currentUser.getIdToken(false);
+    return true;
+  } catch (err) {
+    if (isFirestoreTransientNetworkError(err)) {
+      return false;
+    }
+    return true;
+  }
+}
+async function testConnection() {
+  if (connectionCheckInFlight) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return;
+  }
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.visibilityState === "visible") {
+          void testConnection();
+        }
+      },
+      { once: true }
+    );
+    return;
+  }
+  connectionCheckInFlight = true;
+  try {
+    if (typeof auth.authStateReady === "function") {
+      await auth.authStateReady().catch(() => {
+      });
+    }
+    const tokenHealthy = await verifyAuthTokenIfSignedIn();
+    if (!tokenHealthy) {
+      return;
+    }
+    await getDocFromServer(doc(db, "test", "connection"));
+  } catch (error) {
+    if (isFirestoreTransientNetworkError(error) && (!firebase_applet_config_default.projectId || firebase_applet_config_default.projectId === "remixed-project-id")) {
+      console.error("Please check your Firebase configuration.");
+    }
+  } finally {
+    connectionCheckInFlight = false;
+  }
+}
+var app, db, auth, googleProvider, connectionCheckInFlight;
+var init_firebase = __esm({
+  "src/services/firebase.ts"() {
+    init_firebase_applet_config();
+    app = initializeApp(firebase_applet_config_default);
+    setLogLevel("silent");
+    db = initFirestoreClient();
+    auth = getAuth(app);
+    googleProvider = new GoogleAuthProvider();
+    googleProvider.setCustomParameters({ prompt: "select_account" });
+    connectionCheckInFlight = false;
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", () => {
+        void testConnection();
+      });
+      setTimeout(() => {
+        void testConnection();
+      }, 600);
+    }
+  }
+});
+
 // server.ts
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
-import crypto from "crypto";
+import crypto3 from "crypto";
 import dotenv from "dotenv";
-import fs from "fs";
-import path from "path";
+import fs2 from "fs";
+import path2 from "path";
 import { fileURLToPath } from "url";
 
 // src/services/rssNewsParser.ts
@@ -575,6 +716,131 @@ function mergeAndDeduplicateNews(feeds, limit = 40, options) {
   return combined.slice(0, limit);
 }
 
+// src/services/newsTranslationEngine.ts
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+var TAMIL_SCRIPT_RE = /[\u0B80-\u0BFF]/;
+var SINHALA_SCRIPT_RE = /[\u0D80-\u0DFF]/;
+var FOREIGN_INDIC_FOR_TAMIL_RE = /[\u0900-\u0A7F\u0C00-\u0D7F]/;
+var FOREIGN_INDIC_FOR_SINHALA_RE = /[\u0900-\u0CFF]/;
+var ASCII_LETTERS_RE = /[A-Za-z]{4,}/;
+function hashSourceText(title, summary = "") {
+  return crypto.createHash("sha1").update(`${title.trim()}
+${summary.trim()}`).digest("hex").slice(0, 12);
+}
+function makeTranslationCacheKey(id, lang, title, summary = "") {
+  return `${id}:${lang}:${hashSourceText(title, summary)}`;
+}
+function hasTargetLanguageScript(text, lang) {
+  if (!text || !text.trim()) return false;
+  return lang === "ta" ? TAMIL_SCRIPT_RE.test(text) : SINHALA_SCRIPT_RE.test(text);
+}
+function hasForeignScriptLeak(text, lang) {
+  if (!text) return false;
+  return lang === "ta" ? FOREIGN_INDIC_FOR_TAMIL_RE.test(text) : FOREIGN_INDIC_FOR_SINHALA_RE.test(text);
+}
+function isValidTranslatedText(sourceText, translatedText, lang) {
+  if (!translatedText || typeof translatedText !== "string") return false;
+  const trimmed = translatedText.trim();
+  if (!trimmed) return false;
+  if (hasForeignScriptLeak(trimmed, lang)) return false;
+  if (/MYMEMORY WARNING|<!DOCTYPE|<html|RESOURCE_EXHAUSTED|Too Many Requests/i.test(trimmed)) {
+    return false;
+  }
+  if (ASCII_LETTERS_RE.test(sourceText || "")) {
+    if (!hasTargetLanguageScript(trimmed, lang)) return false;
+  }
+  const asciiWords = (sourceText || "").match(/[A-Za-z]{3,}/g) || [];
+  if (asciiWords.length >= 2 && trimmed.toLowerCase() === (sourceText || "").trim().toLowerCase()) {
+    return false;
+  }
+  return true;
+}
+var PersistentNewsTranslationStore = class {
+  constructor(options) {
+    this.cache = /* @__PURE__ */ new Map();
+    this.persistTimer = null;
+    this.maxEntries = options?.maxEntries ?? 2500;
+    this.persistPath = options?.persistPath ?? null;
+    this.loadFromDisk();
+  }
+  loadFromDisk() {
+    if (!this.persistPath) return;
+    try {
+      if (!fs.existsSync(this.persistPath)) return;
+      const raw = fs.readFileSync(this.persistPath, "utf8");
+      if (!raw.trim()) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return;
+      const entries = Object.entries(parsed);
+      for (const [k, v] of entries.slice(-this.maxEntries)) {
+        if (v && typeof v.title === "string" && typeof v.summary === "string" && typeof v.updatedAt === "number") {
+          const langPart = k.split(":")[1];
+          if (langPart === "ta" || langPart === "si") {
+            if (hasForeignScriptLeak(v.title, langPart) || hasForeignScriptLeak(v.summary, langPart)) {
+              continue;
+            }
+          }
+          this.cache.set(k, v);
+        }
+      }
+    } catch {
+    }
+  }
+  schedulePersist() {
+    if (!this.persistPath || this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      this.flushSync();
+    }, 600);
+    this.persistTimer.unref?.();
+  }
+  flushSync() {
+    if (!this.persistPath) return;
+    try {
+      const dir = path.dirname(this.persistPath);
+      fs.mkdirSync(dir, { recursive: true });
+      const obj = {};
+      for (const [k, v] of this.cache.entries()) {
+        obj[k] = v;
+      }
+      const tmp = `${this.persistPath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(obj), "utf8");
+      fs.renameSync(tmp, this.persistPath);
+    } catch {
+    }
+  }
+  get(key) {
+    const val = this.cache.get(key);
+    if (!val) return void 0;
+    this.cache.delete(key);
+    this.cache.set(key, val);
+    return val;
+  }
+  set(key, title, summary) {
+    if (this.cache.has(key)) {
+      this.cache.delete(key);
+    }
+    while (this.cache.size >= this.maxEntries) {
+      const oldestKey = this.cache.keys().next().value;
+      if (!oldestKey) break;
+      this.cache.delete(oldestKey);
+    }
+    this.cache.set(key, { title, summary, updatedAt: Date.now() });
+    this.schedulePersist();
+  }
+  get size() {
+    return this.cache.size;
+  }
+};
+function createDefaultTranslationStore(baseDir) {
+  return new PersistentNewsTranslationStore({
+    maxEntries: 2500,
+    persistPath: path.join(baseDir, ".runner-cache", "news-translations.v2.json")
+  });
+}
+
 // src/services/realMarketAnalysisEngine.ts
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
@@ -712,11 +978,11 @@ function computeStochastic(candles, kPeriod = 14, dPeriod = 3) {
 }
 function computeADX(candles, period = 14) {
   if (candles.length < period + 2) return { adx: 20, plusDI: 25, minusDI: 25 };
-  let plusDMSum = 0;
-  let minusDMSum = 0;
-  let trSum = 0;
-  const startIdx = Math.max(1, candles.length - period);
-  for (let i = startIdx; i < candles.length; i++) {
+  const dxSeries = [];
+  let smoothedPlusDM = 0;
+  let smoothedMinusDM = 0;
+  let smoothedTR = 0;
+  for (let i = 1; i < candles.length; i++) {
     const cur = candles[i];
     const prev = candles[i - 1];
     const upMove = cur.high - prev.high;
@@ -728,17 +994,35 @@ function computeADX(candles, period = 14) {
       Math.abs(cur.high - prev.close),
       Math.abs(cur.low - prev.close)
     );
-    plusDMSum += plusDM;
-    minusDMSum += minusDM;
-    trSum += tr;
+    if (i <= period) {
+      smoothedPlusDM += plusDM;
+      smoothedMinusDM += minusDM;
+      smoothedTR += tr;
+      if (i === period && smoothedTR > 0) {
+        const pdi = smoothedPlusDM / smoothedTR * 100;
+        const mdi = smoothedMinusDM / smoothedTR * 100;
+        const sum = pdi + mdi;
+        dxSeries.push(sum > 0 ? Math.abs(pdi - mdi) / sum * 100 : 20);
+      }
+    } else {
+      smoothedPlusDM = smoothedPlusDM - smoothedPlusDM / period + plusDM;
+      smoothedMinusDM = smoothedMinusDM - smoothedMinusDM / period + minusDM;
+      smoothedTR = smoothedTR - smoothedTR / period + tr;
+      if (smoothedTR > 0) {
+        const pdi = smoothedPlusDM / smoothedTR * 100;
+        const mdi = smoothedMinusDM / smoothedTR * 100;
+        const sum = pdi + mdi;
+        dxSeries.push(sum > 0 ? Math.abs(pdi - mdi) / sum * 100 : 20);
+      }
+    }
   }
-  if (trSum <= 0) return { adx: 20, plusDI: 25, minusDI: 25 };
-  const plusDI = plusDMSum / trSum * 100;
-  const minusDI = minusDMSum / trSum * 100;
-  const diSum = plusDI + minusDI;
-  const dx = diSum > 0 ? Math.abs(plusDI - minusDI) / diSum * 100 : 20;
+  if (smoothedTR <= 0 || dxSeries.length === 0) return { adx: 20, plusDI: 25, minusDI: 25 };
+  const plusDI = smoothedPlusDM / smoothedTR * 100;
+  const minusDI = smoothedMinusDM / smoothedTR * 100;
+  const adxWindow = dxSeries.slice(-Math.min(period, dxSeries.length));
+  const adx = adxWindow.reduce((s, v) => s + v, 0) / adxWindow.length;
   return {
-    adx: round(dx, 2),
+    adx: round(adx, 2),
     plusDI: round(plusDI, 2),
     minusDI: round(minusDI, 2)
   };
@@ -794,18 +1078,27 @@ function computeTechnicalIndicators(candles) {
   const volumeRatio = avgVol > 0 ? round(candles[candles.length - 1].volume / avgVol, 2) : 1;
   let score = 0;
   const signals = [];
+  const fullBearMomentum = ema9 < ema21 && ema21 < ema50 && macd.histogram < 0;
+  const fullBullMomentum = ema9 > ema21 && ema21 > ema50 && macd.histogram > 0;
   if (rsi14 <= 30) {
-    score += 26;
+    score += fullBearMomentum ? 10 : 26;
     signals.push(`RSI(14) at ${rsi14} \u2014 Oversold accumulation zone`);
   } else if (rsi14 <= 42) {
-    score += 12;
-    signals.push(`RSI(14) at ${rsi14} \u2014 Bullish recovery momentum`);
+    if (fullBearMomentum) {
+      score -= 6;
+      signals.push(`RSI(14) at ${rsi14} \u2014 Sustained bearish momentum`);
+    } else {
+      score += 12;
+      signals.push(`RSI(14) at ${rsi14} \u2014 Bullish recovery momentum`);
+    }
   } else if (rsi14 >= 72) {
-    score -= 26;
+    score -= fullBullMomentum ? 12 : 26;
     signals.push(`RSI(14) at ${rsi14} \u2014 Overbought profit-taking risk`);
   } else if (rsi14 >= 62) {
-    score -= 10;
-    signals.push(`RSI(14) at ${rsi14} \u2014 Approaching overbought zone`);
+    if (!fullBullMomentum) {
+      score -= 10;
+      signals.push(`RSI(14) at ${rsi14} \u2014 Approaching overbought zone`);
+    }
   }
   if (macd.crossover === "BULLISH_CROSS") {
     score += 24;
@@ -1068,14 +1361,14 @@ function analyzeMarketStructure(candles, orderbook) {
       signals: ["Insufficient candles for swing structure"]
     };
   }
-  const window = candles.slice(-50);
-  const price = window[window.length - 1].close;
-  const swingHigh = Math.max(...window.map((c) => c.high));
-  const swingLow = Math.min(...window.map((c) => c.low));
+  const window2 = candles.slice(-50);
+  const price = window2[window2.length - 1].close;
+  const swingHigh = Math.max(...window2.map((c) => c.high));
+  const swingLow = Math.min(...window2.map((c) => c.low));
   const diff = Math.max(1e-9, swingHigh - swingLow);
-  const half = Math.floor(window.length / 2);
-  const firstHalf = window.slice(0, half);
-  const secondHalf = window.slice(half);
+  const half = Math.floor(window2.length / 2);
+  const firstHalf = window2.slice(0, half);
+  const secondHalf = window2.slice(half);
   const firstHigh = Math.max(...firstHalf.map((c) => c.high));
   const firstLow = Math.min(...firstHalf.map((c) => c.low));
   const secondHigh = Math.max(...secondHalf.map((c) => c.high));
@@ -1086,7 +1379,7 @@ function analyzeMarketStructure(candles, orderbook) {
   } else if (secondLow < firstLow && secondHigh <= firstHigh * 1.002) {
     trend = "DOWNTREND";
   }
-  const recentSlice = window.slice(-24);
+  const recentSlice = window2.slice(-24);
   const supportCandidates = recentSlice.map((c) => c.low).filter((l) => l < price);
   const resistanceCandidates = recentSlice.map((c) => c.high).filter((h) => h > price);
   const nearestSupport = supportCandidates.length > 0 ? round(Math.max(...supportCandidates.slice(-8)), 6) : round(swingLow, 6);
@@ -1117,13 +1410,13 @@ function analyzeMarketStructure(candles, orderbook) {
     signals.push("Range-bound consolidation structure");
   }
   if (priceZone === "GOLDEN_POCKET_618") {
-    score += 25;
+    score += trend === "DOWNTREND" ? 8 : 25;
     signals.push("Price holding 61.8% Fibonacci Golden Pocket support");
   } else if (priceZone === "NEAR_SUPPORT") {
-    score += 22;
+    score += trend === "DOWNTREND" ? 4 : 22;
     signals.push(`Near swing support (${distSupportPct}% cushion)`);
   } else if (priceZone === "NEAR_RESISTANCE") {
-    score -= 18;
+    score -= trend === "UPTREND" ? 12 : 18;
     signals.push(`Testing overhead resistance (${distResistancePct}% away)`);
   }
   if (obImbalance >= 12) {
@@ -1264,7 +1557,10 @@ function analyzeRealMarket(params) {
   const technicalStructure = analyzeMarketStructure(candles, orderbook);
   const fundamentalEval = scoreFundamentals(fundamentals);
   const institutionalEval = scoreInstitutionalSentiment(institutional);
-  const weightedScore = indicators.score * 0.3 + candlestickScore * 0.15 + technicalStructure.score * 0.25 + fundamentalEval.score * 0.1 + institutionalEval.score * 0.2;
+  const hasFundamentals = Boolean(fundamentals && fundamentals.source !== "UNAVAILABLE" && fundamentals.marketCapUsd > 0);
+  const hasInstitutional = Boolean(institutional && institutional.source !== "UNAVAILABLE");
+  const activeWeight = 0.3 + 0.15 + 0.25 + (hasFundamentals ? 0.1 : 0) + (hasInstitutional ? 0.2 : 0);
+  const weightedScore = (indicators.score * 0.3 + candlestickScore * 0.15 + technicalStructure.score * 0.25 + (hasFundamentals ? fundamentalEval.score * 0.1 : 0) + (hasInstitutional ? institutionalEval.score * 0.2 : 0)) / activeWeight;
   const overallScore = clamp(Math.round(weightedScore), -100, 100);
   const activeFeeds = (candles.length >= 20 ? 1 : 0) + (orderbook?.source === "BINANCE_LIVE" ? 1 : 0) + (fundamentals?.source === "COINGECKO_LIVE" ? 1 : 0) + (institutional?.source === "BINANCE_FUTURES_LIVE" ? 1 : 0);
   const dataCompletenessBonus = activeFeeds * 8;
@@ -1316,6 +1612,73 @@ function calculateOrderBookSpread(bestBid, bestAsk) {
   const midPrice = (bestAsk + bestBid) / 2;
   const spreadPct = midPrice > 0 ? spread / midPrice * 100 : 0;
   return { spread, midPrice, spreadPct };
+}
+function parseBinanceDepthResponse(symbol, raw, observedAt = Date.now()) {
+  if (!raw || !Array.isArray(raw.bids) || !Array.isArray(raw.asks)) return null;
+  const normalizeSide = (rows) => {
+    const out = [];
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length < 2) return [];
+      const price = typeof row[0] === "number" ? row[0] : parseFloat(row[0]);
+      const quantity = typeof row[1] === "number" ? row[1] : parseFloat(row[1]);
+      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(quantity) || quantity <= 0) {
+        return [];
+      }
+      out.push({ price, quantity, totalUsdt: price * quantity });
+    }
+    return out;
+  };
+  const bids = normalizeSide(raw.bids).sort((a, b) => b.price - a.price);
+  const asks = normalizeSide(raw.asks).sort((a, b) => a.price - b.price);
+  if (bids.length === 0 || asks.length === 0) return null;
+  const bestBid = bids[0].price;
+  const bestAsk = asks[0].price;
+  if (!(bestAsk > bestBid)) return null;
+  const { spread, midPrice, spreadPct } = calculateOrderBookSpread(bestBid, bestAsk);
+  const bidLiquidityUsdt = bids.reduce((a, b) => a + b.totalUsdt, 0);
+  const askLiquidityUsdt = asks.reduce((a, b) => a + b.totalUsdt, 0);
+  const total = bidLiquidityUsdt + askLiquidityUsdt;
+  return {
+    symbol: symbol.replace(/[^A-Za-z0-9/]/g, "").toUpperCase(),
+    bids,
+    asks,
+    bestBid,
+    bestAsk,
+    spread,
+    midPrice,
+    spreadPct,
+    bidLiquidityUsdt,
+    askLiquidityUsdt,
+    imbalancePct: total > 0 ? (bidLiquidityUsdt - askLiquidityUsdt) / total * 100 : 0,
+    biggestBidWall: [...bids].sort((a, b) => b.totalUsdt - a.totalUsdt)[0] || null,
+    biggestAskWall: [...asks].sort((a, b) => b.totalUsdt - a.totalUsdt)[0] || null,
+    lastUpdateId: typeof raw.lastUpdateId === "number" ? raw.lastUpdateId : void 0,
+    source: "BINANCE_LIVE",
+    timestamp: observedAt
+  };
+}
+function parseBinanceBookTickerResponse(symbol, raw, observedAt = Date.now()) {
+  if (!raw) return null;
+  const bidPrice = typeof raw.bidPrice === "number" ? raw.bidPrice : parseFloat(String(raw.bidPrice ?? ""));
+  const bidQty = typeof raw.bidQty === "number" ? raw.bidQty : parseFloat(String(raw.bidQty ?? ""));
+  const askPrice = typeof raw.askPrice === "number" ? raw.askPrice : parseFloat(String(raw.askPrice ?? ""));
+  const askQty = typeof raw.askQty === "number" ? raw.askQty : parseFloat(String(raw.askQty ?? ""));
+  if (!Number.isFinite(bidPrice) || bidPrice <= 0 || !Number.isFinite(askPrice) || askPrice <= 0 || !Number.isFinite(bidQty) || bidQty <= 0 || !Number.isFinite(askQty) || askQty <= 0 || askPrice <= bidPrice) {
+    return null;
+  }
+  const { spread, midPrice, spreadPct } = calculateOrderBookSpread(bidPrice, askPrice);
+  return {
+    symbol: String(raw.symbol || symbol).toUpperCase(),
+    bidPrice,
+    bidQty,
+    askPrice,
+    askQty,
+    spread,
+    midPrice,
+    spreadPct,
+    timestamp: observedAt,
+    source: "BINANCE_LIVE"
+  };
 }
 function validateOrderBookSnapshot(orderBook, nowMs = Date.now(), maxAgeMs = DEFAULT_ORDER_BOOK_MAX_AGE_MS) {
   if (!orderBook) {
@@ -1399,6 +1762,31 @@ function createTxId(prefix = "tx") {
   txSeq += 1;
   return `${prefix}_${Date.now()}_${txSeq.toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
 }
+function hashIdempotencyKey(key) {
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < key.length; i += 1) {
+    const code = key.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+    h2 ^= code + i & 255;
+    h2 = Math.imul(h2, 2246822507) >>> 0;
+  }
+  return `h_${h1.toString(36)}_${h2.toString(36)}`;
+}
+function hasAppliedTransactionKey(wallet, idKey) {
+  if (!idKey) return false;
+  if (Array.isArray(wallet.appliedTransactionKeys) && wallet.appliedTransactionKeys.includes(idKey)) {
+    return true;
+  }
+  if (Array.isArray(wallet.appliedTransactionHashes) && wallet.appliedTransactionHashes.includes(hashIdempotencyKey(idKey))) {
+    return true;
+  }
+  if (Array.isArray(wallet.ledger) && wallet.ledger.some((e) => e?.idempotencyKey === idKey)) {
+    return true;
+  }
+  return false;
+}
 function toScaled(value) {
   if (!Number.isFinite(value) || value === 0) return 0n;
   const fixedStr = value.toFixed(INTERNAL_SCALE_DECIMALS);
@@ -1479,14 +1867,14 @@ function getPairPrecisionSpec(symbol, referencePrice = 100) {
     return { symbol: upper, baseAsset, quoteAsset, ...known };
   }
   const priceDecimals = referencePrice < 0.1 ? 6 : referencePrice < 10 ? 4 : 2;
-  const qtyDecimals = referencePrice >= 1e3 ? 6 : referencePrice >= 10 ? 4 : 2;
-  const stepSize = Number((10 ** -qtyDecimals).toFixed(qtyDecimals));
+  const qtyDecimals2 = referencePrice >= 1e3 ? 6 : referencePrice >= 10 ? 4 : 2;
+  const stepSize = Number((10 ** -qtyDecimals2).toFixed(qtyDecimals2));
   return {
     symbol: upper,
     baseAsset,
     quoteAsset,
     priceDecimals,
-    qtyDecimals,
+    qtyDecimals: qtyDecimals2,
     stepSize,
     minQty: stepSize,
     minNotional: 5
@@ -1679,7 +2067,8 @@ function bootstrapWalletAccount(params) {
       holdings: normalizeHoldingsRecord(w.holdings, w.updatedAt || nowIso),
       cashReservations: { ...w.cashReservations || {} },
       ledger: [...w.ledger || []],
-      appliedTransactionKeys: [...w.appliedTransactionKeys || []]
+      appliedTransactionKeys: [...w.appliedTransactionKeys || []],
+      ...Array.isArray(w.appliedTransactionHashes) ? { appliedTransactionHashes: [...w.appliedTransactionHashes] } : {}
     };
   }
   const safeCurrent = roundDec(Math.max(0, params.currentBalance), 8);
@@ -1701,13 +2090,189 @@ function bootstrapWalletAccount(params) {
     updatedAt: nowIso
   };
 }
+function reconcileSpotWalletWithOpenBots(wallet, bots = [], now = /* @__PURE__ */ new Date()) {
+  if (!Array.isArray(bots) || bots.length === 0) return wallet;
+  const nowIso = now.toISOString();
+  const requiredByAsset = /* @__PURE__ */ new Map();
+  for (const bot of bots) {
+    if (!bot || bot.strategy === "FUTURES_GRID") continue;
+    const botMode = bot.mode || "PAPER";
+    if (botMode !== wallet.mode) continue;
+    const pos = bot.openPosition;
+    if (!pos || pos.quantity <= ZERO_TOLERANCE) continue;
+    const baseAsset = (pos.baseAsset || bot.pair.split("/")[0] || "").toUpperCase();
+    if (!baseAsset) continue;
+    let botSellLocked = 0;
+    for (const go of bot.activeGridOrders || []) {
+      if (go.side === "SELL" && (go.status === "OPEN" || go.status === "PARTIALLY_FILLED")) {
+        const rem = Math.max(0, go.remainingQuantity ?? subDec(go.requestedQuantity ?? go.amount, go.filledQuantity ?? 0, 8));
+        botSellLocked = addDec(botSellLocked, rem, 8);
+      }
+    }
+    const prev = requiredByAsset.get(baseAsset) || {
+      totalQty: 0,
+      totalCost: 0,
+      totalFee: 0,
+      lockedSellQty: 0
+    };
+    const posCost = pos.entryTotal > 0 ? pos.entryTotal : mulDec(pos.entryPrice, pos.quantity, 8);
+    requiredByAsset.set(baseAsset, {
+      totalQty: addDec(prev.totalQty, pos.quantity, 8),
+      totalCost: addDec(prev.totalCost, posCost, 8),
+      totalFee: addDec(prev.totalFee, pos.entryFee || 0, 8),
+      lockedSellQty: addDec(prev.lockedSellQty, Math.min(pos.quantity, botSellLocked), 8)
+    });
+  }
+  if (requiredByAsset.size === 0) return wallet;
+  let changed = false;
+  const nextHoldings = cloneWalletHoldings(wallet.holdings);
+  for (const [asset, req] of requiredByAsset.entries()) {
+    const existing = nextHoldings[asset] ? normalizeSpotAssetBalance(asset, nextHoldings[asset], nowIso) : normalizeSpotAssetBalance(asset, null, nowIso);
+    const existingTotal = existing.totalQuantity ?? 0;
+    const existingLocked = existing.lockedQuantity ?? 0;
+    const targetTotal = Math.max(existingTotal, req.totalQty);
+    const targetLocked = Math.min(targetTotal, Math.max(existingLocked, req.lockedSellQty));
+    if (existingTotal + ZERO_TOLERANCE < req.totalQty || req.lockedSellQty > existingLocked + ZERO_TOLERANCE && existingTotal >= req.totalQty - ZERO_TOLERANCE) {
+      const avgBasis = existing.averageCostBasis && existing.averageCostBasis > ZERO_TOLERANCE ? existing.averageCostBasis : req.totalQty > ZERO_TOLERANCE ? divDec(req.totalCost, req.totalQty, 8) : 0;
+      const nextFree = Math.max(0, subDec(targetTotal, targetLocked, 8));
+      const nextFeePool = Math.max(existing.remainingEntryFee ?? 0, req.totalFee);
+      nextHoldings[asset] = {
+        asset,
+        freeQuantity: nextFree,
+        lockedQuantity: targetLocked,
+        totalQuantity: targetTotal,
+        averageCostBasis: avgBasis,
+        remainingEntryFee: nextFeePool,
+        updatedAt: existing.updatedAt || nowIso,
+        available: nextFree,
+        reserved: targetLocked,
+        averageCost: avgBasis > ZERO_TOLERANCE ? avgBasis : void 0
+      };
+      changed = true;
+    }
+  }
+  if (!changed) return wallet;
+  return {
+    ...wallet,
+    holdings: nextHoldings
+  };
+}
+function reconcileMissingSpotBuyFillEntries(wallet, bots = [], orders = [], now = /* @__PURE__ */ new Date()) {
+  const ledger = Array.isArray(wallet.ledger) ? wallet.ledger : [];
+  if (ledger.length === 0 || ledger.length >= 400) return wallet;
+  if (!Array.isArray(bots) || bots.length === 0) return wallet;
+  let baselineCutoffMs = Date.parse(wallet.createdAt || "") || 0;
+  for (const tx of ledger) {
+    if (tx.type === "INITIAL_DEPOSIT" || tx.type === "DEPOSIT" || tx.type === "WITHDRAWAL" || tx.type === "BALANCE_ADJUSTMENT") {
+      const txMs = Date.parse(tx.timestamp || "") || 0;
+      if (txMs > baselineCutoffMs) baselineCutoffMs = txMs;
+    }
+  }
+  let working = wallet;
+  let changed = false;
+  for (const bot of bots) {
+    if (!bot || bot.strategy === "FUTURES_GRID") continue;
+    const botMode = bot.mode || "PAPER";
+    if (botMode !== working.mode) continue;
+    const pos = bot.openPosition;
+    if (!pos || pos.quantity <= ZERO_TOLERANCE || !pos.entryOrderId) continue;
+    const entryOrderId = pos.entryOrderId;
+    const reconcileKey = `reconcile_buy_fill:${entryOrderId}`;
+    const originalKey = `buy_fill:${entryOrderId}`;
+    if (hasAppliedTransactionKey(working, originalKey) || hasAppliedTransactionKey(working, reconcileKey) || working.ledger.some((e) => e.orderId === entryOrderId)) {
+      continue;
+    }
+    const matchingOrder = (orders || []).find(
+      (o) => o && o.id === entryOrderId && o.side === "BUY" && (o.status === "FILLED" || o.status === "PARTIALLY_FILLED")
+    );
+    const tradeTs = Date.parse(matchingOrder?.timestamp || pos.openedAt || "") || 0;
+    if (!Number.isFinite(tradeTs) || tradeTs <= baselineCutoffMs) {
+      continue;
+    }
+    const principal = roundDec(
+      pos.entryTotal > 0 ? pos.entryTotal : mulDec(pos.entryPrice, pos.quantity, 8),
+      8
+    );
+    const entryFee = roundDec(Math.max(0, pos.entryFee || matchingOrder?.fee || 0), 8);
+    const totalCost = addDec(principal, entryFee, 8);
+    if (totalCost <= ZERO_TOLERANCE || working.availableUsdt + ZERO_TOLERANCE < totalCost) {
+      continue;
+    }
+    const nextAvailable = Math.max(0, subDec(working.availableUsdt, totalCost, 8));
+    const cashAfterPrincipal = subDec(working.totalCash, principal, 8);
+    const availAfterPrincipal = subDec(working.availableUsdt, principal, 8);
+    const nextTotalCash = addDec(nextAvailable, working.reservedUsdt, 8);
+    const entryTsIso = matchingOrder?.timestamp || pos.openedAt || now.toISOString();
+    const baseAsset = (pos.baseAsset || bot.pair.split("/")[0] || "BTC").toUpperCase();
+    const symbol = pos.symbol || bot.pair || `${baseAsset}/USDT`;
+    const buyEntry = {
+      txId: createTxId("tx_rec_buy"),
+      idempotencyKey: reconcileKey,
+      timestamp: entryTsIso,
+      mode: working.mode,
+      type: "BUY_FILL",
+      asset: baseAsset,
+      symbol,
+      orderId: entryOrderId,
+      botId: bot.id,
+      cashDelta: -principal,
+      availableCashDelta: -principal,
+      reservedCashDelta: 0,
+      assetDelta: 0,
+      freeAssetDelta: 0,
+      lockedAssetDelta: 0,
+      price: pos.entryPrice,
+      quantity: pos.quantity,
+      principal,
+      balanceAfter: Math.max(0, cashAfterPrincipal),
+      availableAfter: Math.max(0, availAfterPrincipal),
+      reservedAfter: working.reservedUsdt,
+      note: `Reconciled Spot BUY ${pos.quantity} ${baseAsset} @ $${pos.entryPrice} (-$${formatCurrency(principal)} USDT)`
+    };
+    const entries = [buyEntry];
+    if (entryFee > ZERO_TOLERANCE) {
+      entries.push({
+        txId: createTxId("tx_rec_bfee"),
+        idempotencyKey: `${reconcileKey}:fee`,
+        timestamp: entryTsIso,
+        mode: working.mode,
+        type: "BUY_FEE",
+        asset: "USDT",
+        symbol,
+        orderId: entryOrderId,
+        botId: bot.id,
+        cashDelta: -entryFee,
+        availableCashDelta: -entryFee,
+        reservedCashDelta: 0,
+        assetDelta: 0,
+        freeAssetDelta: 0,
+        lockedAssetDelta: 0,
+        price: pos.entryPrice,
+        quantity: pos.quantity,
+        fee: entryFee,
+        balanceAfter: nextTotalCash,
+        availableAfter: nextAvailable,
+        reservedAfter: working.reservedUsdt,
+        note: `Reconciled Spot BUY fee (-$${entryFee.toFixed(4)} USDT)`
+      });
+    }
+    const cloned = cloneWalletAccount(working);
+    cloned.availableUsdt = nextAvailable;
+    cloned.totalCash = nextTotalCash;
+    cloned.totalFeesPaid = addDec(cloned.totalFeesPaid, entryFee, 8);
+    working = appendEntriesAndMarkKey(cloned, entries, reconcileKey, now.toISOString());
+    changed = true;
+  }
+  return changed ? working : wallet;
+}
 function cloneWalletAccount(wallet) {
   return {
     ...wallet,
     holdings: cloneWalletHoldings(wallet.holdings),
     cashReservations: { ...wallet.cashReservations },
     ledger: [...wallet.ledger],
-    appliedTransactionKeys: [...wallet.appliedTransactionKeys]
+    appliedTransactionKeys: [...wallet.appliedTransactionKeys],
+    ...Array.isArray(wallet.appliedTransactionHashes) ? { appliedTransactionHashes: [...wallet.appliedTransactionHashes] } : {}
   };
 }
 function getBotCommittedCapital(botId, wallet, bot, excludeOrderId) {
@@ -1725,15 +2290,20 @@ function getBotRemainingCapital(bot, wallet, excludeOrderId) {
   const committed = getBotCommittedCapital(bot.id, wallet, bot, excludeOrderId);
   return Math.max(0, subDec(allocated, committed, 8));
 }
-function compactWalletLedgerForStorage(wallet, maxRecentEntries = 400, maxIdempotencyKeys = 1e3) {
+function compactWalletLedgerForStorage(wallet, maxRecentEntries = 400, maxIdempotencyKeys = 1e3, maxArchivedHashes = 1e4) {
   const ledgerLen = wallet.ledger?.length ?? 0;
   const keysLen = wallet.appliedTransactionKeys?.length ?? 0;
-  if (ledgerLen <= maxRecentEntries && keysLen <= maxIdempotencyKeys) {
+  const existingHashesLen = wallet.appliedTransactionHashes?.length ?? 0;
+  if (ledgerLen <= maxRecentEntries && keysLen <= maxIdempotencyKeys && existingHashesLen <= maxArchivedHashes) {
     return wallet;
   }
   let nextLedger = wallet.ledger || [];
   let nextPreLedgerBaseline = wallet.preLedgerBaselineCash;
+  const evictedKeysToArchive = [];
   if (maxRecentEntries <= 0) {
+    for (const tx of nextLedger) {
+      if (tx?.idempotencyKey) evictedKeysToArchive.push(tx.idempotencyKey);
+    }
     nextLedger = [];
     nextPreLedgerBaseline = roundDec(wallet.totalCash, 8);
   } else if (ledgerLen > maxRecentEntries) {
@@ -1746,6 +2316,7 @@ function compactWalletLedgerForStorage(wallet, maxRecentEntries = 400, maxIdempo
     let headRealizedPnl = 0;
     let headFees = 0;
     for (const tx of head) {
+      if (tx?.idempotencyKey) evictedKeysToArchive.push(tx.idempotencyKey);
       if (tx.type === "INITIAL_DEPOSIT") headHadInitial = true;
       headCashSum = addDec(headCashSum, tx.cashDelta || 0, 8);
       if (tx.type === "REALIZED_PNL" && typeof tx.realizedPnl === "number") {
@@ -1801,12 +2372,32 @@ function compactWalletLedgerForStorage(wallet, maxRecentEntries = 400, maxIdempo
     }
     nextLedger = [...compactedHead, ...tail];
   }
-  const nextKeys = keysLen > maxIdempotencyKeys ? (wallet.appliedTransactionKeys || []).slice(-maxIdempotencyKeys) : wallet.appliedTransactionKeys || [];
+  let nextKeys = wallet.appliedTransactionKeys || [];
+  if (keysLen > maxIdempotencyKeys) {
+    const keyCutoff = keysLen - maxIdempotencyKeys;
+    const evictedKeys = nextKeys.slice(0, keyCutoff);
+    for (const k of evictedKeys) {
+      if (k) evictedKeysToArchive.push(k);
+    }
+    nextKeys = nextKeys.slice(keyCutoff);
+  }
+  let nextHashes = Array.isArray(wallet.appliedTransactionHashes) ? wallet.appliedTransactionHashes : [];
+  if (evictedKeysToArchive.length > 0 || nextHashes.length > maxArchivedHashes) {
+    const hashSet = new Set(nextHashes);
+    for (const k of evictedKeysToArchive) {
+      if (k && !k.startsWith("carry:") && !k.startsWith("carry_pnl:")) {
+        hashSet.add(hashIdempotencyKey(k));
+      }
+    }
+    const merged = Array.from(hashSet);
+    nextHashes = maxArchivedHashes > 0 && merged.length > maxArchivedHashes ? merged.slice(-maxArchivedHashes) : maxArchivedHashes === 0 ? [] : merged;
+  }
   return {
     ...wallet,
     preLedgerBaselineCash: nextPreLedgerBaseline,
     ledger: nextLedger,
-    appliedTransactionKeys: nextKeys
+    appliedTransactionKeys: nextKeys,
+    ...nextHashes.length > 0 ? { appliedTransactionHashes: nextHashes } : {}
   };
 }
 function appendEntriesAndMarkKey(wallet, entries, idempotencyKey, nowIso) {
@@ -1823,7 +2414,7 @@ function appendEntriesAndMarkKey(wallet, entries, idempotencyKey, nowIso) {
 function reserveBuyOrderCash(wallet, params) {
   const nowIso = (params.now || /* @__PURE__ */ new Date()).toISOString();
   const idKey = params.idempotencyKey || `buy_reserve:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate BUY reservation ignored for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
   if (wallet.cashReservations[params.orderId]) {
@@ -1905,7 +2496,7 @@ function reserveBuyOrderCash(wallet, params) {
 function cancelBuyOrderReservation(wallet, params) {
   const nowIso = (params.now || /* @__PURE__ */ new Date()).toISOString();
   const idKey = params.idempotencyKey || `buy_cancel:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate cancel release ignored for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
   const reservation = wallet.cashReservations[params.orderId];
@@ -1950,7 +2541,7 @@ function cancelBuyOrderReservation(wallet, params) {
 function executeSpotBuy(wallet, params) {
   const nowIso = (params.now || /* @__PURE__ */ new Date()).toISOString();
   const idKey = params.idempotencyKey || `buy_fill:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate BUY transaction rejected for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
   const feeRate = params.feeRate ?? SPOT_FEE_RATE;
@@ -2112,7 +2703,7 @@ function executeSpotBuy(wallet, params) {
 function reserveSellOrderAsset(wallet, params) {
   const nowIso = (params.now || /* @__PURE__ */ new Date()).toISOString();
   const idKey = params.idempotencyKey || `sell_reserve:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate SELL reservation ignored for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
   const [baseAsset = "BTC"] = (params.symbol || "BTC/USDT").toUpperCase().split("/");
@@ -2169,7 +2760,7 @@ function reserveSellOrderAsset(wallet, params) {
 function cancelSellOrderReservation(wallet, params) {
   const nowIso = (params.now || /* @__PURE__ */ new Date()).toISOString();
   const idKey = params.idempotencyKey || `sell_cancel:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate SELL cancel release ignored for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
   const [baseAsset = "BTC"] = (params.symbol || "BTC/USDT").toUpperCase().split("/");
@@ -2220,7 +2811,7 @@ function cancelSellOrderReservation(wallet, params) {
 function executeSpotSell(wallet, params) {
   const nowIso = (params.now || /* @__PURE__ */ new Date()).toISOString();
   const idKey = params.idempotencyKey || `sell_fill:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate SELL transaction rejected for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
   const feeRate = params.feeRate ?? SPOT_FEE_RATE;
@@ -2551,6 +3142,81 @@ function simulateOrderBookMatch(params) {
 }
 
 // src/services/dateTimeService.ts
+var SRI_LANKA_TIME_ZONE = "Asia/Colombo";
+var TIMEZONE_STORAGE_KEY = "auvyq_timezone_v1";
+var UTC_OFFSET_RE = /^(?:UTC|GMT)?\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/i;
+function parseUtcOffsetMinutes(tz) {
+  if (!tz || typeof tz !== "string") return null;
+  const trimmed = tz.trim();
+  if (!trimmed) return null;
+  if (trimmed.toUpperCase() === "UTC" || trimmed.toUpperCase() === "GMT") {
+    return 0;
+  }
+  const match = trimmed.match(UTC_OFFSET_RE);
+  if (!match) return null;
+  const sign = match[1] === "-" ? -1 : 1;
+  const hours = Number(match[2]);
+  const minutes = match[3] ? Number(match[3]) : 0;
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours > 14 || minutes >= 60) {
+    return null;
+  }
+  const total = sign * (hours * 60 + minutes);
+  if (total < -12 * 60 || total > 14 * 60) return null;
+  return total;
+}
+function formatUtcOffsetFromMinutes(offsetMinutes) {
+  const sign = offsetMinutes < 0 ? "-" : "+";
+  const abs = Math.abs(Math.round(offsetMinutes));
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return `UTC${sign}${h}:${String(m).padStart(2, "0")}`;
+}
+function isValidIanaTimeZone(tz) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz.trim() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isValidTimeZone(tz) {
+  if (!tz || typeof tz !== "string" || !tz.trim()) return false;
+  const trimmed = tz.trim();
+  if (parseUtcOffsetMinutes(trimmed) !== null) return true;
+  return isValidIanaTimeZone(trimmed);
+}
+var activeTimeZoneState = (() => {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const saved = window.localStorage.getItem(TIMEZONE_STORAGE_KEY);
+      if (isValidTimeZone(saved)) {
+        const offsetMins = parseUtcOffsetMinutes(saved);
+        return offsetMins !== null ? formatUtcOffsetFromMinutes(offsetMins) : saved.trim();
+      }
+    }
+  } catch {
+  }
+  return SRI_LANKA_TIME_ZONE;
+})();
+function getActiveTimeZone() {
+  return activeTimeZoneState;
+}
+function resolveFormatterTarget(date, tzInput) {
+  const resolvedTz = isValidTimeZone(tzInput) ? tzInput.trim() : getActiveTimeZone();
+  const fixedOffsetMins = parseUtcOffsetMinutes(resolvedTz);
+  if (fixedOffsetMins !== null) {
+    return {
+      displayDate: new Date(date.getTime() + fixedOffsetMins * 6e4),
+      intlTimeZone: "UTC",
+      resolvedTz: formatUtcOffsetFromMinutes(fixedOffsetMins)
+    };
+  }
+  return {
+    displayDate: date,
+    intlTimeZone: resolvedTz,
+    resolvedTz
+  };
+}
 var DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 var ISO_NO_TZ_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
 function parseUtcDate(value) {
@@ -2583,6 +3249,20 @@ function toUtcIso(value, fallback) {
   const parsed = parseUtcDate(value);
   if (parsed) return parsed.toISOString();
   return fallback;
+}
+function getDateKeyInTimeZone(value = /* @__PURE__ */ new Date(), tz = getActiveTimeZone()) {
+  const parsed = parseUtcDate(value) ?? /* @__PURE__ */ new Date();
+  const { displayDate, intlTimeZone } = resolveFormatterTarget(parsed, tz);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: intlTimeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(displayDate);
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
 }
 
 // src/services/botExecutionEngine.ts
@@ -2768,23 +3448,30 @@ function releaseSpotAssetReservation(holdings, baseAsset, qty) {
 function applySpotBuyFillToHoldings(holdings, baseAsset, qty, entryPrice, entryFee = 0) {
   return applyBuyToHoldingsRecord(holdings, baseAsset, qty, entryPrice, entryFee);
 }
-function getTradingDateKey(date = /* @__PURE__ */ new Date()) {
+function getTradingDateKey(date = /* @__PURE__ */ new Date(), timeZone) {
+  if (timeZone && timeZone !== "UTC" && isValidTimeZone(timeZone)) {
+    return getDateKeyInTimeZone(date, timeZone);
+  }
   return date.toISOString().split("T")[0];
 }
-function normalizeDailyLossProtection(protection, now = /* @__PURE__ */ new Date()) {
-  const todayUtc = getTradingDateKey(now);
-  if (protection.lastLossDate === todayUtc) {
+function normalizeDailyLossProtection(protection, now = /* @__PURE__ */ new Date(), timeZone) {
+  const todayKey = getTradingDateKey(now, timeZone);
+  if (protection.lastLossDate === todayKey) {
     return protection;
   }
   return {
     ...protection,
     currentDayLosses: 0,
     consecutiveLosses: 0,
-    lastLossDate: todayUtc
+    lastLossDate: todayKey,
+    isCircuitBreakerTripped: false,
+    trippedAt: void 0,
+    trippedReason: void 0,
+    trippedMode: void 0
   };
 }
-function recordLossOnProtection(protection, lossIncrement = 1, now = /* @__PURE__ */ new Date()) {
-  const normalized = normalizeDailyLossProtection(protection, now);
+function recordLossOnProtection(protection, lossIncrement = 1, now = /* @__PURE__ */ new Date(), timeZone) {
+  const normalized = normalizeDailyLossProtection(protection, now, timeZone);
   if (lossIncrement <= 0) {
     return { protection: normalized, shouldTrip: false };
   }
@@ -2803,12 +3490,12 @@ function recordLossOnProtection(protection, lossIncrement = 1, now = /* @__PURE_
       ...normalized,
       currentDayLosses: nextLossCount,
       consecutiveLosses: nextConsecutive,
-      lastLossDate: getTradingDateKey(now)
+      lastLossDate: getTradingDateKey(now, timeZone)
     }
   };
 }
-function recordWinOnProtection(protection, now = /* @__PURE__ */ new Date()) {
-  const normalized = normalizeDailyLossProtection(protection, now);
+function recordWinOnProtection(protection, now = /* @__PURE__ */ new Date(), timeZone) {
+  const normalized = normalizeDailyLossProtection(protection, now, timeZone);
   if ((normalized.consecutiveLosses || 0) === 0) {
     return normalized;
   }
@@ -2817,9 +3504,9 @@ function recordWinOnProtection(protection, now = /* @__PURE__ */ new Date()) {
     consecutiveLosses: 0
   };
 }
-function countTodayLosingBotOrders(orders, lastResetAtMs, now = /* @__PURE__ */ new Date()) {
+function countTodayLosingBotOrders(orders, lastResetAtMs, now = /* @__PURE__ */ new Date(), timeZone) {
   if (!Array.isArray(orders) || orders.length === 0) return 0;
-  const todayUtc = getTradingDateKey(now);
+  const todayKey = getTradingDateKey(now, timeZone);
   const resetCutoff = typeof lastResetAtMs === "number" && Number.isFinite(lastResetAtMs) ? lastResetAtMs : 0;
   const seenIds = /* @__PURE__ */ new Set();
   let count = 0;
@@ -2832,18 +3519,185 @@ function countTodayLosingBotOrders(orders, lastResetAtMs, now = /* @__PURE__ */ 
     if (!isLoss) continue;
     const rawTs = ord.exitTimestamp || ord.timestamp;
     if (!rawTs) continue;
-    const parsedMs = Date.parse(rawTs);
-    if (!Number.isFinite(parsedMs)) continue;
+    const parsed = parseUtcDate(rawTs);
+    if (!parsed) continue;
+    const parsedMs = parsed.getTime();
     if (resetCutoff > 0 && parsedMs <= resetCutoff) continue;
-    if (new Date(parsedMs).toISOString().split("T")[0] !== todayUtc) continue;
+    if (getTradingDateKey(parsed, timeZone) !== todayKey) continue;
     count += 1;
   }
   return count;
 }
+function computePortfolioEquityByMode(profile, bots = []) {
+  const result = { PAPER: 0, DEMO: 0, LIVE: 0 };
+  for (const mode of ["PAPER", "DEMO", "LIVE"]) {
+    const wallet = profile.wallets?.[mode];
+    const walletAvailable = typeof wallet?.availableUsdt === "number" && Number.isFinite(wallet.availableUsdt) ? Math.max(0, wallet.availableUsdt) : mode === "PAPER" ? Math.max(0, profile.paperBalance || 0) : mode === "DEMO" ? Math.max(0, profile.demoBalance || 0) : Math.max(0, profile.liveBalance || 0);
+    const walletReserved = typeof wallet?.reservedUsdt === "number" && Number.isFinite(wallet.reservedUsdt) ? Math.max(0, wallet.reservedUsdt) : 0;
+    let holdingsCost = 0;
+    if (wallet?.holdings) {
+      for (const h of Object.values(wallet.holdings)) {
+        if (!h) continue;
+        const qty = Math.max(0, h.totalQuantity ?? (h.freeQuantity ?? h.available ?? 0) + (h.lockedQuantity ?? h.reserved ?? 0));
+        const basis = h.averageCostBasis ?? h.averageCost ?? 0;
+        if (qty > 0 && basis > 0) {
+          holdingsCost = addDec(holdingsCost, mulDec(qty, basis, 8), 8);
+        }
+      }
+    }
+    let openBotsEquity = 0;
+    for (const b of bots) {
+      if (!b || (b.mode || "PAPER") !== mode) continue;
+      if (b.strategy === "FUTURES_GRID" && b.futuresPosition && b.futuresPosition.quantity > 0) {
+        const margin = b.futuresPosition.marginUsed ?? b.config?.investmentAmount ?? 0;
+        if (margin > 0) openBotsEquity = addDec(openBotsEquity, margin, 8);
+      } else if (holdingsCost <= 0 && b.openPosition && b.openPosition.quantity > 0 && b.openPosition.entryPrice > 0) {
+        openBotsEquity = addDec(
+          openBotsEquity,
+          mulDec(b.openPosition.quantity, b.openPosition.entryPrice, 8),
+          8
+        );
+      }
+    }
+    const futuresFree = mode === "PAPER" && typeof profile.futuresPaperBalance === "number" && Number.isFinite(profile.futuresPaperBalance) ? Math.max(0, profile.futuresPaperBalance) : 0;
+    result[mode] = roundDec(
+      walletAvailable + walletReserved + holdingsCost + openBotsEquity + futuresFree,
+      2
+    );
+  }
+  return result;
+}
+function computeTodayPortfolioLossMetrics(params) {
+  const now = params.now ?? /* @__PURE__ */ new Date();
+  const todayKey = getTradingDateKey(now, params.timeZone);
+  const resetCutoff = typeof params.lastResetAtMs === "number" && Number.isFinite(params.lastResetAtMs) ? params.lastResetAtMs : 0;
+  const netPnlByMode = { PAPER: 0, DEMO: 0, LIVE: 0 };
+  const seenIds = /* @__PURE__ */ new Set();
+  for (const ord of params.orders || []) {
+    if (!ord || !ord.id || seenIds.has(ord.id)) continue;
+    seenIds.add(ord.id);
+    if (!ord.botId && ord.type !== "STOP_LOSS") continue;
+    if (ord.status !== "FILLED" && ord.status !== "PARTIALLY_FILLED") continue;
+    if (typeof ord.pnl !== "number" || !Number.isFinite(ord.pnl)) continue;
+    const rawTs = ord.exitTimestamp || ord.timestamp;
+    if (!rawTs) continue;
+    const parsed = parseUtcDate(rawTs);
+    if (!parsed) continue;
+    const parsedMs = parsed.getTime();
+    if (resetCutoff > 0 && parsedMs <= resetCutoff) continue;
+    if (getTradingDateKey(parsed, params.timeZone) !== todayKey) continue;
+    const ordMode = ord.mode || (ord.isDemo === false ? "LIVE" : "PAPER");
+    netPnlByMode[ordMode] = addDec(netPnlByMode[ordMode], ord.pnl, 8);
+  }
+  const byMode = {};
+  let worstMode = "PAPER";
+  let worstLossPct = 0;
+  let worstLossUsd = 0;
+  for (const mode of ["PAPER", "DEMO", "LIVE"]) {
+    const netRealizedPnl = roundDec(netPnlByMode[mode], 2);
+    const realizedLossUsd = netRealizedPnl < 0 ? roundDec(Math.abs(netRealizedPnl), 2) : 0;
+    const currentEquity = Math.max(0, Number(params.equityByMode?.[mode] ?? 0) || 0);
+    const startOfDayEquity = currentEquity > 0 ? roundDec(currentEquity + realizedLossUsd, 2) : 0;
+    const lossPercent = realizedLossUsd > 0 && startOfDayEquity > 0 ? roundDec(realizedLossUsd / startOfDayEquity * 100, 2) : 0;
+    byMode[mode] = {
+      mode,
+      netRealizedPnl,
+      realizedLossUsd,
+      currentEquity: roundDec(currentEquity, 2),
+      startOfDayEquity,
+      lossPercent
+    };
+    if (lossPercent > worstLossPct) {
+      worstLossPct = lossPercent;
+      worstLossUsd = realizedLossUsd;
+      worstMode = mode;
+    }
+  }
+  return {
+    byMode,
+    worstMode,
+    worstLossPct,
+    worstLossUsd
+  };
+}
+function resolveBotLossPauseDateKey(bot, timeZone) {
+  if (Array.isArray(bot.logs)) {
+    for (const log of bot.logs) {
+      if (!log?.message) continue;
+      const msg = log.message;
+      const looksLikeLossPauseLog = msg.includes("[CIRCUIT BREAKER") || msg.includes("[BOT PAUSED]") || /consecutive losing|Daily limit reached|Bot daily loss limit|Daily portfolio loss/i.test(msg);
+      if (looksLikeLossPauseLog && log.timestamp) {
+        const parsed = parseUtcDate(log.timestamp);
+        if (parsed) return getTradingDateKey(parsed, timeZone);
+      }
+    }
+  }
+  if (bot.lastLossDate && /^\d{4}-\d{2}-\d{2}$/.test(bot.lastLossDate)) {
+    return bot.lastLossDate;
+  }
+  const actParsed = parseUtcDate(bot.lastActivityAt);
+  if (actParsed) return getTradingDateKey(actParsed, timeZone);
+  return null;
+}
+function resumePreviousDayLossPausedBots(params) {
+  const now = params.now ?? /* @__PURE__ */ new Date();
+  const todayKey = getTradingDateKey(now, params.timeZone);
+  const nowIso = now.toISOString();
+  let resumedCount = 0;
+  const nextBots = params.bots.map((bot) => {
+    if (!bot || bot.status !== "PAUSED") return bot;
+    const reason = String(bot.pauseReason || "");
+    const topLog = String(bot.logs?.[0]?.message || "");
+    if (bot.pausedBy === "USER" || bot.pausedBy === "PANIC" || bot.pausedBy === "TRADE_COMPLETE") {
+      return bot;
+    }
+    if (/PANIC GUARD/i.test(reason) || /PANIC GUARD/i.test(topLog) || /Emotional Filter/i.test(reason) || /Emotional Filter/i.test(topLog) || /EXTREME PANIC/i.test(reason) || /EXTREME PANIC/i.test(topLog) || /Max Drawdown/i.test(reason) || /MAX DRAWDOWN/i.test(topLog)) {
+      return bot;
+    }
+    const isLossPauseSource = bot.pausedBy === "CIRCUIT_BREAKER" || bot.pausedBy === "BOT_LOSS_LIMIT" || /Daily limit reached|consecutive losing|Bot daily loss limit|3-loss|safety pause|Daily portfolio loss/i.test(
+      reason
+    );
+    if (!isLossPauseSource) {
+      return bot;
+    }
+    const pausedDateKey = resolveBotLossPauseDateKey(bot, params.timeZone);
+    const isFromPreviousDay = pausedDateKey ? pausedDateKey < todayKey : !params.protection.isCircuitBreakerTripped && (params.protection.currentDayLosses || 0) === 0 && (params.protection.consecutiveLosses || 0) === 0 && (params.todayOrderLosses ?? 0) === 0;
+    if (!isFromPreviousDay) {
+      return bot;
+    }
+    resumedCount += 1;
+    const prevLabel = pausedDateKey || "previous day";
+    return {
+      ...bot,
+      status: "RUNNING",
+      pausedBy: void 0,
+      pauseReason: void 0,
+      pausedMode: void 0,
+      dailyLosses: 0,
+      lastLossDate: todayKey,
+      startedAt: nowIso,
+      lastActivityAt: nowIso,
+      logs: [
+        {
+          id: createUniqueId("l_newday"),
+          timestamp: nowIso,
+          level: "SUCCESS",
+          message: `\u2600\uFE0F [NEW DAY AUTO-RESUME] Yesterday's (${prevLabel}) safety loss pause cleared for ${todayKey} \u2014 bot resumed automatically.`
+        },
+        ...bot.logs || []
+      ].slice(0, 50)
+    };
+  });
+  return {
+    bots: resumedCount > 0 ? nextBots : params.bots,
+    resumedCount,
+    botsChanged: resumedCount > 0
+  };
+}
 function reconcileDailyLossCircuitBreaker(params) {
   const now = params.now ?? /* @__PURE__ */ new Date();
-  const baseNormalized = normalizeDailyLossProtection(params.protection, now);
-  const todayOrderLosses = params.orders ? countTodayLosingBotOrders(params.orders, baseNormalized.lastResetAtMs, now) : 0;
+  const baseNormalized = normalizeDailyLossProtection(params.protection, now, params.timeZone);
+  const todayOrderLosses = params.orders ? countTodayLosingBotOrders(params.orders, baseNormalized.lastResetAtMs, now, params.timeZone) : 0;
   const effectiveDayLosses = Math.max(baseNormalized.currentDayLosses || 0, todayOrderLosses);
   const maxDaily = Math.max(1, baseNormalized.maxLossesPerDay || 3);
   const maxConsec = Math.max(1, baseNormalized.consecutiveLossLimit || 3);
@@ -2851,24 +3705,53 @@ function reconcileDailyLossCircuitBreaker(params) {
   const hitConsec = Boolean(
     baseNormalized.autoPauseBots !== false && (baseNormalized.consecutiveLosses || 0) >= maxConsec
   );
-  const alreadyTripped = Boolean(baseNormalized.isCircuitBreakerTripped);
-  const shouldEnforce = hitDaily || hitConsec || alreadyTripped;
+  const maxDailyLossPct = typeof params.maxDailyLossLimitPercent === "number" && Number.isFinite(params.maxDailyLossLimitPercent) ? params.maxDailyLossLimitPercent : typeof params.profile?.maxDailyLossLimit === "number" && Number.isFinite(params.profile.maxDailyLossLimit) ? params.profile.maxDailyLossLimit : 0;
+  const equityByMode = params.portfolioEquityByMode ?? (params.profile ? computePortfolioEquityByMode(params.profile, params.bots) : void 0);
+  const portfolioLoss = baseNormalized.enabled && maxDailyLossPct > 0 && equityByMode && params.orders ? computeTodayPortfolioLossMetrics({
+    orders: params.orders,
+    equityByMode,
+    lastResetAtMs: baseNormalized.lastResetAtMs,
+    now,
+    timeZone: params.timeZone
+  }) : null;
+  const hitPortfolioLossPct = Boolean(
+    portfolioLoss && portfolioLoss.worstLossPct > 0 && portfolioLoss.worstLossPct >= maxDailyLossPct
+  );
+  const hasTodayLossEvidence = (baseNormalized.currentDayLosses || 0) > 0 || (baseNormalized.consecutiveLosses || 0) > 0 || todayOrderLosses > 0 || hitPortfolioLossPct;
+  const alreadyTripped = Boolean(baseNormalized.isCircuitBreakerTripped && hasTodayLossEvidence);
+  const staleTripHealed = Boolean(baseNormalized.isCircuitBreakerTripped && !hasTodayLossEvidence);
+  const shouldEnforce = hitDaily || hitConsec || hitPortfolioLossPct || alreadyTripped;
   if (!shouldEnforce) {
     const daySynced = effectiveDayLosses !== (params.protection.currentDayLosses || 0);
-    const dateChanged = baseNormalized !== params.protection;
-    const nextProt = daySynced ? { ...baseNormalized, currentDayLosses: effectiveDayLosses } : baseNormalized;
-    return {
+    const clearedLockProt = staleTripHealed ? {
+      ...baseNormalized,
+      currentDayLosses: effectiveDayLosses,
+      isCircuitBreakerTripped: false,
+      trippedAt: void 0,
+      trippedReason: void 0,
+      trippedMode: void 0
+    } : daySynced ? { ...baseNormalized, currentDayLosses: effectiveDayLosses } : baseNormalized;
+    const dateChanged = clearedLockProt !== params.protection || clearedLockProt.lastLossDate !== params.protection.lastLossDate || Boolean(params.protection.isCircuitBreakerTripped) !== Boolean(clearedLockProt.isCircuitBreakerTripped);
+    const newDayResume = resumePreviousDayLossPausedBots({
       bots: params.bots,
-      protection: nextProt,
+      protection: clearedLockProt,
+      todayOrderLosses,
+      now,
+      timeZone: params.timeZone
+    });
+    return {
+      bots: newDayResume.bots,
+      protection: clearedLockProt,
       trippedNow: false,
-      botsChanged: false,
-      protectionChanged: daySynced || dateChanged,
+      botsChanged: newDayResume.botsChanged,
+      protectionChanged: daySynced || dateChanged || staleTripHealed,
       pausedCount: 0,
+      resumedCount: newDayResume.resumedCount,
       pausedModes: []
     };
   }
-  const tripReason = baseNormalized.trippedReason || (hitConsec && !hitDaily ? `${maxConsec} consecutive losing trades safety pause (${baseNormalized.consecutiveLosses}/${maxConsec})` : `Daily limit reached (${effectiveDayLosses}/${maxDaily} losses)`);
-  const pauseAllModes = hitDaily || hitConsec || !baseNormalized.trippedMode;
+  const tripReason = baseNormalized.trippedReason || (hitPortfolioLossPct && portfolioLoss ? `Daily portfolio loss limit reached (${portfolioLoss.worstMode}: -${portfolioLoss.worstLossPct.toFixed(2)}% / ${maxDailyLossPct}% max)` : hitConsec && !hitDaily ? `${maxConsec} consecutive losing trades safety pause (${baseNormalized.consecutiveLosses}/${maxConsec})` : `Daily limit reached (${effectiveDayLosses}/${maxDaily} losses)`);
+  const pauseAllModes = hitDaily || hitConsec || hitPortfolioLossPct || !baseNormalized.trippedMode;
   const pausedModesSet = /* @__PURE__ */ new Set();
   let pausedCount = 0;
   const ts = now.toISOString();
@@ -3289,7 +4172,7 @@ function evaluateBotMarketTick(bot, ticker, isPaperMode = true, tradingMode = is
     const nowDate = context?.now || /* @__PURE__ */ new Date();
     const nowMs = nowDate.getTime();
     const nowIso = nowDate.toISOString();
-    const todayUtc = getTradingDateKey(nowDate);
+    const todayUtc = getTradingDateKey(nowDate, context?.timeZone);
     const currentPrice = ticker.price;
     const spotEligibility = checkSpotOnlyExecutionEligibility(bot);
     if (!spotEligibility.allowed) {
@@ -4921,7 +5804,7 @@ function evaluateBotMarketTick(bot, ticker, isPaperMode = true, tradingMode = is
             const suppressRsiExit = typeof bot.config.rsiSellThreshold === "number" && bot.config.rsiSellThreshold > 100;
             const effectiveRsiBuy = Math.max(44, Math.min(bot.config.rsiBuyThreshold ?? 45, 48));
             const effectiveRsiSell = Math.min(bot.config.rsiSellThreshold ?? 58, letWinnersRun ? 66 : 60);
-            if (!nextOpenPosition && !isSyntheticTicker && macroTrendAllowsEntry && (ind.rsi14 <= effectiveRsiBuy || ind.bollingerPercentB <= 0.28 && entryMomentumAllowed || ind.score >= 18 && emaBullish && ind.rsi14 <= 56)) {
+            if (!nextOpenPosition && !isSyntheticTicker && macroTrendAllowsEntry && (ind.rsi14 <= effectiveRsiBuy || ind.bollingerPercentB <= 0.28 && entryMomentumAllowed || ind.score >= 18 && emaBullish && ind.rsi14 <= 64)) {
               signalSide = "BUY";
               signalReason = `[STRATEGY SIGNAL] ${tf} Chart RSI(14) ${ind.rsi14.toFixed(1)} \xB7 BB ${(ind.bollingerPercentB * 100).toFixed(0)}% \xB7 Score ${overallScore >= 0 ? "+" : ""}${overallScore} triggered BUY`;
             } else if (nextOpenPosition && !suppressRsiExit && hasPositiveNetExit && currentPrice >= minRewardExitPrice && (ind.rsi14 >= effectiveRsiSell || ind.bollingerPercentB >= (letWinnersRun ? 0.92 : 0.85) || currentPrice >= quickScalpTakeProfitPrice)) {
@@ -4954,7 +5837,7 @@ function evaluateBotMarketTick(bot, ticker, isPaperMode = true, tradingMode = is
             }
           } else if (bot.strategy === "REAL_SMART_CONFLUENCE") {
             const hasSpotSl = (bot.config.stopLossPercent ?? 0) > 0;
-            const notOverboughtForSl = !hasSpotSl || ind.rsi14 <= 65 && ind.bollingerPercentB <= 0.88;
+            const notOverboughtForSl = !hasSpotSl || ind.rsi14 <= 68 && ind.bollingerPercentB <= 0.9;
             if (!nextOpenPosition && !isSyntheticTicker && entryMomentumAllowed && (overallScore >= 8 && notOverboughtForSl || ind.score >= 15 && notOverboughtForSl || ind.rsi14 <= 42 && (emaBullish || overallScore >= -5) || emaBullish && ind.macdHistogram >= 0 && notOverboughtForSl || ind.bollingerPercentB <= 0.28 && overallScore >= -8 || Boolean(bullishPattern))) {
               signalSide = "BUY";
               signalReason = `[STRATEGY SIGNAL] ${tf} Candle Confluence (${chartAnalysis.verdict} ${overallScore >= 0 ? "+" : ""}${overallScore} \xB7 RSI ${ind.rsi14.toFixed(1)}${bullishPattern ? ` \xB7 ${bullishPattern.name}` : ""}) BUY`;
@@ -5409,7 +6292,15 @@ function evaluateBotMarketTick(bot, ticker, isPaperMode = true, tradingMode = is
       activeTrailingStopPrice: nextActiveTrailingStop,
       averageCostBasis: workingHoldings[baseAsset]?.averageCostBasis ?? workingHoldings[baseAsset]?.averageCost ?? bot.averageCostBasis,
       lastExecutionTimestamp: nextLastExecutionTimestamp,
-      processedSignalKeys: processedSignalKeys.slice(-50),
+      processedSignalKeys: (() => {
+        const recent = processedSignalKeys.slice(-200);
+        const activeOpenPos = nextOpenPosition;
+        if (!activeOpenPos) return recent;
+        const pinned = processedSignalKeys.filter(
+          (k) => k.includes(activeOpenPos.id) || activeOpenPos.entryOrderId && k.includes(activeOpenPos.entryOrderId)
+        );
+        return pinned.length > 0 ? Array.from(/* @__PURE__ */ new Set([...pinned, ...recent])) : recent;
+      })(),
       lastProcessedTickSignature: tickSig,
       bearishConfirmationCount: nextBearishConfirmCount,
       dailyLosses: nextDailyLosses,
@@ -5514,11 +6405,12 @@ function enforceFuturesConfigSafety(config) {
   const multiTp = isFuturesMultiTpActive(config);
   const rawFinalTp = Number(config.tp3Percent ?? config.takeProfitPercent);
   const safeFinalTp = Number.isFinite(rawFinalTp) && rawFinalTp >= (multiTp ? 2 : 1.5) ? Number(rawFinalTp.toFixed(2)) : DEFAULT_FUTURES_TAKE_PROFIT_ROI_PCT;
+  const safeMarginType = config.marginType === "CROSS" ? "CROSS" : "ISOLATED";
   if (!multiTp) {
     return {
       ...config,
       leverage: safeLev,
-      marginType: "ISOLATED",
+      marginType: safeMarginType,
       stopLossPercent: safeSl,
       takeProfitPercent: safeFinalTp,
       trailingStopEnabled: config.trailingStopEnabled ?? true,
@@ -5545,7 +6437,7 @@ function enforceFuturesConfigSafety(config) {
   return {
     ...config,
     leverage: safeLev,
-    marginType: "ISOLATED",
+    marginType: safeMarginType,
     stopLossPercent: safeSl,
     takeProfitPercent: tp3,
     multiTpEnabled: true,
@@ -5559,15 +6451,32 @@ function enforceFuturesConfigSafety(config) {
     trailingStopPercent: Math.max(0.4, Math.min(5, config.trailingStopPercent ?? 0.8))
   };
 }
-function calculateFuturesLiquidationPrice(entryPrice, leverage, side) {
+function calculateFuturesLiquidationPrice(entryPrice, leverage, side, marginType = "ISOLATED", marginUsed = 0, availableMargin = 0) {
   const safeEntry = Math.max(entryPrice, 1e-8);
   const safeLev = Math.max(MIN_FUTURES_LEVERAGE, leverage);
-  const moveFraction = FUTURES_MAINTENANCE_BUFFER / safeLev;
-  const rawLiq = side === "LONG" ? safeEntry * (1 - moveFraction) : safeEntry * (1 + moveFraction);
-  return roundPx(Math.max(1e-8, rawLiq), safeEntry);
+  const collateralFactor = marginType === "CROSS" && marginUsed > 0 ? (marginUsed + Math.max(0, availableMargin)) / marginUsed : 1;
+  const moveFraction = FUTURES_MAINTENANCE_BUFFER * collateralFactor / safeLev;
+  if (side === "LONG") {
+    const rawLong = safeEntry * (1 - moveFraction);
+    return marginType === "CROSS" && rawLong <= 0 ? 0 : roundPx(Math.max(1e-8, rawLong), safeEntry);
+  }
+  const rawShort = safeEntry * (1 + moveFraction);
+  return roundPx(Math.max(1e-8, rawShort), safeEntry);
 }
 function calculateFuturesTargetPrices(params) {
-  const { entryPrice, leverage, side, takeProfitRoiPct, stopLossRoiPct, tp1RoiPct, tp2RoiPct, tp3RoiPct } = params;
+  const {
+    entryPrice,
+    leverage,
+    side,
+    takeProfitRoiPct,
+    stopLossRoiPct,
+    marginType = "ISOLATED",
+    marginUsed = 0,
+    availableMargin = 0,
+    tp1RoiPct,
+    tp2RoiPct,
+    tp3RoiPct
+  } = params;
   const effectiveTp3 = tp3RoiPct ?? takeProfitRoiPct;
   const calcTpPx = (roi) => {
     const move = Math.max(2e-3, roi / Math.max(1, leverage) / 100);
@@ -5582,7 +6491,14 @@ function calculateFuturesTargetPrices(params) {
   return {
     takeProfitPrice: roundPx(Math.max(1e-8, rawTp), entryPrice),
     stopLossPrice: roundPx(Math.max(1e-8, rawSl), entryPrice),
-    liquidationPrice: calculateFuturesLiquidationPrice(entryPrice, leverage, side),
+    liquidationPrice: calculateFuturesLiquidationPrice(
+      entryPrice,
+      leverage,
+      side,
+      marginType,
+      marginUsed,
+      availableMargin
+    ),
     tp1Price: hasMulti ? calcTpPx(tp1RoiPct ?? effectiveTp3 * 0.34) : void 0,
     tp2Price: hasMulti ? calcTpPx(tp2RoiPct ?? effectiveTp3 * 0.67) : void 0,
     tp3Price: hasMulti ? roundPx(Math.max(1e-8, rawTp), entryPrice) : void 0
@@ -5596,12 +6512,16 @@ function computeFuturesUnrealizedPnl(position, markPrice) {
     return { unrealizedPnl: 0, marginRoiPercent: 0, liquidationDistancePct: 0 };
   }
   const entryFee = Number(position.entryFee ?? 0);
+  const fundingPnl = Number(position.accumulatedFundingPnl ?? 0);
   const marginUsed = Number(position.marginUsed ?? 0);
   const liqPx = Number(position.liquidationPrice ?? 0);
   const dir = position.side === "SHORT" ? -1 : 1;
   const grossPnl = dir * quantity * (safeMark - entryPrice);
   const estExitFee = quantity * safeMark * FUTURES_TAKER_FEE_RATE;
-  const netPnl = roundDec(grossPnl - (Number.isFinite(entryFee) ? entryFee : 0) - estExitFee, 2);
+  const netPnl = roundDec(
+    grossPnl - (Number.isFinite(entryFee) ? entryFee : 0) - estExitFee + (Number.isFinite(fundingPnl) ? fundingPnl : 0),
+    2
+  );
   const roi = marginUsed > 0 && Number.isFinite(marginUsed) ? roundDec(netPnl / marginUsed * 100, 2) : 0;
   const rawLiqDist = liqPx > 0 && Number.isFinite(liqPx) ? position.side === "SHORT" ? Math.max(0, (liqPx - safeMark) / safeMark * 100) : Math.max(0, (safeMark - liqPx) / safeMark * 100) : 0;
   const liqDist = Number.isFinite(rawLiqDist) ? Number(rawLiqDist.toFixed(2)) : 0;
@@ -5627,6 +6547,38 @@ function checkFuturesPaperEligibility(bot, options) {
   }
   return { allowed: true };
 }
+var EIGHT_HOURS_MS = 8 * 60 * 60 * 1e3;
+function settleFuturesFundingForPosition(pos, markPrice, fundingRatePct, nowMs) {
+  const lastSettledMs = Date.parse(pos.lastFundingSettledAt || pos.openedAt || "") || nowMs;
+  if (!(lastSettledMs > 0) || nowMs <= lastSettledMs) {
+    return { updatedPos: pos, intervalsCrossed: 0, fundingDelta: 0, ratePct: 0 };
+  }
+  const firstBoundaryMs = (Math.floor(lastSettledMs / EIGHT_HOURS_MS) + 1) * EIGHT_HOURS_MS;
+  if (nowMs < firstBoundaryMs) {
+    return { updatedPos: pos, intervalsCrossed: 0, fundingDelta: 0, ratePct: 0 };
+  }
+  const intervalsCrossed = Math.min(
+    24,
+    Math.floor((nowMs - firstBoundaryMs) / EIGHT_HOURS_MS) + 1
+  );
+  const ratePct = typeof fundingRatePct === "number" && Number.isFinite(fundingRatePct) ? Math.max(-0.75, Math.min(0.75, fundingRatePct)) : 0.01;
+  const notional = pos.quantity * markPrice;
+  const perSettlementDelta = (pos.side === "LONG" ? -1 : 1) * notional * (ratePct / 100);
+  const fundingDelta = roundDec(perSettlementDelta * intervalsCrossed, 4);
+  const lastBoundaryIso = new Date(
+    firstBoundaryMs + (intervalsCrossed - 1) * EIGHT_HOURS_MS
+  ).toISOString();
+  return {
+    updatedPos: {
+      ...pos,
+      accumulatedFundingPnl: roundDec((pos.accumulatedFundingPnl ?? 0) + fundingDelta, 4),
+      lastFundingSettledAt: lastBoundaryIso
+    },
+    intervalsCrossed,
+    fundingDelta,
+    ratePct
+  };
+}
 function evaluateFuturesPaperBotTick(bot, ticker, context) {
   const nowDate = context.now || /* @__PURE__ */ new Date();
   const nowMs = nowDate.getTime();
@@ -5634,7 +6586,8 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
   const todayUtc = nowIso.split("T")[0];
   let workingMargin = Math.max(0, roundDec(context.availableFuturesMargin, 2));
   const botMode = bot.mode || "PAPER";
-  const defaultVenue = context.executionVenueTag || (botMode === "LIVE" ? "EXCHANGE_FUTURES_MAINNET" : botMode === "DEMO" ? "EXCHANGE_FUTURES_TESTNET" : "PAPER_FUTURES_ISOLATED");
+  const configuredMarginMode = bot.futuresPosition?.marginType === "CROSS" || bot.config?.marginType === "CROSS" ? "CROSS" : "ISOLATED";
+  const defaultVenue = context.executionVenueTag || (botMode === "LIVE" ? "EXCHANGE_FUTURES_MAINNET" : botMode === "DEMO" ? "EXCHANGE_FUTURES_TESTNET" : configuredMarginMode === "CROSS" ? "PAPER_FUTURES_CROSS" : "PAPER_FUTURES_ISOLATED");
   const modeTag = botMode === "PAPER" ? "PAPER FUTURES" : `${botMode} FUTURES`;
   const eligibility = checkFuturesPaperEligibility(bot, {
     allowRealExchangeMode: context.allowRealExchangeMode
@@ -5743,18 +6696,78 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
   let nextPausedBy = bot.pausedBy;
   let nextPauseReason = bot.pauseReason;
   let nextPausedMode = bot.pausedMode;
+  let nextProcessedKeys = [...bot.processedSignalKeys || []];
+  const existingOrders = context.existingOrders || [];
+  const markFutKey = (key) => {
+    if (!nextProcessedKeys.includes(key)) {
+      nextProcessedKeys = [...nextProcessedKeys, key].slice(-120);
+    }
+  };
+  const hasExistingStageOrderForPos = (pos, stage) => {
+    const posEntryIso = toUtcIso(pos.openedAt);
+    if (!posEntryIso) return false;
+    return existingOrders.some((o) => {
+      if (!o || o.botId !== bot.id || o.outcome === "OPEN" || o.outcome === "ENTRY") return false;
+      if (toUtcIso(o.entryTimestamp) !== posEntryIso) return false;
+      if (stage === "TP1") {
+        return String(o.id || "").includes("_fut_tp1_") || String(o.reason || "").includes("TP1 Hit");
+      }
+      if (stage === "TP2") {
+        return String(o.id || "").includes("_fut_tp2_") || String(o.reason || "").includes("TP2 Hit");
+      }
+      const isTp1 = String(o.id || "").includes("_fut_tp1_") || String(o.reason || "").includes("TP1 Hit");
+      const isTp2 = String(o.id || "").includes("_fut_tp2_") || String(o.reason || "").includes("TP2 Hit");
+      return !isTp1 && !isTp2 && (o.outcome === "WIN" || o.outcome === "LOSS");
+    });
+  };
   const tickSig = `${currentPrice}|${(ticker.sparkline || []).slice(-6).join(",")}`;
   const isDuplicateTick = bot.lastProcessedTickSignature === tickSig;
   const closePosition = (rawExitPrice, closeReason, orderType, liquidated = false) => {
     if (!nextPos) return;
+    const clsKey = `fut_cls:${nextPos.id}`;
+    if (nextProcessedKeys.includes(clsKey) || hasExistingStageOrderForPos(nextPos, "CLOSE")) {
+      markFutKey(clsKey);
+      nextPos = null;
+      nextTrailFloorPx = void 0;
+      closedThisTick = true;
+      if (safeConfig.autoPauseOnTradeClose === true) {
+        nextStatus = "PAUSED";
+        nextPausedBy = "TRADE_COMPLETE";
+        nextPausedMode = botMode;
+        nextPauseReason = nextPauseReason || "Auto-paused after Profit close";
+      }
+      return;
+    }
+    markFutKey(clsKey);
     const execPrice = nextPos.side === "LONG" ? roundPx(rawExitPrice * (1 - FUTURES_SLIPPAGE_RATE), rawExitPrice) : roundPx(rawExitPrice * (1 + FUTURES_SLIPPAGE_RATE), rawExitPrice);
     const dir = nextPos.side === "LONG" ? 1 : -1;
     const exitNotional = roundDec(execPrice * nextPos.quantity, 2);
     const exitFee = roundDec(exitNotional * FUTURES_TAKER_FEE_RATE, 4);
+    const fundingPnl = Number.isFinite(nextPos.accumulatedFundingPnl) ? Number(nextPos.accumulatedFundingPnl) : 0;
     const rawPricePnl = dir * nextPos.quantity * (execPrice - nextPos.entryPrice);
-    const netPnl = liquidated ? -roundDec(nextPos.marginUsed, 2) : roundDec(rawPricePnl - nextPos.entryFee - exitFee, 2);
-    const returnedMargin = liquidated ? 0 : Math.max(0, roundDec(nextPos.marginUsed + netPnl, 2));
-    workingMargin = roundDec(workingMargin + returnedMargin, 2);
+    const isCrossPos = nextPos.marginType === "CROSS";
+    const upfrontFeeCredit = nextPos.entryFeeDeductedUpfront ? roundDec(nextPos.entryFee || 0, 2) : 0;
+    let netPnl = liquidated ? isCrossPos ? -roundDec(nextPos.marginUsed + upfrontFeeCredit + workingMargin, 2) : -roundDec(nextPos.marginUsed + upfrontFeeCredit, 2) : roundDec(rawPricePnl - nextPos.entryFee - exitFee + fundingPnl, 2);
+    if (liquidated) {
+      if (isCrossPos) {
+        workingMargin = 0;
+      }
+    } else {
+      const cashDelta = roundDec(nextPos.marginUsed + upfrontFeeCredit + netPnl, 2);
+      if (cashDelta >= 0) {
+        workingMargin = roundDec(workingMargin + cashDelta, 2);
+      } else if (isCrossPos) {
+        const excessLoss = Math.abs(cashDelta);
+        if (workingMargin >= excessLoss) {
+          workingMargin = roundDec(workingMargin - excessLoss, 2);
+        } else {
+          netPnl = -roundDec(nextPos.marginUsed + upfrontFeeCredit + workingMargin, 2);
+          workingMargin = 0;
+        }
+      } else {
+        netPnl = -roundDec(nextPos.marginUsed + upfrontFeeCredit, 2);
+      }
+    }
     pnlDelta = addDec(pnlDelta, netPnl, 2);
     if (netPnl >= 0) {
       winDelta += 1;
@@ -5789,13 +6802,13 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
       requestedPrice: rawExitPrice,
       averageFillPrice: execPrice,
       executionVenue: defaultVenue,
-      reason: `\u{1F525} [${modeTag} ${nextPos.leverage}x ${nextPos.side}] ${closeReason} \xB7 ROI ${roiOnMargin >= 0 ? "+" : ""}${roiOnMargin.toFixed(1)}% (${netPnl >= 0 ? "+" : ""}$${netPnl.toFixed(2)})`
+      reason: `\u{1F525} [${modeTag} ${nextPos.leverage}x ${nextPos.marginType || "ISOLATED"} ${nextPos.side}] ${closeReason} \xB7 ROI ${roiOnMargin >= 0 ? "+" : ""}${roiOnMargin.toFixed(1)}% (${netPnl >= 0 ? "+" : ""}$${netPnl.toFixed(2)})`
     });
     newLogs.push({
       id: createFutId("l_fut_cls"),
       timestamp: nowIso,
       level: liquidated ? "ERROR" : netPnl >= 0 ? "SUCCESS" : "WARN",
-      message: `${liquidated ? "\u{1F4A5}" : netPnl >= 0 ? "\u2705" : "\u{1F6D1}"} [${nextPos.leverage}x ${nextPos.side} ${liquidated ? "LIQUIDATED" : "CLOSED"}] ${closeReason} @ $${execPrice.toLocaleString()} \xB7 Net ${netPnl >= 0 ? "+" : ""}$${netPnl.toFixed(2)} (${roiOnMargin >= 0 ? "+" : ""}${roiOnMargin.toFixed(1)}% Margin ROI)`
+      message: `${liquidated ? "\u{1F4A5}" : netPnl >= 0 ? "\u2705" : "\u{1F6D1}"} [${nextPos.leverage}x ${nextPos.marginType || "ISOLATED"} ${nextPos.side} ${liquidated ? "LIQUIDATED" : "CLOSED"}] ${closeReason} @ $${execPrice.toLocaleString()} \xB7 Net ${netPnl >= 0 ? "+" : ""}$${netPnl.toFixed(2)} (${roiOnMargin >= 0 ? "+" : ""}${roiOnMargin.toFixed(1)}% Margin ROI)`
     });
     nextPos = null;
     nextTrailFloorPx = void 0;
@@ -5817,6 +6830,14 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
   };
   const closePartialPosition = (targetCloseQty, rawExitPrice, tpStageTag, tpDetailReason) => {
     if (!nextPos || nextPos.quantity <= FUTURES_EPSILON) return;
+    const tpStageNorm = tpStageTag.toUpperCase() === "TP2" ? "TP2" : "TP1";
+    const tpKey = `fut_${tpStageTag.toLowerCase()}:${nextPos.id}`;
+    if (nextProcessedKeys.includes(tpKey) || hasExistingStageOrderForPos(nextPos, tpStageNorm)) {
+      markFutKey(tpKey);
+      if (tpStageNorm === "TP1") nextPos.tp1Hit = true;
+      if (tpStageNorm === "TP2") nextPos.tp2Hit = true;
+      return;
+    }
     const amtDecimals = getAmountDecimals2(rawExitPrice);
     const closeQty = Math.min(
       nextPos.quantity,
@@ -5828,16 +6849,22 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
       closePosition(rawExitPrice, tpDetailReason, "TAKE_PROFIT", false);
       return;
     }
+    markFutKey(tpKey);
     const ratio = Math.min(1, closeQty / nextPos.quantity);
     const releasedMargin = roundDec(nextPos.marginUsed * ratio, 2);
     const allocatedEntryFee = roundDec(nextPos.entryFee * ratio, 4);
+    const allocatedFunding = roundDec(
+      (Number.isFinite(nextPos.accumulatedFundingPnl) ? Number(nextPos.accumulatedFundingPnl) : 0) * ratio,
+      4
+    );
     const execPrice = nextPos.side === "LONG" ? roundPx(rawExitPrice * (1 - FUTURES_SLIPPAGE_RATE), rawExitPrice) : roundPx(rawExitPrice * (1 + FUTURES_SLIPPAGE_RATE), rawExitPrice);
     const dir = nextPos.side === "LONG" ? 1 : -1;
     const exitNotional = roundDec(execPrice * closeQty, 2);
     const exitFee = roundDec(exitNotional * FUTURES_TAKER_FEE_RATE, 4);
     const rawPricePnl = dir * closeQty * (execPrice - nextPos.entryPrice);
-    const netPnl = roundDec(rawPricePnl - allocatedEntryFee - exitFee, 2);
-    const returnedMargin = Math.max(0, roundDec(releasedMargin + netPnl, 2));
+    const netPnl = roundDec(rawPricePnl - allocatedEntryFee - exitFee + allocatedFunding, 2);
+    const upfrontPartialCredit = nextPos.entryFeeDeductedUpfront ? allocatedEntryFee : 0;
+    const returnedMargin = Math.max(0, roundDec(releasedMargin + upfrontPartialCredit + netPnl, 2));
     workingMargin = roundDec(workingMargin + returnedMargin, 2);
     pnlDelta = addDec(pnlDelta, netPnl, 2);
     if (netPnl >= 0) {
@@ -5854,7 +6881,11 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
       quantity: remainingQty,
       marginUsed: Math.max(0, roundDec(nextPos.marginUsed - releasedMargin, 2)),
       entryTotal: roundDec(remainingQty * nextPos.entryPrice, 2),
-      entryFee: Math.max(0, roundDec(nextPos.entryFee - allocatedEntryFee, 4))
+      entryFee: Math.max(0, roundDec(nextPos.entryFee - allocatedEntryFee, 4)),
+      accumulatedFundingPnl: roundDec(
+        (Number.isFinite(nextPos.accumulatedFundingPnl) ? Number(nextPos.accumulatedFundingPnl) : 0) - allocatedFunding,
+        4
+      )
     };
     executedOrders.push({
       id: createFutId(`ord_${bot.id}_fut_${tpStageTag.toLowerCase()}`),
@@ -5891,10 +6922,41 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
     nextLastExecTs = nowMs;
   };
   if (nextPos) {
+    const fundingRes = settleFuturesFundingForPosition(
+      nextPos,
+      currentPrice,
+      context.fundingRatePct,
+      nowMs
+    );
+    if (fundingRes.intervalsCrossed > 0) {
+      nextPos = fundingRes.updatedPos;
+      if (Math.abs(fundingRes.fundingDelta) >= 1e-4) {
+        newLogs.push({
+          id: createFutId("l_fut_fund"),
+          timestamp: nowIso,
+          level: fundingRes.fundingDelta >= 0 ? "SUCCESS" : "INFO",
+          message: `\u{1F4B8} [FUNDING SETTLED \xB7 ${fundingRes.intervalsCrossed}x 8h] ${nextPos.side} rate ${fundingRes.ratePct >= 0 ? "+" : ""}${fundingRes.ratePct.toFixed(4)}% \xB7 ${fundingRes.fundingDelta >= 0 ? "+" : ""}$${fundingRes.fundingDelta.toFixed(4)} USDT (Net Funding: ${(nextPos.accumulatedFundingPnl ?? 0) >= 0 ? "+" : ""}$${(nextPos.accumulatedFundingPnl ?? 0).toFixed(4)})`
+        });
+      }
+    }
     const dir = nextPos.side === "LONG" ? 1 : -1;
     nextPos.bestPrice = nextPos.side === "LONG" ? Math.max(nextPos.bestPrice || nextPos.entryPrice, currentPrice) : Math.min(nextPos.bestPrice || nextPos.entryPrice, currentPrice);
-    const hitLiq = nextPos.side === "LONG" ? currentPrice <= nextPos.liquidationPrice : currentPrice >= nextPos.liquidationPrice;
+    const isCrossPos = nextPos.marginType === "CROSS";
+    if (isCrossPos) {
+      nextPos.liquidationPrice = calculateFuturesLiquidationPrice(
+        nextPos.entryPrice,
+        nextPos.leverage,
+        nextPos.side,
+        "CROSS",
+        nextPos.marginUsed,
+        workingMargin
+      );
+    }
     const liveMetrics = computeFuturesUnrealizedPnl(nextPos, currentPrice);
+    const totalMaintenanceCollateral = isCrossPos ? nextPos.marginUsed + workingMargin : nextPos.marginUsed;
+    const hitLiq = nextPos.liquidationPrice > 0 && (nextPos.side === "LONG" ? currentPrice <= nextPos.liquidationPrice : currentPrice >= nextPos.liquidationPrice) || totalMaintenanceCollateral > 0 && liveMetrics.unrealizedPnl <= -totalMaintenanceCollateral * FUTURES_MAINTENANCE_BUFFER;
+    const maxDrawdownPct = Number(bot.config?.maxDrawdownPercent ?? 0);
+    const hitMaxDrawdown = maxDrawdownPct > 0 && nextPos.marginUsed > 0 && liveMetrics.marginRoiPercent <= -Math.abs(maxDrawdownPct);
     const grossMovePct = dir * ((currentPrice - nextPos.entryPrice) / nextPos.entryPrice) * 100;
     const grossMarginRoi = grossMovePct * nextPos.leverage;
     if (multiTpActive && (!nextPos.tp1Price || !nextPos.tp2Price || !nextPos.tp3Price)) {
@@ -5960,6 +7022,23 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
         "STOP_LOSS",
         true
       );
+    } else if (hitMaxDrawdown) {
+      closePosition(
+        currentPrice,
+        `Emergency Max Drawdown Guard (${liveMetrics.marginRoiPercent.toFixed(1)}% <= -${Math.abs(maxDrawdownPct)}%)`,
+        "STOP_LOSS",
+        false
+      );
+      nextStatus = "PAUSED";
+      nextPausedBy = "BOT_LOSS_LIMIT";
+      nextPausedMode = botMode;
+      nextPauseReason = `Paused by Emergency Max Drawdown (${liveMetrics.marginRoiPercent.toFixed(1)}% <= -${Math.abs(maxDrawdownPct)}%)`;
+      newLogs.push({
+        id: createFutId("l_fut_dd"),
+        timestamp: nowIso,
+        level: "WARN",
+        message: `\u{1F6E1}\uFE0F [FUTURES MAX DRAWDOWN] Emergency closed & paused ${bot.pair} at ${liveMetrics.marginRoiPercent.toFixed(1)}% ROI (limit -${Math.abs(maxDrawdownPct)}%).`
+      });
     } else if (slBreachedByPrice || slBreachedByRoi) {
       const slLabel = nextPos.tp2Hit ? `TP1-Locked Stop-Loss ($${nextPos.stopLossPrice.toLocaleString()} after TP2)` : nextPos.tp1Hit && moveSlOnTp1 ? `Breakeven Stop-Loss ($${nextPos.stopLossPrice.toLocaleString()} after TP1)` : `Mandatory Stop-Loss (-${slRoiPct}% Margin ROI guard)`;
       const slOrderType = nextPos.tp1Hit && liveMetrics.unrealizedPnl >= 0 ? "TAKE_PROFIT" : "STOP_LOSS";
@@ -6115,22 +7194,31 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
         const score = chart.overallScore;
         const emaBull = ind.ema9 > ind.ema21;
         const emaBear = ind.ema9 < ind.ema21;
-        const macroNotBear = !ind.ema50 || ind.ema21 >= ind.ema50 * 0.996 && currentPrice >= ind.ema50 * 0.996;
-        const macroNotBull = !ind.ema50 || ind.ema21 <= ind.ema50 * 1.004 && currentPrice <= ind.ema50 * 1.004;
+        const macroNotBear = !ind.ema50 || ind.ema21 >= ind.ema50 * 0.999 && currentPrice >= ind.ema50 * 0.999;
+        const macroNotBull = !ind.ema50 || ind.ema21 <= ind.ema50 * 1.001 && currentPrice <= ind.ema50 * 1.001;
         const bullPattern = chart.candlestickPatterns.find((p) => p.bias === "BULLISH" && p.strength >= 2);
         const bearPattern = chart.candlestickPatterns.find((p) => p.bias === "BEARISH" && p.strength >= 2);
         const strongPattern = chart.candlestickPatterns.find((p) => p.strength >= 3);
         const adxVal = typeof ind.adx14 === "number" ? ind.adx14 : 25;
-        const isChoppySideways = adxVal < 18 && !strongPattern;
+        const isChoppySideways = (adxVal < 15 || adxVal < 18 && Math.abs(score) < 28) && !strongPattern;
+        const rangeSpan = ticker.high24h > ticker.low24h ? ticker.high24h - ticker.low24h : 0;
+        const rangePosPct = rangeSpan > 0 ? (currentPrice - ticker.low24h) / rangeSpan * 100 : 50;
+        const atOverextendedTop = rangePosPct >= 92 || rangePosPct >= 85 && !(adxVal >= 35 && score >= 30 && ind.rsi14 <= 66);
+        const atExtremeBottom = rangePosPct <= 15;
+        const blockedByResistance = chart.technicalStructure?.priceZone === "NEAR_RESISTANCE" && !(adxVal >= 28 && score >= 35);
         const obImbalance = chart.technicalStructure?.orderbookImbalancePct;
         const obBlocksLong = typeof obImbalance === "number" && obImbalance < -35;
         const obBlocksShort = typeof obImbalance === "number" && obImbalance > 35;
         const atrPct = typeof ind.atrPct === "number" && ind.atrPct > 0 ? ind.atrPct : 0;
         const slPriceDistPct = slRoiPct / Math.max(1, leverage);
-        const atrTooWideForSl = atrPct > 0 && slPriceDistPct < atrPct * 0.85;
+        const isLowLevSafePreset = leverage <= 3 && slRoiPct >= 4;
+        const atrRatioThreshold = isLowLevSafePreset ? 0.45 : 0.65;
+        const atrTooWideForSl = atrPct > 0 && slPriceDistPct < atrPct * atrRatioThreshold;
+        const fullBearStack = Boolean(ind.ema50 && ind.ema9 < ind.ema21 && ind.ema21 < ind.ema50);
+        const fullBullStack = Boolean(ind.ema50 && ind.ema9 > ind.ema21 && ind.ema21 > ind.ema50);
         if (!isChoppySideways && !atrTooWideForSl) {
-          const longSignal = (configuredSide === void 0 || configuredSide === "LONG") && !obBlocksLong && (macroNotBear && (emaBull && ind.macdHistogram > 0 && ind.rsi14 >= 38 && ind.rsi14 <= 59 && score >= 22 || score >= 24 && ind.rsi14 <= 59 && emaBull && ind.macdHistogram >= 0 || ind.macdCrossover === "BULLISH_CROSS" && emaBull && ind.rsi14 <= 57 && score >= 22) || ind.rsi14 <= 30 && Boolean(bullPattern) && ind.macdHistogram >= -1e-4 && score >= 16);
-          const shortSignal = (configuredSide === void 0 || configuredSide === "SHORT") && !obBlocksShort && (macroNotBull && (emaBear && ind.macdHistogram < 0 && ind.rsi14 >= 41 && ind.rsi14 <= 62 && score <= -22 || emaBear && ind.macdCrossover === "BEARISH_CROSS" && ind.rsi14 >= 42 && score <= -22 || score <= -24 && ind.rsi14 >= 41 && emaBear && ind.macdHistogram <= 0) || ind.rsi14 >= 70 && Boolean(bearPattern) && ind.macdHistogram <= 1e-4 && score <= -16);
+          const longSignal = (configuredSide === void 0 || configuredSide === "LONG") && !obBlocksLong && !atOverextendedTop && !blockedByResistance && (macroNotBear && (emaBull && ind.macdHistogram > 0 && ind.rsi14 >= 36 && ind.rsi14 <= 70 && score >= 22 || score >= 24 && ind.rsi14 <= 70 && emaBull && ind.macdHistogram >= 0 || ind.macdCrossover === "BULLISH_CROSS" && emaBull && ind.rsi14 <= 66 && score >= 22) || !(fullBearStack && adxVal >= 25) && ind.rsi14 <= 32 && Boolean(bullPattern) && ind.macdHistogram > 0 && score >= 20);
+          const shortSignal = (configuredSide === void 0 || configuredSide === "SHORT") && !obBlocksShort && !atExtremeBottom && (macroNotBull && (emaBear && ind.macdHistogram < 0 && ind.rsi14 >= 30 && ind.rsi14 <= 64 && score <= -22 || emaBear && ind.macdCrossover === "BEARISH_CROSS" && ind.rsi14 >= 34 && score <= -22 || score <= -24 && ind.rsi14 >= 30 && emaBear && ind.macdHistogram <= 0 || fullBearStack && ind.macdHistogram < 0 && ind.rsi14 >= 30 && ind.rsi14 <= 64 && score <= -20) || !(fullBullStack && adxVal >= 25) && ind.rsi14 >= 70 && Boolean(bearPattern) && ind.macdHistogram < 0 && score <= -20);
           if (configuredSide === "LONG" && longSignal) {
             chosenSide = "LONG";
             signalReason = `${chart.timeframe} High-Confluence LONG (RSI ${ind.rsi14.toFixed(1)}, ADX ${adxVal.toFixed(0)}, Score +${score})`;
@@ -6151,7 +7239,7 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
             id: createFutId("l_fut_atr"),
             timestamp: nowIso,
             level: "INFO",
-            message: `\u{1F6E1}\uFE0F [ATR NOISE GUARD] Skipped ${bot.pair} entry: SL buffer (${slPriceDistPct.toFixed(2)}% at ${leverage}x) < 0.85x ATR (${atrPct.toFixed(2)}%). Lower leverage to 3x or widen SL to 4%+.`
+            message: isLowLevSafePreset ? `\u{1F6E1}\uFE0F [ATR NOISE GUARD] Skipped ${bot.pair} entry: extreme volatility ATR (${atrPct.toFixed(2)}%) exceeds SL buffer (${slPriceDistPct.toFixed(2)}% at ${leverage}x). Waiting for calmer candle.` : `\u{1F6E1}\uFE0F [ATR NOISE GUARD] Skipped ${bot.pair} entry: SL buffer (${slPriceDistPct.toFixed(2)}% at ${leverage}x) < ${atrRatioThreshold.toFixed(2)}x ATR (${atrPct.toFixed(2)}%). Lower leverage to 3x or widen SL to 4%+.`
           });
         }
       } else if (ticker.sparkline && ticker.sparkline.length >= 12) {
@@ -6161,8 +7249,8 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
         const prev2 = recent[recent.length - 3] ?? prev;
         const rsi = calculateSimpleRsi2(recent);
         const impulsePct = avg > 0 ? (currentPrice - avg) / avg * 100 : 0;
-        const bullSpark = (configuredSide === void 0 || configuredSide === "LONG") && impulsePct >= 0.65 && currentPrice > prev && prev > prev2 && rsi >= 46 && rsi <= 60 && (ticker.change24h || 0) >= 1.8;
-        const bearSpark = (configuredSide === void 0 || configuredSide === "SHORT") && impulsePct <= -0.65 && currentPrice < prev && prev < prev2 && rsi >= 40 && rsi <= 54 && (ticker.change24h || 0) <= -1.8;
+        const bullSpark = (configuredSide === void 0 || configuredSide === "LONG") && impulsePct >= 0.65 && currentPrice > prev && prev > prev2 && rsi >= 46 && rsi <= 64 && (ticker.change24h || 0) >= 1.8;
+        const bearSpark = (configuredSide === void 0 || configuredSide === "SHORT") && impulsePct <= -0.65 && currentPrice < prev && prev < prev2 && rsi >= 36 && rsi <= 54 && (ticker.change24h || 0) <= -1.8;
         if (bullSpark) {
           chosenSide = "LONG";
           signalReason = `Confirmed Impulse LONG (RSI ${rsi.toFixed(1)}, +${impulsePct.toFixed(2)}%)`;
@@ -6171,12 +7259,28 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
           signalReason = `Confirmed Impulse SHORT (RSI ${rsi.toFixed(1)}, ${impulsePct.toFixed(2)}%)`;
         }
       }
+      if (!chosenSide && newLogs.length === 0 && ((bot.logs[0]?.message || "").includes("[EMOTIONAL FILTER]") || (bot.logs[0]?.message || "").includes("[ATR NOISE GUARD]"))) {
+        const statusDetail = chart ? `Score ${chart.overallScore >= 0 ? "+" : ""}${chart.overallScore}, RSI ${chart.indicators.rsi14.toFixed(1)}, ADX ${(chart.indicators.adx14 ?? 25).toFixed(0)}` : "warming live candles";
+        newLogs.push({
+          id: createFutId("l_fut_scan"),
+          timestamp: nowIso,
+          level: "INFO",
+          message: `\u{1F50D} [SCANNING] Guard cleared \u2014 actively scanning ${bot.pair} for next high-confluence setup (${statusDetail}).`
+        });
+      }
       if (chosenSide) {
-        const marginAllocated = Math.min(
+        const entryMarginMode = safeConfig.marginType === "CROSS" ? "CROSS" : "ISOLATED";
+        const requestedMargin = Math.min(
           workingMargin,
           Math.max(MIN_FUTURES_MARGIN_USDT, Number(safeConfig.investmentAmount) || 300)
         );
-        if (workingMargin >= MIN_FUTURES_MARGIN_USDT && marginAllocated >= MIN_FUTURES_MARGIN_USDT) {
+        const estEntryFeeRate = leverage * FUTURES_TAKER_FEE_RATE * (1 + FUTURES_SLIPPAGE_RATE);
+        const maxAffordableMargin = roundDec(
+          Math.floor(workingMargin / (1 + estEntryFeeRate) * 100) / 100,
+          2
+        );
+        const marginAllocated = Math.min(requestedMargin, maxAffordableMargin);
+        if (workingMargin >= MIN_FUTURES_MARGIN_USDT && marginAllocated >= MIN_FUTURES_MARGIN_USDT * 0.98) {
           const execEntry = chosenSide === "LONG" ? roundPx(currentPrice * (1 + FUTURES_SLIPPAGE_RATE), currentPrice) : roundPx(currentPrice * (1 - FUTURES_SLIPPAGE_RATE), currentPrice);
           const notional = mulDec(marginAllocated, leverage, 2);
           const amtDecimals = getAmountDecimals2(execEntry);
@@ -6184,17 +7288,21 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
           if (qty > FUTURES_EPSILON) {
             const actualNotional = roundDec(qty * execEntry, 2);
             const entryFee = roundDec(actualNotional * FUTURES_TAKER_FEE_RATE, 4);
+            const availAfterOpen = Math.max(0, roundDec(workingMargin - marginAllocated - entryFee, 2));
             const targets = calculateFuturesTargetPrices({
               entryPrice: execEntry,
               leverage,
               side: chosenSide,
               takeProfitRoiPct: tpRoiPct,
               stopLossRoiPct: slRoiPct,
+              marginType: entryMarginMode,
+              marginUsed: roundDec(marginAllocated, 2),
+              availableMargin: availAfterOpen,
               tp1RoiPct: multiTpActive ? tp1RoiPct : void 0,
               tp2RoiPct: multiTpActive ? tp2RoiPct : void 0,
               tp3RoiPct: multiTpActive ? tp3RoiPct : void 0
             });
-            workingMargin = Math.max(0, roundDec(workingMargin - marginAllocated, 2));
+            workingMargin = availAfterOpen;
             const entryOrdId = createFutId(`ord_${bot.id}_fut_open`);
             nextPos = {
               id: createFutId(`fpos_${bot.id}`),
@@ -6202,12 +7310,13 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
               symbol: bot.pair,
               side: chosenSide,
               leverage,
-              marginType: "ISOLATED",
+              marginType: entryMarginMode,
               marginUsed: roundDec(marginAllocated, 2),
               quantity: qty,
               entryPrice: execEntry,
               entryTotal: actualNotional,
               entryFee,
+              entryFeeDeductedUpfront: true,
               liquidationPrice: targets.liquidationPrice,
               takeProfitPrice: targets.takeProfitPrice,
               stopLossPrice: targets.stopLossPrice,
@@ -6219,7 +7328,9 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
               tp2Price: targets.tp2Price,
               tp3Price: targets.tp3Price,
               tp1Hit: false,
-              tp2Hit: false
+              tp2Hit: false,
+              accumulatedFundingPnl: 0,
+              lastFundingSettledAt: nowIso
             };
             executedOrders.push({
               id: entryOrdId,
@@ -6244,14 +7355,14 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
               requestedPrice: currentPrice,
               averageFillPrice: execEntry,
               executionVenue: defaultVenue,
-              reason: `\u{1F525} [${modeTag} ${leverage}x ISOLATED ${chosenSide}] ${signalReason} \xB7 Margin $${marginAllocated.toFixed(0)} \xB7 Liq $${targets.liquidationPrice.toLocaleString()}`
+              reason: `\u{1F525} [${modeTag} ${leverage}x ${entryMarginMode} ${chosenSide}] ${signalReason} \xB7 Margin $${marginAllocated.toFixed(0)} \xB7 Liq $${targets.liquidationPrice.toLocaleString()}`
             });
             const tpSummary = multiTpActive && targets.tp1Price && targets.tp2Price && targets.tp3Price ? `TP1 $${targets.tp1Price.toLocaleString()} \xB7 TP2 $${targets.tp2Price.toLocaleString()} \xB7 TP3 $${targets.tp3Price.toLocaleString()}` : `TP $${targets.takeProfitPrice.toLocaleString()}`;
             newLogs.push({
               id: createFutId("l_fut_open"),
               timestamp: nowIso,
               level: "INFO",
-              message: `\u{1F525} [OPENED ${leverage}x ISOLATED ${chosenSide}] ${qty} ${bot.pair} @ $${execEntry.toLocaleString()} \xB7 Margin $${marginAllocated.toFixed(2)} \xB7 ${tpSummary} \xB7 SL $${targets.stopLossPrice.toLocaleString()} \xB7 Liq $${targets.liquidationPrice.toLocaleString()}`
+              message: `\u{1F525} [OPENED ${leverage}x ${entryMarginMode} ${chosenSide}] ${qty} ${bot.pair} @ $${execEntry.toLocaleString()} \xB7 Margin $${marginAllocated.toFixed(2)} \xB7 Fee $${entryFee.toFixed(2)} \xB7 ${tpSummary} \xB7 SL $${targets.stopLossPrice.toLocaleString()} \xB7 Liq $${targets.liquidationPrice.toLocaleString()}`
             });
             nextLastExecTs = nowMs;
           }
@@ -6295,6 +7406,7 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
     bearishConfirmationCount: nextReversalConfCount,
     dailyLosses: nextDailyLosses,
     lastLossDate: todayUtc,
+    processedSignalKeys: nextProcessedKeys,
     logs: [...newLogs, ...bot.logs || []].slice(0, 50)
   };
   return {
@@ -6304,6 +7416,280 @@ function evaluateFuturesPaperBotTick(bot, ticker, context) {
     updatedFuturesMargin: workingMargin,
     pnlChange: pnlDelta,
     occurredLoss
+  };
+}
+function classifyFuturesOrderStage(order) {
+  const idStr = String(order?.id || "");
+  const reasonStr = String(order?.reason || "");
+  if (order.outcome === "OPEN" || order.outcome === "ENTRY" || idStr.includes("_fut_open_")) {
+    return "OPEN";
+  }
+  if (idStr.includes("_fut_tp1_") || reasonStr.includes("TP1 Hit")) {
+    return "TP1";
+  }
+  if (idStr.includes("_fut_tp2_") || reasonStr.includes("TP2 Hit")) {
+    return "TP2";
+  }
+  if (order.outcome === "WIN" || order.outcome === "LOSS" || order.type === "TAKE_PROFIT" || order.type === "STOP_LOSS") {
+    return "CLOSE";
+  }
+  return "OTHER";
+}
+function getFutStageSortWeight(stage) {
+  if (stage === "OPEN") return 0;
+  if (stage === "TP1") return 1;
+  if (stage === "TP2") return 2;
+  if (stage === "CLOSE") return 3;
+  return 4;
+}
+function reconcileFuturesPaperPortfolio(params) {
+  const bots = Array.isArray(params.bots) ? params.bots : [];
+  const orders = Array.isArray(params.orders) ? params.orders : [];
+  const hasExplicitInitial = typeof params.profile?.futuresPaperInitialBalance === "number";
+  const paperFutBots = bots.filter(
+    (b) => b && b.strategy === "FUTURES_GRID" && (b.mode || "PAPER") === "PAPER"
+  );
+  const paperFutBotIds = new Set(paperFutBots.map((b) => b.id));
+  const tvPaperWebhookOrders = orders.filter(
+    (o) => o && o.botId === "tv_webhook" && o.executionVenue === "AUVYQ_PAPER_FUTURES_SIMULATED" && (o.mode || (o.isDemo ? "PAPER" : "LIVE")) === "PAPER"
+  );
+  const hasAnyFutOrders = tvPaperWebhookOrders.length > 0 || orders.some(
+    (o) => o && o.botId && paperFutBotIds.has(o.botId) && (o.mode || (o.isDemo ? "PAPER" : "LIVE")) === "PAPER"
+  );
+  if (paperFutBots.length === 0 && !hasAnyFutOrders && !hasExplicitInitial) {
+    const rawAvail = roundDec(
+      Math.max(0, Number(params.profile?.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE)),
+      2
+    );
+    return {
+      bots,
+      orders,
+      futuresPaperBalance: rawAvail,
+      futuresPaperInitialBalance: rawAvail,
+      removedDuplicateOrderIds: [],
+      totalRealizedPnl: 0,
+      lockedMargin: 0,
+      changed: false
+    };
+  }
+  const removedIds = /* @__PURE__ */ new Set();
+  const keptOrdersByBot = /* @__PURE__ */ new Map();
+  const closedEntriesByBot = /* @__PURE__ */ new Map();
+  const seenTp1EntriesByBot = /* @__PURE__ */ new Map();
+  const seenTp2EntriesByBot = /* @__PURE__ */ new Map();
+  for (const botId of paperFutBotIds) {
+    const botOrders = orders.filter(
+      (o) => o && o.botId === botId && (o.mode || (o.isDemo ? "PAPER" : "LIVE")) === "PAPER"
+    ).slice().sort((a, b) => {
+      const ta = Date.parse(a.timestamp || "") || 0;
+      const tb = Date.parse(b.timestamp || "") || 0;
+      if (ta !== tb) return ta - tb;
+      return getFutStageSortWeight(classifyFuturesOrderStage(a)) - getFutStageSortWeight(classifyFuturesOrderStage(b));
+    });
+    let hasOpenLifecycle = false;
+    let seenTp1 = false;
+    let seenTp2 = false;
+    let seenClose = false;
+    let currentEntryIso = "";
+    const closedEntrySet = /* @__PURE__ */ new Set();
+    const tp1EntrySet = /* @__PURE__ */ new Set();
+    const tp2EntrySet = /* @__PURE__ */ new Set();
+    const keptForBot = [];
+    for (const o of botOrders) {
+      const stage = classifyFuturesOrderStage(o);
+      const ordEntryIso = toUtcIso(o.entryTimestamp || (stage === "OPEN" ? o.timestamp : "")) || "";
+      if (stage === "OPEN") {
+        hasOpenLifecycle = true;
+        seenTp1 = false;
+        seenTp2 = false;
+        seenClose = false;
+        currentEntryIso = ordEntryIso;
+        keptForBot.push(o);
+        continue;
+      }
+      if (stage === "TP1") {
+        const isClosedScope = seenClose && (!ordEntryIso || ordEntryIso === currentEntryIso || closedEntrySet.has(ordEntryIso));
+        const alreadyTp1ForEntry = Boolean(ordEntryIso && tp1EntrySet.has(ordEntryIso));
+        if (isClosedScope || seenTp1 || alreadyTp1ForEntry) {
+          removedIds.add(o.id);
+          continue;
+        }
+        seenTp1 = true;
+        if (ordEntryIso) tp1EntrySet.add(ordEntryIso);
+        keptForBot.push(o);
+        continue;
+      }
+      if (stage === "TP2") {
+        const isClosedScope = seenClose && (!ordEntryIso || ordEntryIso === currentEntryIso || closedEntrySet.has(ordEntryIso));
+        const alreadyTp2ForEntry = Boolean(ordEntryIso && tp2EntrySet.has(ordEntryIso));
+        if (isClosedScope || seenTp2 || alreadyTp2ForEntry) {
+          removedIds.add(o.id);
+          continue;
+        }
+        seenTp2 = true;
+        if (ordEntryIso) tp2EntrySet.add(ordEntryIso);
+        keptForBot.push(o);
+        continue;
+      }
+      if (stage === "CLOSE") {
+        const isDistinctOrphanLifecycle = !hasOpenLifecycle && Boolean(ordEntryIso) && ordEntryIso !== currentEntryIso && !closedEntrySet.has(ordEntryIso);
+        if (isDistinctOrphanLifecycle) {
+          seenTp1 = false;
+          seenTp2 = false;
+          seenClose = false;
+          currentEntryIso = ordEntryIso;
+        }
+        const isDuplicateClose = seenClose && (!ordEntryIso || ordEntryIso === currentEntryIso || closedEntrySet.has(ordEntryIso));
+        const alreadyClosedSameEntry = Boolean(ordEntryIso && closedEntrySet.has(ordEntryIso));
+        if (isDuplicateClose || alreadyClosedSameEntry) {
+          removedIds.add(o.id);
+          continue;
+        }
+        seenClose = true;
+        if (ordEntryIso) closedEntrySet.add(ordEntryIso);
+        keptForBot.push(o);
+        continue;
+      }
+      keptForBot.push(o);
+    }
+    keptOrdersByBot.set(botId, keptForBot);
+    closedEntriesByBot.set(botId, closedEntrySet);
+    seenTp1EntriesByBot.set(botId, tp1EntrySet);
+    seenTp2EntriesByBot.set(botId, tp2EntrySet);
+  }
+  let botsChanged = false;
+  let totalRealizedPnl = 0;
+  let lockedMargin = 0;
+  let unclosedUpfrontEntryFees = 0;
+  const nextBots = bots.map((b) => {
+    if (!b || b.strategy !== "FUTURES_GRID" || (b.mode || "PAPER") !== "PAPER") {
+      return b;
+    }
+    const keptForBot = keptOrdersByBot.get(b.id) || [];
+    const closedEntrySet = closedEntriesByBot.get(b.id) || /* @__PURE__ */ new Set();
+    const tp1EntrySet = seenTp1EntriesByBot.get(b.id) || /* @__PURE__ */ new Set();
+    const tp2EntrySet = seenTp2EntriesByBot.get(b.id) || /* @__PURE__ */ new Set();
+    const resetCutoffMs = b.statsResetAtMs || 0;
+    let nextPos = b.futuresPosition ? { ...b.futuresPosition } : null;
+    let nextStatus = b.status;
+    let nextPausedBy = b.pausedBy;
+    let nextPauseReason = b.pauseReason;
+    let nextPausedMode = b.pausedMode;
+    let nextKeys = [...b.processedSignalKeys || []];
+    let thisBotChanged = false;
+    if (nextPos) {
+      const openIso = toUtcIso(nextPos.openedAt) || "";
+      if (openIso && closedEntrySet.has(openIso) || nextKeys.includes(`fut_cls:${nextPos.id}`)) {
+        if (!nextKeys.includes(`fut_cls:${nextPos.id}`)) {
+          nextKeys = [...nextKeys, `fut_cls:${nextPos.id}`].slice(-120);
+        }
+        nextPos = null;
+        if (b.config?.autoPauseOnTradeClose === true && nextStatus === "RUNNING") {
+          nextStatus = "PAUSED";
+          nextPausedBy = "TRADE_COMPLETE";
+          nextPausedMode = "PAPER";
+          nextPauseReason = nextPauseReason || "Auto-paused after Profit close";
+        }
+        thisBotChanged = true;
+      } else {
+        if (openIso && tp1EntrySet.has(openIso) && !nextPos.tp1Hit) {
+          nextPos.tp1Hit = true;
+          thisBotChanged = true;
+        }
+        if (openIso && tp2EntrySet.has(openIso) && !nextPos.tp2Hit) {
+          nextPos.tp2Hit = true;
+          thisBotChanged = true;
+        }
+        if (nextPos.tp1Hit && !nextKeys.includes(`fut_tp1:${nextPos.id}`)) {
+          nextKeys = [...nextKeys, `fut_tp1:${nextPos.id}`].slice(-120);
+          thisBotChanged = true;
+        }
+        if (nextPos.tp2Hit && !nextKeys.includes(`fut_tp2:${nextPos.id}`)) {
+          nextKeys = [...nextKeys, `fut_tp2:${nextPos.id}`].slice(-120);
+          thisBotChanged = true;
+        }
+      }
+    }
+    const postResetOrders = keptForBot.filter((o) => (Date.parse(o.timestamp || "") || 0) > resetCutoffMs);
+    const postResetSettled = postResetOrders.filter((o) => {
+      const stage = classifyFuturesOrderStage(o);
+      return stage !== "OPEN" && typeof o.pnl === "number" && Number.isFinite(o.pnl);
+    });
+    let recomputedPnl = b.totalPnL || 0;
+    let recomputedWins = b.winCount || 0;
+    let recomputedLosses = b.lossCount || 0;
+    let recomputedTrades = b.tradesExecuted || 0;
+    if (keptForBot.length > 0 || resetCutoffMs > 0) {
+      recomputedPnl = roundDec(
+        postResetSettled.reduce((sum, o) => addDec(sum, o.pnl || 0, 2), 0),
+        2
+      );
+      recomputedWins = postResetSettled.filter(
+        (o) => o.outcome === "WIN" || o.outcome !== "LOSS" && (o.pnl || 0) >= 0
+      ).length;
+      recomputedLosses = postResetSettled.filter(
+        (o) => o.outcome === "LOSS" || (o.pnl || 0) < 0
+      ).length;
+      if (removedIds.size > 0 || resetCutoffMs > 0) {
+        recomputedTrades = postResetOrders.filter((o) => o.status === "FILLED" || o.status === "PARTIALLY_FILLED").length;
+      }
+    }
+    const capBasis = Math.max(MIN_FUTURES_MARGIN_USDT, Number(b.config?.investmentAmount) || 300);
+    const recomputedPnlPct = Number((recomputedPnl / capBasis * 100).toFixed(2));
+    if (Math.abs(recomputedPnl - (b.totalPnL || 0)) > 9e-3 || recomputedWins !== (b.winCount || 0) || recomputedLosses !== (b.lossCount || 0) || recomputedTrades !== (b.tradesExecuted || 0) || Math.abs(recomputedPnlPct - (b.pnlPercent || 0)) > 9e-3) {
+      thisBotChanged = true;
+    }
+    totalRealizedPnl = roundDec(totalRealizedPnl + recomputedPnl, 2);
+    if (nextPos && nextPos.quantity > FUTURES_EPSILON && nextPos.marginUsed > 0) {
+      lockedMargin = roundDec(lockedMargin + nextPos.marginUsed, 2);
+      if (nextPos.entryFeeDeductedUpfront) {
+        unclosedUpfrontEntryFees += Number(nextPos.entryFee || 0);
+      }
+    }
+    if (!thisBotChanged) return b;
+    botsChanged = true;
+    return {
+      ...b,
+      status: nextStatus,
+      pausedBy: nextPausedBy,
+      pauseReason: nextPauseReason,
+      pausedMode: nextPausedMode,
+      futuresPosition: nextPos,
+      activeOrdersCount: nextPos ? 1 : 0,
+      totalPnL: recomputedPnl,
+      pnlPercent: recomputedPnlPct,
+      winCount: recomputedWins,
+      lossCount: recomputedLosses,
+      tradesExecuted: recomputedTrades,
+      processedSignalKeys: nextKeys
+    };
+  });
+  const nextOrders = removedIds.size > 0 ? orders.filter((o) => !o?.id || !removedIds.has(o.id)) : orders;
+  const webhookFuturesFees = roundDec(
+    tvPaperWebhookOrders.reduce((sum, o) => sum + Math.max(0, Number(o.fee || 0)), 0),
+    2
+  );
+  const netRealizedIncludingWebhook = roundDec(totalRealizedPnl - webhookFuturesFees, 2);
+  const prevAvailMargin = roundDec(
+    Math.max(0, Number(params.profile?.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE)),
+    2
+  );
+  const initial = hasExplicitInitial ? roundDec(Math.max(0, Number(params.profile?.futuresPaperInitialBalance ?? DEFAULT_FUTURES_PAPER_BALANCE)), 2) : removedIds.size > 0 || prevAvailMargin === DEFAULT_FUTURES_PAPER_BALANCE ? DEFAULT_FUTURES_PAPER_BALANCE : roundDec(Math.max(0, prevAvailMargin + lockedMargin + unclosedUpfrontEntryFees - netRealizedIncludingWebhook), 2);
+  const expectedAvailMargin = roundDec(
+    Math.max(0, initial + netRealizedIncludingWebhook - lockedMargin - unclosedUpfrontEntryFees),
+    2
+  );
+  const marginChanged = Math.abs(expectedAvailMargin - prevAvailMargin) > 9e-3;
+  const initialChanged = typeof params.profile?.futuresPaperInitialBalance !== "number";
+  return {
+    bots: botsChanged ? nextBots : bots,
+    orders: nextOrders,
+    futuresPaperBalance: expectedAvailMargin,
+    futuresPaperInitialBalance: initial,
+    removedDuplicateOrderIds: Array.from(removedIds),
+    totalRealizedPnl,
+    lockedMargin,
+    changed: botsChanged || removedIds.size > 0 || marginChanged || initialChanged
   };
 }
 
@@ -6389,11 +7775,13 @@ function assessMarketPanicState(input) {
     25
   );
   const avgVolatilityPct = volCount > 0 ? round1(volSum / volCount) : 0;
-  const volatilityPoints = clamp2(
+  const downsideStress = redBreadthPct >= 50 || btcChange24h !== null && btcChange24h <= -2 ? 1 : 0.25;
+  const rawVolatilityPoints = clamp2(
     avgVolatilityPct > 3 ? (avgVolatilityPct - 3) / 11 * 20 : 0,
     0,
     20
   );
+  const volatilityPoints = clamp2(rawVolatilityPoints * downsideStress, 0, 20);
   const newsList = (input.news || []).slice(0, 24);
   let bearishWeight = 0;
   let totalNewsWeight = 0;
@@ -6548,8 +7936,22 @@ function buildPanicGuardedBotForTick(bot, assessment) {
   }
   return { tickBot: bot, originalStopLoss };
 }
+function isPanicPausedBot(bot) {
+  if (!bot || bot.status !== "PAUSED") return false;
+  const reason = (bot.pauseReason || "").toUpperCase();
+  const lastLog = (bot.logs?.[0]?.message || "").toUpperCase();
+  return bot.pausedBy === "CIRCUIT_BREAKER" && (reason.includes("PANIC") || lastLog.includes("PANIC GUARD"));
+}
+function shouldAutoResumePanicPausedBot(bot, assessment, isModeLossBlocked) {
+  if (isModeLossBlocked) return false;
+  if (assessment.level !== "CALM" || assessment.shouldBlockNewEntries || assessment.shouldPauseFutures) {
+    return false;
+  }
+  return isPanicPausedBot(bot);
+}
 
 // src/services/exchangeExecutionService.ts
+init_firebase();
 function hasRealExchangeCredentials(keyConfig) {
   if (!keyConfig || !keyConfig.isConnected) return false;
   const k = (keyConfig.apiKey || "").trim();
@@ -6564,6 +7966,60 @@ var DEFAULT_PRICE_MOVE_COOLDOWN_MS = 15 * 60 * 1e3;
 function escapeTelegramHtml(raw) {
   return String(raw ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
+function normalizeTelegramBotToken(raw) {
+  let token = String(raw || "").trim();
+  if (!token) return "";
+  const urlMatch = token.match(/https?:\/\/api\.telegram\.org\/bot([^/?\s]+)/i);
+  if (urlMatch && urlMatch[1]) {
+    token = urlMatch[1].trim();
+  }
+  const botPrefixMatch = token.match(/^bot(\d+:[A-Za-z0-9_-]+)$/i);
+  if (botPrefixMatch && botPrefixMatch[1]) {
+    token = botPrefixMatch[1].trim();
+  }
+  return token;
+}
+function normalizeTelegramChatId(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  const privateMsgMatch = trimmed.match(/(?:https?:\/\/)?(?:t\.me|telegram\.me)\/c\/(\d{5,})(?:\/\d+)?/i);
+  if (privateMsgMatch && privateMsgMatch[1]) {
+    return `-100${privateMsgMatch[1]}`;
+  }
+  const publicMatch = trimmed.match(/(?:https?:\/\/)?(?:t\.me|telegram\.me)\/([A-Za-z][A-Za-z0-9_]{3,})(?:\/\d+)?(?:\?.*)?$/i);
+  if (publicMatch && publicMatch[1] && publicMatch[1].toLowerCase() !== "joinchat") {
+    return `@${publicMatch[1]}`;
+  }
+  return trimmed;
+}
+function isTelegramConfigured(notifications) {
+  if (!notifications) return false;
+  if (notifications.telegramEnabled === false) return false;
+  const token = normalizeTelegramBotToken(notifications.telegramBotToken);
+  const chatId = normalizeTelegramChatId(notifications.telegramChatId);
+  return token.length > 0 && chatId.length > 0;
+}
+function shouldDispatchTelegramEvent(notifications, eventType) {
+  if (!isTelegramConfigured(notifications) || !notifications) return false;
+  switch (eventType) {
+    case "TRADE":
+      return notifications.tradeExecuted !== false;
+    case "STOP_LOSS":
+      return notifications.stopLossTriggered !== false;
+    case "BOT_STOPPED":
+      return notifications.botStoppedAlert !== false;
+    case "PRICE_MOVE":
+      return notifications.priceMoveAlertEnabled !== false;
+    case "ERROR":
+      return notifications.botErrorAlert !== false;
+    case "DAILY_SUMMARY":
+      return notifications.dailyPnLSummary !== false;
+    case "MORNING_GREETING":
+      return notifications.morningGreetingEnabled !== false;
+    default:
+      return false;
+  }
+}
 var STRATEGY_DISPLAY_NAMES = {
   REAL_SMART_CONFLUENCE: "Smart Confluence",
   GRID: "Spot Grid",
@@ -6572,8 +8028,7 @@ var STRATEGY_DISPLAY_NAMES = {
   MACD_CROSS: "MACD Cross",
   AI_ADAPTIVE: "AI Adaptive",
   FUTURES_GRID: "Futures Grid",
-  SCALP: "Scalp",
-  TRADINGVIEW_WEBHOOK: "TradingView Webhook"
+  SCALP: "Scalp"
 };
 function formatAlertPrice(price) {
   if (!Number.isFinite(price)) return "$0.00";
@@ -6650,8 +8105,11 @@ function formatTradeTelegramMessage(params) {
   const isTa = language === "ta";
   const upperReason = (order.reason || "").toUpperCase();
   const isLiq = upperReason.includes("LIQUIDATION");
+  const isProtectedBeSl = upperReason.includes("BREAKEVEN STOP-LOSS");
+  const isProtectedTp1Sl = upperReason.includes("TP1-LOCKED STOP-LOSS");
   const isStopOrLiq = order.type === "STOP_LOSS" || isLiq || upperReason.includes("RISK PROTECTION");
   const isFutures = bot?.strategy === "FUTURES_GRID" || order.executionVenue === "PAPER_FUTURES_ISOLATED";
+  const tpStage = /\bTP1 HIT\b|\bTP1\b/.test(upperReason) && order.outcome === "WIN" ? "TP1" : /\bTP2 HIT\b|\bTP2\b/.test(upperReason) && order.outcome === "WIN" ? "TP2" : /\bTP3 FINAL\b|\bTP3 HIT\b|\bTP3\b/.test(upperReason) && order.outcome === "WIN" ? "TP3" : null;
   const parsed = parseOrderReasonDetails(order.reason);
   const direction = parsed.direction || bot?.futuresPosition?.side || (order.side === "BUY" ? "LONG" : "SHORT");
   const leverageLabel = parsed.leverage || (bot?.futuresPosition?.leverage ? `${bot.futuresPosition.leverage}x` : bot?.config?.leverage ? `${bot.config.leverage}x` : "");
@@ -6662,6 +8120,10 @@ function formatTradeTelegramMessage(params) {
   let headerLine;
   if (isLiq) {
     headerLine = `\u{1F4A5} <b>${isTa ? "LIQUIDATION \u0B8E\u0B9A\u0BCD\u0B9A\u0BB0\u0BBF\u0B95\u0BCD\u0B95\u0BC8 (LIQUIDATED)" : "LIQUIDATION TRIGGERED"} \xB7 ${pairSafe}</b>`;
+  } else if (isProtectedTp1Sl) {
+    headerLine = `\u{1F512} <b>${isTa ? "TP1 \u0BB2\u0BBE\u0BAA\u0BAA\u0BCD \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC1 (TP1-LOCKED SL HIT)" : "TP1 PROFIT LOCKED EXIT"} \xB7 ${pairSafe}</b>`;
+  } else if (isProtectedBeSl) {
+    headerLine = `\u{1F6E1}\uFE0F <b>${isTa ? "BREAKEVEN \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC1 (BE SL HIT)" : "BREAKEVEN SL PROTECTED EXIT"} \xB7 ${pairSafe}</b>`;
   } else if (isStopOrLiq) {
     headerLine = `\u{1F6A8} <b>${isTa ? "\u0B85\u0BB5\u0B9A\u0BB0 \u0BA8\u0BB7\u0BCD\u0B9F\u0BA4\u0BCD \u0BA4\u0B9F\u0BC1\u0BAA\u0BCD\u0BAA\u0BC1 (PRIORITY RISK EXIT)" : "PRIORITY RISK EXIT"} \xB7 ${pairSafe}</b>`;
   } else if (isEntry) {
@@ -6670,6 +8132,12 @@ function formatTradeTelegramMessage(params) {
     } else {
       headerLine = `\u{1F535} <b>${isTa ? "SPOT BUY \u0BA8\u0BBF\u0BB1\u0BC8\u0BB5\u0BC7\u0BB1\u0BBF\u0BAF\u0BA4\u0BC1" : "SPOT BUY FILLED"} \xB7 ${pairSafe}</b>`;
     }
+  } else if (tpStage === "TP1") {
+    headerLine = `\u2705 <b>${isTa ? "TP1 \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1 \u0B8E\u0B9F\u0BCD\u0B9F\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1 (TP1 HIT)" : "TP1 TARGET HIT"} \xB7 ${pairSafe}</b>`;
+  } else if (tpStage === "TP2") {
+    headerLine = `\u{1F3AF} <b>${isTa ? "TP2 \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1 \u0B8E\u0B9F\u0BCD\u0B9F\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1 (TP2 HIT)" : "TP2 TARGET HIT"} \xB7 ${pairSafe}</b>`;
+  } else if (tpStage === "TP3") {
+    headerLine = `\u{1F3C6} <b>${isTa ? "TP3 \u0B87\u0BB1\u0BC1\u0BA4\u0BBF \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1 (TP3 FINAL HIT)" : "TP3 FINAL TARGET HIT"} \xB7 ${pairSafe}</b>`;
   } else if (order.outcome === "WIN") {
     headerLine = `\u2705 <b>${isTa ? "\u0BB2\u0BBE\u0BAA\u0BAE\u0BCD \u0BAA\u0BA4\u0BBF\u0BB5\u0BC1 (PROFIT LOCKED)" : "PROFIT LOCKED"} \xB7 ${pairSafe}</b>`;
   } else if (order.outcome === "LOSS") {
@@ -6750,14 +8218,34 @@ function formatTradeTelegramMessage(params) {
     }
   } else if (isFutures && !isEntry && bot?.futuresPosition && bot.futuresPosition.quantity > 0) {
     const fPos = bot.futuresPosition;
-    const slTag = fPos.tp2Hit ? "SL Locked @ TP1" : fPos.tp1Hit ? "SL Moved to BE" : "SL";
     const nextTargets = [];
-    if (!fPos.tp2Hit && fPos.tp2Price) nextTargets.push(`<b>Next TP2:</b> ${formatAlertPrice(fPos.tp2Price)}`);
-    if (fPos.tp3Price || fPos.takeProfitPrice) {
-      nextTargets.push(`<b>TP3:</b> ${formatAlertPrice(fPos.tp3Price || fPos.takeProfitPrice)}`);
+    if (tpStage === "TP1") {
+      if (fPos.tp2Price) {
+        nextTargets.push(`<b>${isTa ? "\u0B85\u0B9F\u0BC1\u0BA4\u0BCD\u0BA4 \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1 TP2" : "Next TP2"}:</b> ${formatAlertPrice(fPos.tp2Price)}`);
+      }
+      if (fPos.tp3Price || fPos.takeProfitPrice) {
+        nextTargets.push(`<b>TP3:</b> ${formatAlertPrice(fPos.tp3Price || fPos.takeProfitPrice)}`);
+      }
+      const bePx = fPos.tp2Hit ? fPos.entryPrice : fPos.stopLossPrice;
+      nextTargets.push(`<b>${isTa ? "SL \u2192 Breakeven" : "SL Moved to BE"}:</b> ${formatAlertPrice(bePx)}`);
+    } else if (tpStage === "TP2") {
+      if (fPos.tp3Price || fPos.takeProfitPrice) {
+        nextTargets.push(`<b>${isTa ? "\u0B85\u0B9F\u0BC1\u0BA4\u0BCD\u0BA4 \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1 TP3" : "Next TP3"}:</b> ${formatAlertPrice(fPos.tp3Price || fPos.takeProfitPrice)}`);
+      }
+      nextTargets.push(`<b>${isTa ? "SL \u2192 TP1 \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC1" : "SL Locked @ TP1"}:</b> ${formatAlertPrice(fPos.stopLossPrice)}`);
+    } else if (tpStage !== "TP3") {
+      const slTag = fPos.tp2Hit ? isTa ? "SL \u2192 TP1 \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC1" : "SL Locked @ TP1" : fPos.tp1Hit ? isTa ? "SL \u2192 Breakeven" : "SL Moved to BE" : "SL";
+      if (!fPos.tp2Hit && fPos.tp2Price) {
+        nextTargets.push(`<b>${isTa ? "\u0B85\u0B9F\u0BC1\u0BA4\u0BCD\u0BA4 \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1 TP2" : "Next TP2"}:</b> ${formatAlertPrice(fPos.tp2Price)}`);
+      }
+      if (fPos.tp3Price || fPos.takeProfitPrice) {
+        nextTargets.push(`<b>TP3:</b> ${formatAlertPrice(fPos.tp3Price || fPos.takeProfitPrice)}`);
+      }
+      nextTargets.push(`<b>${slTag}:</b> ${formatAlertPrice(fPos.stopLossPrice)}`);
     }
-    nextTargets.push(`<b>${slTag}:</b> ${formatAlertPrice(fPos.stopLossPrice)}`);
-    lines.push(`\u{1F6E1}\uFE0F ${nextTargets.join(" \xB7 ")}`);
+    if (nextTargets.length > 0) {
+      lines.push(`\u{1F6E1}\uFE0F ${nextTargets.join(" \xB7 ")}`);
+    }
   }
   if (parsed.cleanReason) {
     const reasonLabel = isEntry ? isTa ? "\u0B9A\u0BBF\u0B95\u0BCD\u0BA9\u0BB2\u0BCD (Signal)" : "Signal" : isTa ? "\u0B95\u0BBE\u0BB0\u0BA3\u0BAE\u0BCD (Trigger)" : "Trigger";
@@ -6794,6 +8282,1386 @@ function formatBotStoppedTelegramMessage(params) {
   lines.push(`\u26A0\uFE0F <b>${isTa ? "\u0B95\u0BBE\u0BB0\u0BA3\u0BAE\u0BCD" : "Reason"}:</b> ${escapeTelegramHtml(reason)}`);
   return lines.join("\n");
 }
+function getMorningScheduleState(nowMs = Date.now(), utcOffsetMinutes) {
+  if (typeof utcOffsetMinutes === "number" && Number.isFinite(utcOffsetMinutes)) {
+    const shifted = new Date(nowMs + utcOffsetMinutes * 6e4);
+    const yyyy2 = shifted.getUTCFullYear();
+    const mm2 = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+    const dd2 = String(shifted.getUTCDate()).padStart(2, "0");
+    const hour2 = shifted.getUTCHours();
+    return {
+      dateKey: `${yyyy2}-${mm2}-${dd2}`,
+      hour: hour2,
+      isMorningWindow: hour2 >= 5 && hour2 < 12,
+      isPreNoon: hour2 >= 0 && hour2 < 12
+    };
+  }
+  const local = new Date(nowMs);
+  const yyyy = local.getFullYear();
+  const mm = String(local.getMonth() + 1).padStart(2, "0");
+  const dd = String(local.getDate()).padStart(2, "0");
+  const hour = local.getHours();
+  return {
+    dateKey: `${yyyy}-${mm}-${dd}`,
+    hour,
+    isMorningWindow: hour >= 5 && hour < 12,
+    isPreNoon: hour >= 0 && hour < 12
+  };
+}
+function shouldSendMorningGreetingNow(notifications, dateKey, isMorningWindow) {
+  if (!isMorningWindow || !dateKey) return false;
+  if (!shouldDispatchTelegramEvent(notifications, "MORNING_GREETING")) return false;
+  return String(notifications?.lastMorningGreetingDate || "").trim() !== dateKey;
+}
+function shouldSendPreSignalMorningGreeting(enabled, lastSentDate, dateKey, isPreNoon) {
+  if (enabled === false || !isPreNoon || !dateKey) return false;
+  return String(lastSentDate || "").trim() !== dateKey;
+}
+function formatMorningGreetingTelegramMessage(language = "en") {
+  if (language === "ta") {
+    return [
+      "\u2600\uFE0F <b>Good morning AUVYQ trader!</b>",
+      "<i>\u0B87\u0BA9\u0BBF\u0BAF \u0B95\u0BBE\u0BB2\u0BC8 \u0BB5\u0BA3\u0B95\u0BCD\u0B95\u0BAE\u0BCD AUVYQ \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95\u0BB0\u0BC7! \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BA4\u0BC1 \u0BAA\u0BC1\u0BA4\u0BBF\u0BAF \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95 \u0BA8\u0BBE\u0BB3\u0BCD \u0B9A\u0BBF\u0BB1\u0BAA\u0BCD\u0BAA\u0BBE\u0BA9 \u0BB2\u0BBE\u0BAA\u0BA4\u0BCD\u0BA4\u0BC1\u0B9F\u0BA9\u0BCD \u0BAE\u0BB2\u0BB0 \u0BB5\u0BBE\u0BB4\u0BCD\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BBF\u0BB1\u0BC7\u0BA9\u0BCD.</i>",
+      "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
+      "\u{1F3AF} <b>\u0B87\u0BA9\u0BCD\u0BB1\u0BC8\u0BAF \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95 \u0BAE\u0BA8\u0BCD\u0BA4\u0BBF\u0BB0\u0BAE\u0BCD:</b>",
+      "\u2022 <b>Consistency over intensity:</b> \u0B85\u0BB5\u0B9A\u0BB0\u0BAE\u0BCD \u0BB5\u0BC7\u0BA3\u0BCD\u0B9F\u0BBE\u0BAE\u0BCD; \u0BB5\u0BBF\u0BA4\u0BBF\u0B95\u0BB3\u0BC1\u0B95\u0BCD\u0B95\u0BC1\u0B9F\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BC1 \u0BAA\u0BCA\u0BB1\u0BC1\u0BAE\u0BC8\u0BAF\u0BBE\u0B95 \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95\u0BAE\u0BCD \u0B9A\u0BC6\u0BAF\u0BCD\u0BAF\u0BC1\u0B99\u0BCD\u0B95\u0BB3\u0BCD.",
+      "\u2022 <b>Stop-Loss \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD \u0BB5\u0BBF\u0BA4\u0BBF:</b> \u0B92\u0BB5\u0BCD\u0BB5\u0BCA\u0BB0\u0BC1 \u0B86\u0BB0\u0BCD\u0B9F\u0BB0\u0BBF\u0BB2\u0BC1\u0BAE\u0BCD Stop-Loss \u0B95\u0B9F\u0BCD\u0B9F\u0BBE\u0BAF\u0BAE\u0BCD \u0B87\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0B9F\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD.",
+      "\u2022 <b>Discipline:</b> \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1 \u0B85\u0B9F\u0BC8\u0BA8\u0BCD\u0BA4\u0BA4\u0BC1\u0BAE\u0BCD \u0BB2\u0BC7\u0BAA\u0BCD\u0B9F\u0BBE\u0BAA\u0BCD\u0BAA\u0BC8 \u0BAE\u0BC2\u0B9F\u0BBF\u0BB5\u0BBF\u0B9F\u0BCD\u0B9F\u0BC1 \u0B93\u0BAF\u0BCD\u0BB5\u0BC6\u0B9F\u0BC1\u0B99\u0BCD\u0B95\u0BB3\u0BCD!",
+      "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
+      "\u{1F680} <i>AUVYQ AI \u0BAA\u0BBE\u0B9F\u0BCD &amp; 100 Futures Profit Algorithms \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BC8 \u0BB5\u0BB4\u0BBF\u0BA8\u0B9F\u0BA4\u0BCD\u0BA4 \u0BA4\u0BAF\u0BBE\u0BB0\u0BBE\u0B95 \u0B89\u0BB3\u0BCD\u0BB3\u0BA9!</i>"
+    ].join("\n");
+  }
+  if (language === "si") {
+    return [
+      "\u2600\uFE0F <b>Good morning AUVYQ trader!</b>",
+      "<i>\u0DC3\u0DD4\u0DB7 \u0D8B\u0DAF\u0DD1\u0DC3\u0DB1\u0D9A\u0DCA! \u0D85\u0DAF \u0DAF\u0DC0\u0DC3 \u0DC3\u0DCF\u0DBB\u0DCA\u0DAE\u0D9A, \u0DC0\u0DD2\u0DB1\u0DBA\u0D9C\u0DBB\u0DD4\u0D9A \u0DC3\u0DC4 \u0DBD\u0DCF\u0DB7\u0DAF\u0DCF\u0DBA\u0DD3 \u0DC0\u0DD9\u0DC5\u0DB3 \u0DAF\u0DD2\u0DB1\u0DBA\u0D9A\u0DCA \u0DC0\u0DDA\u0DC0\u0DCF!</i>",
+      "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
+      "\u{1F3AF} <b>\u0D85\u0DAF \u0DAF\u0DD2\u0DB1 \u0DC0\u0DD9\u0DC5\u0DB3 \u0DB8\u0DB1\u0DCA\u0DAD\u0DCA\u200D\u0DBB\u0DBA:</b>",
+      "\u2022 \u0DB1\u0DD3\u0DAD\u0DD2 \u0DBB\u0DD3\u0DAD\u0DD2\u0DC0\u0DBD\u0DA7 \u0DB4\u0DB8\u0DAB\u0D9A\u0DCA \u0D85\u0DB1\u0DD4\u0D9C\u0DAD \u0DC0\u0DB1\u0DCA\u0DB1.",
+      "\u2022 Stop-Loss \u0DB1\u0DDC\u0DC0\u0DBB\u0DAF\u0DC0\u0DCF\u0DB8 \u0DC3\u0D9A\u0DC3\u0DB1\u0DCA\u0DB1.",
+      "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
+      "\u{1F680} <i>AUVYQ AI Bot \u0DC3\u0DB8\u0DD6\u0DC4\u0DBA \u0D94\u0DB6 \u0DC0\u0DD9\u0DB1\u0DD4\u0DC0\u0DD9\u0DB1\u0DCA \u0DC3\u0DD6\u0DAF\u0DCF\u0DB1\u0DB8\u0DCA!</i>"
+    ].join("\n");
+  }
+  return [
+    "\u2600\uFE0F <b>Good morning AUVYQ trader!</b>",
+    "<i>Rise and grind! Wishing you a disciplined, profitable, and stress-free trading day ahead.</i>",
+    "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
+    "\u{1F3AF} <b>Today's Trading Mantra:</b>",
+    "\u2022 <b>Consistency over intensity:</b> Stick strictly to your rules, execute with calm, and protect your capital.",
+    "\u2022 <b>Protect downside:</b> Set your Stop-Loss before every click and never move it.",
+    "\u2022 <b>Know when to stop:</b> Close the laptop once your target or session limit is reached.",
+    "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
+    "\u{1F680} <i>Your AUVYQ AI bot fleet &amp; 100 Futures Profit Algorithms are primed and ready!</i>"
+  ].join("\n");
+}
+
+// src/services/futuresAutoScanner.ts
+function getPriceDecimals3(price) {
+  if (price < 1e-3) return 8;
+  if (price < 0.1) return 6;
+  if (price < 10) return 4;
+  return 2;
+}
+var SPOT_ONLY_SCOPE_ENABLED = true;
+function canLaunchAutoFuturesPilot(config) {
+  const enforceSpotOnly = config?.spotOnlyMode ?? SPOT_ONLY_SCOPE_ENABLED;
+  if (enforceSpotOnly) {
+    return {
+      allowed: false,
+      reason: "AUVYQ is currently locked to Crypto Spot Paper Trading only. Auto-Futures pilots, leverage, margin, and short-selling execution are disabled."
+    };
+  }
+  if (config?.mode && config.mode !== "PAPER" && !config?.allowRealExchangeModes) {
+    return {
+      allowed: false,
+      reason: "Futures Paper Trading runs in isolated PAPER mode only (Demo/Live real-money Futures are disabled)."
+    };
+  }
+  if (!config?.autoFuturesPilot?.enabled) {
+    return {
+      allowed: false,
+      reason: "Auto-Futures Paper Pilot is disabled."
+    };
+  }
+  return { allowed: true };
+}
+function futuresCandidateToCryptoTicker(candidate) {
+  const p = candidate.price;
+  const dec = getPriceDecimals3(p);
+  const round2 = (v) => Number(v.toFixed(dec));
+  const sparkline = candidate.change24h >= 0 ? [
+    round2(p * 0.991),
+    round2(p * 0.993),
+    round2(p * 0.995),
+    round2(p * 0.996),
+    round2(p * 0.998),
+    round2(p * 0.999),
+    round2(p)
+  ] : [
+    round2(p * 1.006),
+    round2(p * 1.004),
+    round2(p * 1.002),
+    round2(p * 1.001),
+    round2(p * 0.999),
+    round2(p * 0.998),
+    round2(p)
+  ];
+  return {
+    symbol: candidate.symbol,
+    name: candidate.name || `${candidate.baseAsset} Perp`,
+    price: round2(p),
+    change24h: candidate.change24h,
+    high24h: round2(candidate.high24h),
+    low24h: round2(candidate.low24h),
+    volume24h: candidate.volume24h,
+    sparkline,
+    baseAsset: candidate.baseAsset,
+    quoteAsset: candidate.quoteAsset || "USDT",
+    timestamp: Date.now(),
+    source: "SYNTHETIC",
+    isSynthetic: true
+  };
+}
+function selectAutoFuturesDeploymentBatch(params) {
+  if (params.enforceSpotOnlyScope) {
+    return {
+      selected: [],
+      botDrafts: [],
+      tickersToRegister: [],
+      skippedReason: "Crypto Spot-only scope active: Auto-Futures pilot deployment is disabled."
+    };
+  }
+  const safeCapital = Math.max(50, Math.round(params.capitalPerBot || 300));
+  const maxAffordable = Math.floor(Math.max(0, params.availableUsdt) / safeCapital);
+  const targetCount = Math.min(Math.max(1, params.desiredCount), maxAffordable);
+  if (targetCount <= 0) {
+    return {
+      selected: [],
+      botDrafts: [],
+      tickersToRegister: [],
+      skippedReason: `Insufficient ${params.mode} USDT margin ($${params.availableUsdt.toFixed(2)}) for $${safeCapital} per Futures bot.`
+    };
+  }
+  const runningFuturesPairsInMode = new Set(
+    params.existingBots.filter(
+      (b) => (b.mode || "PAPER") === params.mode && b.status === "RUNNING" && b.strategy === "FUTURES_GRID"
+    ).map((b) => b.pair)
+  );
+  const seenBatchSymbols = /* @__PURE__ */ new Set();
+  const eligible = [];
+  for (const c of params.candidates) {
+    const normSym = String(c?.symbol || "").trim().toUpperCase();
+    if (!normSym || runningFuturesPairsInMode.has(normSym) || seenBatchSymbols.has(normSym)) {
+      continue;
+    }
+    seenBatchSymbols.add(normSym);
+    eligible.push(c);
+    if (eligible.length >= targetCount) break;
+  }
+  const selected = eligible;
+  if (selected.length === 0) {
+    return {
+      selected: [],
+      botDrafts: [],
+      tickersToRegister: [],
+      skippedReason: `All top Binance USD-M Futures pairs already have RUNNING Futures bots in ${params.mode} mode.`
+    };
+  }
+  const safeMarginType = params.marginType || "ISOLATED";
+  const sidePref = params.sidePreference || "AUTO";
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const botDrafts = selected.map((c) => {
+    const lev = Math.max(1, Math.min(10, Math.round(params.leverage || c.recommendedLeverage || 3)));
+    const configuredSide = sidePref === "LONG" ? "LONG" : sidePref === "SHORT" ? "SHORT" : void 0;
+    const displaySide = configuredSide || (c.recommendedSide === "SHORT" ? "SHORT" : "AUTO");
+    const slPct = Math.min(4, Math.max(3.5, Number(c.stopLossPercent) || 4));
+    const tpPct = Math.max(10, Number((slPct * 2.5).toFixed(1)), Number(c.takeProfitPercent) || 10);
+    return {
+      name: `Auto ${c.baseAsset} ${lev}x Futures`,
+      pair: c.symbol,
+      strategy: "FUTURES_GRID",
+      mode: params.mode,
+      createdTime: nowIso,
+      startedAt: nowIso,
+      lastActivityAt: nowIso,
+      config: {
+        investmentAmount: safeCapital,
+        lowerPrice: c.lowerPrice,
+        upperPrice: c.upperPrice,
+        gridCount: 4,
+        takeProfitPercent: tpPct,
+        stopLossPercent: slPct,
+        multiTpEnabled: true,
+        tp1Percent: Number(Math.max(3, Math.min(tpPct * 0.34, c.tp1Percent ?? 3)).toFixed(2)),
+        tp2Percent: Number(Math.max(6, Math.min(tpPct * 0.67, c.tp2Percent ?? 6)).toFixed(2)),
+        tp3Percent: tpPct,
+        tp1ClosePercent: 35,
+        tp2ClosePercent: 35,
+        moveSlOnTp1: true,
+        trailingStopEnabled: true,
+        trailingStopPercent: 0.6,
+        trailingUpGridEnabled: false,
+        signalCooldownMs: 9e4,
+        leverage: lev,
+        marginType: safeMarginType,
+        futuresSide: configuredSide,
+        autoPauseOnTradeClose: true
+      },
+      logs: [
+        {
+          id: `log_autofut_${Date.now()}_${c.baseAsset}`,
+          timestamp: nowIso,
+          level: "INFO",
+          message: `\u{1F525} [AUTO FUTURES PRO] Selected ${c.contractSymbol} (${lev}x ${safeMarginType} ${displaySide} \xB7 2.5:1 R:R \xB7 Score ${c.score}/99): ${c.reason}`
+        }
+      ]
+    };
+  });
+  const tickersToRegister = selected.map(futuresCandidateToCryptoTicker);
+  return { selected, botDrafts, tickersToRegister };
+}
+
+// src/services/spotAutoScanner.ts
+function getPriceDecimals4(price) {
+  if (price < 1e-3) return 8;
+  if (price < 0.1) return 6;
+  if (price < 10) return 4;
+  return 2;
+}
+function candidateToCryptoTicker(candidate) {
+  const p = candidate.price;
+  const dec = getPriceDecimals4(p);
+  const round2 = (v) => Number(v.toFixed(dec));
+  const sparkline = candidate.change24h >= 0 ? [
+    round2(p * 0.991),
+    round2(p * 0.993),
+    round2(p * 0.995),
+    round2(p * 0.996),
+    round2(p * 0.998),
+    round2(p * 0.999),
+    round2(p)
+  ] : [
+    round2(p * 1.006),
+    round2(p * 1.004),
+    round2(p * 1.002),
+    round2(p * 1.001),
+    round2(p * 0.999),
+    round2(p * 0.998),
+    round2(p)
+  ];
+  return {
+    symbol: candidate.symbol,
+    name: candidate.name || candidate.baseAsset,
+    price: round2(p),
+    change24h: candidate.change24h,
+    high24h: round2(candidate.high24h),
+    low24h: round2(candidate.low24h),
+    volume24h: candidate.volume24h,
+    sparkline,
+    baseAsset: candidate.baseAsset,
+    quoteAsset: candidate.quoteAsset || "USDT",
+    timestamp: Date.now(),
+    source: "SYNTHETIC",
+    isSynthetic: true
+  };
+}
+function selectAutoSpotDeploymentBatch(params) {
+  const safeCapital = Math.max(50, Math.round(params.capitalPerBot || 500));
+  const maxAffordable = Math.floor(Math.max(0, params.availableUsdt) / safeCapital);
+  const targetCount = Math.min(Math.max(1, params.desiredCount), maxAffordable);
+  if (targetCount <= 0) {
+    return {
+      selected: [],
+      botDrafts: [],
+      tickersToRegister: [],
+      skippedReason: `Insufficient ${params.mode} USDT balance ($${params.availableUsdt.toFixed(2)}) for $${safeCapital} per bot.`
+    };
+  }
+  const runningSpotPairsInMode = new Set(
+    params.existingBots.filter(
+      (b) => (b.mode || "PAPER") === params.mode && b.status === "RUNNING" && b.strategy !== "FUTURES_GRID"
+    ).map((b) => b.pair)
+  );
+  const eligible = params.candidates.filter((c) => !runningSpotPairsInMode.has(c.symbol));
+  const selected = eligible.slice(0, targetCount);
+  if (selected.length === 0) {
+    return {
+      selected: [],
+      botDrafts: [],
+      tickersToRegister: [],
+      skippedReason: `All top Spot pairs already have RUNNING bots in ${params.mode} mode.`
+    };
+  }
+  const pref = params.strategyPreference ?? "AUTO";
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const botDrafts = selected.map((c) => {
+    const strategy = pref === "AUTO" ? c.recommendedStrategy : pref;
+    const isGrid = strategy === "GRID";
+    const strategyTag = c.isUptrend && pref === "AUTO" ? "Uptrend" : strategy === "REAL_SMART_CONFLUENCE" ? "Confluence" : strategy === "MACD_CROSS" ? "MACD" : strategy;
+    return {
+      name: `Auto ${c.baseAsset} ${strategyTag} Spot`,
+      pair: c.symbol,
+      strategy,
+      mode: params.mode,
+      createdTime: nowIso,
+      startedAt: nowIso,
+      lastActivityAt: nowIso,
+      config: {
+        investmentAmount: safeCapital,
+        lowerPrice: c.lowerPrice,
+        upperPrice: c.upperPrice,
+        gridCount: isGrid ? c.gridCount : 4,
+        takeProfitPercent: 3.5,
+        stopLossPercent: 2,
+        trailingStopEnabled: true,
+        trailingStopPercent: 1,
+        trailingProfitBufferPercent: 0.15,
+        estimatedSlippagePercent: 0.04,
+        bearishConfirmationTicks: 2,
+        signalCooldownMs: 6e4,
+        trailingUpGridEnabled: false,
+        autoPauseOnTradeClose: true,
+        leverage: void 0
+      },
+      logs: [
+        {
+          id: `log_auto_${Date.now()}_${c.baseAsset}`,
+          timestamp: nowIso,
+          level: "INFO",
+          message: `\u{1F916} [AUTO SPOT PICKER] Selected ${c.symbol} (Score ${c.score}/99): ${c.reason}`
+        }
+      ]
+    };
+  });
+  const tickersToRegister = selected.map(candidateToCryptoTicker);
+  return { selected, botDrafts, tickersToRegister };
+}
+
+// src/services/scannerSingleBotEngine.ts
+var DEFAULT_SCANNER_CHANNEL_LINK = "https://t.me/+py-3ipqIm4hhOWY1";
+var MAX_TRACKED_SIGNALS = 30;
+var MAX_TRACKED_SIGNAL_AGE_MS = 72 * 60 * 6e4;
+var FEE_RATE2 = 5e-4;
+var SLIPPAGE_RATE = 3e-4;
+var EPS = 1e-8;
+function roundDec2(val, decimals = 2) {
+  if (!Number.isFinite(val)) return 0;
+  const factor = 10 ** decimals;
+  return Math.round((val + Number.EPSILON) * factor) / factor;
+}
+function roundPx2(val, refPx) {
+  const px = Number.isFinite(refPx) && refPx > 0 ? refPx : val;
+  if (px < 1e-3) return roundDec2(val, 8);
+  if (px < 0.1) return roundDec2(val, 6);
+  if (px < 10) return roundDec2(val, 4);
+  return roundDec2(val, 2);
+}
+function qtyDecimals(px) {
+  if (px >= 1e4) return 5;
+  if (px >= 1e3) return 4;
+  if (px >= 10) return 3;
+  if (px >= 1) return 2;
+  return 0;
+}
+function makeId(prefix) {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+function createDefaultTelegramChannelConfig() {
+  return {
+    enabled: true,
+    channelInviteLink: DEFAULT_SCANNER_CHANNEL_LINK,
+    botToken: "",
+    channelId: "",
+    sendEntrySignals: true,
+    sendTpSlUpdates: true,
+    lastMorningGreetingDate: ""
+  };
+}
+function scoreLocalTickersForScanner(tickers, config) {
+  const results = [];
+  for (const t of tickers || []) {
+    if (!t || !t.symbol?.endsWith("/USDT") || !(t.price > 0)) continue;
+    const high = t.high24h > t.low24h ? t.high24h : t.price * 1.03;
+    const low = t.low24h > 0 && t.high24h > t.low24h ? t.low24h : t.price * 0.97;
+    const volPct = (high - low) / Math.max(low, 1e-9) * 100;
+    if (volPct < 1 || volPct > 20) continue;
+    const bandPct = Math.max(0, Math.min(100, (t.price - low) / Math.max(high - low, 1e-9) * 100));
+    const bullBias = t.change24h >= 0.8 && t.change24h <= 11 && bandPct >= 35 && bandPct <= 85;
+    const bearBias = config.marketType === "FUTURES" && t.change24h <= -1.2 && t.change24h >= -12 && bandPct >= 15 && bandPct <= 60;
+    const liqScore = Math.min(24, Math.log10(Math.max(1, (t.volume24h || 2e7) / 1e6)) * 8);
+    const volScore = Math.max(0, 26 - Math.abs(volPct - 6) * 2);
+    const trendScore = bullBias ? 35 : bearBias ? 32 : 16;
+    const score = Math.max(30, Math.min(98, Math.round(liqScore + volScore + trendScore)));
+    const autoSide = config.marketType === "SPOT" ? "LONG" : bearBias && !bullBias ? "SHORT" : "LONG";
+    const side = config.marketType === "SPOT" ? "LONG" : config.sidePreference === "SHORT" ? "SHORT" : config.sidePreference === "LONG" ? "LONG" : autoSide;
+    results.push({
+      symbol: t.symbol,
+      price: t.price,
+      change24h: roundDec2(t.change24h, 2),
+      volatilityPct: roundDec2(volPct, 2),
+      volume24h: t.volume24h || 0,
+      rangePositionPct: roundDec2(bandPct, 1),
+      score,
+      recommendedSide: side,
+      reason: side === "SHORT" ? `Short Trend Momentum (${t.change24h.toFixed(1)}% 24h \xB7 Band ${bandPct.toFixed(0)}%)` : `Healthy Momentum (${t.change24h >= 0 ? "+" : ""}${t.change24h.toFixed(1)}% 24h \xB7 Vol ${volPct.toFixed(1)}%)`,
+      source: "LIVE_TRACKED_SCANNER"
+    });
+  }
+  return results.sort((a, b) => b.score - a.score);
+}
+function calculateScannerTargets(params) {
+  const lev = params.marketType === "FUTURES" ? Math.max(1, params.leverage) : 1;
+  const dir = params.side === "LONG" ? 1 : -1;
+  const tp1Move = Math.max(0.2, params.tp1Percent) / (100 * lev);
+  const tp2Move = Math.max(tp1Move * 100 * lev + 0.5, params.tp2Percent) / (100 * lev);
+  const tp3Move = Math.max(tp2Move * 100 * lev + 0.5, params.tp3Percent) / (100 * lev);
+  const slMove = Math.max(0.4, params.stopLossPercent) / (100 * lev);
+  const clampPx = (raw) => roundPx2(Math.max(params.entryPrice * 0.05, raw), params.entryPrice);
+  return {
+    tp1Price: clampPx(params.entryPrice * (1 + dir * tp1Move)),
+    tp2Price: clampPx(params.entryPrice * (1 + dir * tp2Move)),
+    tp3Price: clampPx(params.entryPrice * (1 + dir * tp3Move)),
+    stopLossPrice: clampPx(params.entryPrice * (1 - dir * slMove))
+  };
+}
+function escHtml(raw) {
+  return String(raw ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function fmtPx(px) {
+  if (!Number.isFinite(px)) return "$0";
+  if (px < 0.01) return `$${px.toFixed(6)}`;
+  if (px < 1) return `$${px.toFixed(4)}`;
+  return `$${px.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+}
+function sanitizeChannelInviteLink(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return DEFAULT_SCANNER_CHANNEL_LINK;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^(?:t\.me|telegram\.me)\//i.test(trimmed)) return `https://${trimmed}`;
+  if (trimmed.startsWith("@") && trimmed.length > 2) return `https://t.me/${trimmed.slice(1)}`;
+  return DEFAULT_SCANNER_CHANNEL_LINK;
+}
+var STAGE_HEADER_MAP = {
+  TP1: (sym) => `\u2705 <b>TP1 TARGET HIT</b> \xB7 ${escHtml(sym)}`,
+  TP2: (sym) => `\u{1F3AF} <b>TP2 TARGET HIT</b> \xB7 ${escHtml(sym)}`,
+  TP3: (sym) => `\u{1F3C6} <b>TP3 FINAL TARGET HIT</b> \xB7 ${escHtml(sym)}`,
+  BREAKEVEN_SL: (sym) => `\u{1F6E1}\uFE0F <b>PROTECTED BREAKEVEN SL HIT</b> \xB7 ${escHtml(sym)}`,
+  STOP_LOSS: (sym) => `\u{1F6D1} <b>STOP-LOSS HIT</b> \xB7 ${escHtml(sym)}`,
+  EXPIRED: (sym) => `\u231B <b>SIGNAL WATCH CLOSED (EXPIRED)</b> \xB7 ${escHtml(sym)}`
+};
+function formatSignalHoldDuration(openedAtIso, triggeredAtIso) {
+  if (!openedAtIso) return null;
+  const startMs = Date.parse(openedAtIso);
+  if (!Number.isFinite(startMs)) return null;
+  const endMs = triggeredAtIso ? Date.parse(triggeredAtIso) : Date.now();
+  const safeEndMs = Number.isFinite(endMs) ? Math.max(startMs, endMs) : startMs;
+  const totalMins = Math.floor((safeEndMs - startMs) / 6e4);
+  if (totalMins < 1) return "< 1m";
+  if (totalMins < 60) return `${totalMins}m`;
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hours < 24) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+}
+function estimateTradeLogPnlUsd(tr, config, remainingWeight) {
+  const lev = Math.max(1, Number(tr.leverage) || Number(config.leverage) || 1);
+  const dir = tr.side === "LONG" ? 1 : -1;
+  const entryPx = Number(tr.entryPrice) || 0;
+  const exitPx = Number(tr.price) || 0;
+  const spotMovePct = entryPx > 0 && exitPx > 0 ? dir * ((exitPx - entryPx) / entryPx) * 100 : 0;
+  const roiPct = roundDec2(spotMovePct * lev, 2);
+  let weightUsed = remainingWeight;
+  if (tr.stage === "TP1") {
+    weightUsed = Math.min(remainingWeight, Math.max(0.1, Math.min(0.8, (config.tp1ClosePercent || 35) / 100)));
+  } else if (tr.stage === "TP2") {
+    weightUsed = Math.min(remainingWeight, Math.max(0.1, Math.min(0.8, (config.tp2ClosePercent || 35) / 100)));
+  }
+  if (config.mode !== "SIGNAL_ONLY" && typeof tr.pnlUsd === "number" && Number.isFinite(tr.pnlUsd)) {
+    return { pnlUsd: roundDec2(tr.pnlUsd, 2), roiPct, weightUsed };
+  }
+  const refAlloc = Math.max(10, Number(config.investmentUsd) || 150);
+  const estNetPct = roiPct - lev * (FEE_RATE2 * 200 + SLIPPAGE_RATE * 200);
+  const estPnl = roundDec2(refAlloc * weightUsed * (estNetPct / 100), 2);
+  return { pnlUsd: estPnl, roiPct, weightUsed };
+}
+function buildScoreboardFromTrades(trades, wins, losses, config) {
+  let totalSignals = 0;
+  let tpHits = 0;
+  let slHits = 0;
+  let beSlHits = 0;
+  const ordered = [...trades].reverse();
+  const remainingByPos = /* @__PURE__ */ new Map();
+  let cumulativePnlUsd = 0;
+  for (const tr of ordered) {
+    if (tr.stage === "ENTRY") {
+      totalSignals += 1;
+      if (tr.positionId) remainingByPos.set(tr.positionId, 1);
+      continue;
+    }
+    if (tr.stage === "TP1" || tr.stage === "TP2" || tr.stage === "TP3") tpHits += 1;
+    else if (tr.stage === "STOP_LOSS") slHits += 1;
+    else if (tr.stage === "BREAKEVEN_SL") beSlHits += 1;
+    const posKey = tr.positionId || tr.id;
+    const rem = remainingByPos.get(posKey) ?? 1;
+    const est = estimateTradeLogPnlUsd(tr, config, rem);
+    if (tr.stage === "TP1" || tr.stage === "TP2") {
+      remainingByPos.set(posKey, Math.max(0, Number((rem - est.weightUsed).toFixed(4))));
+    } else {
+      remainingByPos.set(posKey, 0);
+    }
+    cumulativePnlUsd = roundDec2(cumulativePnlUsd + est.pnlUsd, 2);
+  }
+  return {
+    totalSignals,
+    tpHits,
+    slHits,
+    beSlHits,
+    wins,
+    losses,
+    cumulativePnlUsd
+  };
+}
+function formatScannerChannelSignalHtml(params) {
+  const {
+    stage,
+    position,
+    config,
+    triggerPrice,
+    pnlUsd,
+    channelInviteLink,
+    triggeredAtIso,
+    scoreboard
+  } = params;
+  const resolvedLink = sanitizeChannelInviteLink(channelInviteLink);
+  const sideIcon = position.side === "LONG" ? "\u{1F7E2} LONG" : "\u{1F534} SHORT";
+  const lev = Math.max(1, Number(position.leverage) || 1);
+  const mktBadge = position.marketType === "FUTURES" ? `FUTURES \xB7 ${lev}x` : "SPOT";
+  const signalOnlyTag = config.mode === "SIGNAL_ONLY" ? "\u{1F4E2} <i>Signal Only (No Auto-Trade Executed)</i>" : `\u{1F916} <i>${escHtml(config.mode)} Mode</i>`;
+  const refAllocUsd = Math.max(10, Math.round(position.initialMarginUsed || config.investmentUsd || 150));
+  if (stage === "ENTRY") {
+    const slRiskPct = Math.max(0.1, Number(config.stopLossPercent) || 4);
+    const maxRrRatio = roundDec2((Number(config.tp3Percent) || 10) / slRiskPct, 2);
+    const htmlMessage = [
+      `\u{1F6A8} <b>AUVYQ COIN SCANNER SIGNAL</b> \u{1F6A8}`,
+      `\u{1FA99} <b>Coin:</b> ${escHtml(position.symbol)} (${escHtml(mktBadge)})`,
+      `\u{1F4CA} <b>Direction:</b> <b>${sideIcon}</b>`,
+      `\u2B50 <b>Scanner Score:</b> ${position.scanScore}/100`,
+      ``,
+      `\u{1F4B5} <b>Entry Price:</b> ${fmtPx(position.entryPrice)}`,
+      `\u2705 <b>TP1 (+${config.tp1Percent}% \xB7 ${config.tp1ClosePercent}%):</b> ${fmtPx(position.tp1Price)}`,
+      `\u2705 <b>TP2 (+${config.tp2Percent}% \xB7 ${config.tp2ClosePercent}%):</b> ${fmtPx(position.tp2Price)}`,
+      `\u{1F3C6} <b>TP3 (+${config.tp3Percent}%):</b> ${fmtPx(position.tp3Price)}`,
+      `\u{1F6D1} <b>Stop-Loss (-${config.stopLossPercent}%):</b> ${fmtPx(position.stopLossPrice)}`,
+      `\u2696\uFE0F <b>Risk : Reward:</b> 1 : ${maxRrRatio.toFixed(2)} (Max +${config.tp3Percent}% ROI \xB7 $${refAllocUsd} Ref)`,
+      ``,
+      `\u{1F4CC} <b>Reason:</b> ${escHtml(position.scanReason)}`,
+      `\u{1F6E1}\uFE0F <i>SL \u2192 Breakeven on TP1 \xB7 SL \u2192 TP1 on TP2</i>`,
+      signalOnlyTag,
+      `\u{1F517} <b>Join Signal Channel:</b> ${escHtml(resolvedLink)}`
+    ].join("\n");
+    const plainPreview = `${position.symbol} ${position.side} (${mktBadge}) | Entry ${fmtPx(position.entryPrice)} | TP1 ${fmtPx(position.tp1Price)} | TP2 ${fmtPx(position.tp2Price)} | TP3 ${fmtPx(position.tp3Price)} | SL ${fmtPx(position.stopLossPrice)}`;
+    return { htmlMessage, plainPreview };
+  }
+  const exitPx = triggerPrice && triggerPrice > 0 ? triggerPrice : position.entryPrice;
+  const dir = position.side === "LONG" ? 1 : -1;
+  const spotMovePct = position.entryPrice > 0 ? roundDec2(dir * ((exitPx - position.entryPrice) / position.entryPrice) * 100, 2) : 0;
+  const roiPct = roundDec2(spotMovePct * lev, 2);
+  const initialRiskPct = Math.max(0.1, Number(config.stopLossPercent) || 4);
+  const rMultiple = roundDec2(roiPct / initialRiskPct, 2);
+  const rMultipleStr = `${rMultiple >= 0 ? "+" : ""}${rMultiple.toFixed(2)}R`;
+  const bookedSharePct = stage === "TP1" ? Math.max(10, Math.min(80, config.tp1ClosePercent || 35)) : stage === "TP2" ? Math.max(10, Math.min(80, config.tp2ClosePercent || 35)) : 100;
+  const fallbackPnlUsd = roundDec2(
+    refAllocUsd * (bookedSharePct / 100) * ((roiPct - lev * (FEE_RATE2 * 200 + SLIPPAGE_RATE * 200)) / 100),
+    2
+  );
+  const effectivePnlUsd = typeof pnlUsd === "number" && Number.isFinite(pnlUsd) ? pnlUsd : fallbackPnlUsd;
+  const pnlSign = effectivePnlUsd >= 0 ? "+" : "-";
+  const spotSign = spotMovePct >= 0 ? "+" : "";
+  const roiSign = roiPct >= 0 ? "+" : "";
+  const moveEmoji = roiPct >= 0 ? "\u{1F4C8}" : "\u{1F4C9}";
+  const holdDur = formatSignalHoldDuration(position.openedAt, triggeredAtIso);
+  const lines = [
+    STAGE_HEADER_MAP[stage](position.symbol),
+    `\u{1F4CA} <b>Signal:</b> ${sideIcon} (${escHtml(mktBadge)})`,
+    `\u{1F4B5} <b>Exit / Trigger Price:</b> ${fmtPx(exitPx)}`,
+    `\u{1F4CD} <b>Entry Price:</b> ${fmtPx(position.entryPrice)}`
+  ];
+  if (stage === "TP1" && config.moveSlToBeOnTp1) {
+    lines.push(`\u{1F6E1}\uFE0F <b>Action:</b> Book ${config.tp1ClosePercent}% profit \xB7 Move SL \u2192 Breakeven (${fmtPx(position.stopLossPrice)})`);
+    lines.push(`\u{1F3AF} <b>Next Targets:</b> TP2 ${fmtPx(position.tp2Price)} \xB7 TP3 ${fmtPx(position.tp3Price)}`);
+  } else if (stage === "TP2" && config.moveSlToTp1OnTp2) {
+    lines.push(`\u{1F6E1}\uFE0F <b>Action:</b> Book ${config.tp2ClosePercent}% profit \xB7 Lock SL \u2192 TP1 (${fmtPx(position.tp1Price)})`);
+    lines.push(`\u{1F3C6} <b>Final Target:</b> TP3 ${fmtPx(position.tp3Price)}`);
+  } else if (stage === "EXPIRED") {
+    const tpProg = position.tp2Hit ? "TP1 & TP2 Hit" : position.tp1Hit ? "TP1 Hit" : "No TP/SL Hit";
+    lines.push(`\u231B <b>Status:</b> ${tpProg} \xB7 Closed from background watch list`);
+  }
+  lines.push(`\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500`);
+  lines.push(
+    `${moveEmoji} <b>PnL Report:</b> ${spotSign}${spotMovePct.toFixed(2)}% Spot \xB7 <b>${roiSign}${roiPct.toFixed(2)}% ROI</b>${lev > 1 ? ` (${lev}x)` : ""}`
+  );
+  if (config.mode === "SIGNAL_ONLY") {
+    const sliceTag = bookedSharePct < 100 ? ` \xB7 ${bookedSharePct}% Booked` : "";
+    const pnlEmoji = effectivePnlUsd >= 0 ? "\u{1F4B0}" : "\u{1F4C9}";
+    lines.push(
+      `${pnlEmoji} <b>Est. PnL ($${refAllocUsd} Ref${sliceTag}):</b> <b>${pnlSign}$${Math.abs(effectivePnlUsd).toFixed(2)}</b> (${rMultipleStr})`
+    );
+  } else {
+    const sliceTag = bookedSharePct < 100 ? ` (${bookedSharePct}% Partial)` : "";
+    const pnlEmoji = effectivePnlUsd >= 0 ? "\u{1F4B0}" : "\u{1F4C9}";
+    lines.push(
+      `${pnlEmoji} <b>Realized Net PnL${sliceTag}:</b> <b>${pnlSign}$${Math.abs(effectivePnlUsd).toFixed(2)} USDT</b> (${rMultipleStr})`
+    );
+  }
+  if (holdDur) {
+    lines.push(`\u23F1\uFE0F <b>Hold Time:</b> ${holdDur}`);
+  }
+  if (scoreboard) {
+    const decided = scoreboard.tpHits + scoreboard.beSlHits + scoreboard.slHits;
+    if (scoreboard.totalSignals > 0 && decided > 0) {
+      const winRate = roundDec2((scoreboard.tpHits + scoreboard.beSlHits) / decided * 100, 1);
+      const beSuffix = scoreboard.beSlHits > 0 ? ` \xB7 ${scoreboard.beSlHits} BE` : "";
+      const cumTag = typeof scoreboard.cumulativePnlUsd === "number" ? ` \xB7 Net ${scoreboard.cumulativePnlUsd >= 0 ? "+" : "-"}$${Math.abs(scoreboard.cumulativePnlUsd).toFixed(2)}` : "";
+      lines.push(
+        `\u{1F4CA} <b>Channel Scorecard:</b> ${scoreboard.totalSignals} Signals \xB7 ${scoreboard.tpHits} TP \xB7 ${scoreboard.slHits} SL${beSuffix} (${winRate.toFixed(1)}% Win${cumTag})`
+      );
+    } else if (scoreboard.wins + scoreboard.losses > 0) {
+      const wr = roundDec2(scoreboard.wins / (scoreboard.wins + scoreboard.losses) * 100, 1);
+      lines.push(
+        `\u{1F4CA} <b>Channel Scorecard:</b> ${scoreboard.wins}W \xB7 ${scoreboard.losses}L (${wr.toFixed(1)}% Win Rate)`
+      );
+    }
+  }
+  lines.push(signalOnlyTag);
+  lines.push(`\u{1F517} <b>Join Signal Channel:</b> ${escHtml(resolvedLink)}`);
+  return {
+    htmlMessage: lines.join("\n"),
+    plainPreview: `[${stage}] ${position.symbol} @ ${fmtPx(exitPx)} (${roiSign}${roiPct.toFixed(2)}% ROI \xB7 ${pnlSign}$${Math.abs(effectivePnlUsd).toFixed(2)})`
+  };
+}
+function evaluateScannerSingleBotTick(params) {
+  const {
+    state,
+    tickers,
+    candidates = [],
+    orderBooksBySymbol,
+    requireSpotOrderBook = false,
+    now = /* @__PURE__ */ new Date()
+  } = params;
+  const nowMs = now.getTime();
+  const nowIso = now.toISOString();
+  const cfg = state.config;
+  const tgCfg = state.telegramChannel || createDefaultTelegramChannelConfig();
+  const isSignalOnly = cfg.mode === "SIGNAL_ONLY";
+  const isPaper = cfg.mode === "PAPER";
+  const isRealExchange = cfg.mode === "TESTNET" || cfg.mode === "LIVE";
+  const venueLabel = isSignalOnly ? "TELEGRAM_SIGNAL_ONLY" : isPaper ? "ISOLATED_SCANNER_PAPER" : `${state.separateApiKey.exchangeId.toUpperCase()}_${cfg.mode}`;
+  if (state.status !== "RUNNING") {
+    return {
+      updatedState: state,
+      changed: false,
+      pendingRealOrders: [],
+      pendingTelegramSignals: []
+    };
+  }
+  let changed = false;
+  const prevTracked = Array.isArray(state.trackedSignals) ? state.trackedSignals.map((p) => ({ ...p })) : [];
+  let nextPos = state.activePosition ? { ...state.activePosition } : null;
+  let nextPaperBal = state.paperBalanceUsd;
+  let nextRealizedPnl = state.realizedPnlUsd;
+  let nextWins = state.winCount;
+  let nextLosses = state.lossCount;
+  let nextStatus = state.status;
+  let nextLastClosedAtMs = state.lastClosedAtMs;
+  let nextLastSignalEntryAtMs = state.lastSignalEntryAtMs;
+  let nextLastSignalSymbol = state.lastSignalSymbol;
+  const newTrades = [];
+  const newLogs = [];
+  const pendingRealOrders = [];
+  const pendingTelegramSignals = [];
+  const findPrice = (symbol) => {
+    const t = tickers.find((tk) => tk.symbol === symbol);
+    if (t && t.price > 0) return t.price;
+    const c = candidates.find((cand) => cand.symbol === symbol);
+    return c && c.price > 0 ? c.price : 0;
+  };
+  const resolveOrderBook = (symbol) => {
+    if (!orderBooksBySymbol) return void 0;
+    const clean = symbol.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    return orderBooksBySymbol.get(symbol) || orderBooksBySymbol.get(clean);
+  };
+  const resolveSpotMarketFill = (symbol, side, quantityToFill, fallbackPrice) => {
+    const ob = resolveOrderBook(symbol);
+    if (ob) {
+      const sim = simulateOrderBookMatch({
+        side,
+        type: "MARKET",
+        symbol,
+        quantityToFill,
+        orderBook: ob,
+        feeRate: FEE_RATE2,
+        nowMs
+      });
+      if (!sim.matched || !(sim.averageFillPrice > 0)) {
+        return {
+          ok: false,
+          execPx: 0,
+          reason: sim.rejectReason || sim.unfilledReason || `Order book rejected ${side} for ${symbol}`
+        };
+      }
+      return {
+        ok: true,
+        execPx: sim.averageFillPrice,
+        spreadPercent: sim.spreadPercent,
+        slippagePercent: sim.slippagePercent
+      };
+    }
+    if (requireSpotOrderBook && !isSignalOnly) {
+      return {
+        ok: false,
+        execPx: 0,
+        reason: `Unavailable Binance Spot order book for ${symbol}; refusing fallback execution.`
+      };
+    }
+    const fallbackExec = side === "BUY" ? roundPx2(fallbackPrice * (1 + SLIPPAGE_RATE), fallbackPrice) : roundPx2(fallbackPrice * (1 - SLIPPAGE_RATE), fallbackPrice);
+    return {
+      ok: true,
+      execPx: fallbackExec
+    };
+  };
+  const recordExpiredSignal = (expiredPos, reason) => {
+    const markPx = findPrice(expiredPos.symbol) || expiredPos.bestPrice || expiredPos.entryPrice;
+    const dir = expiredPos.side === "LONG" ? 1 : -1;
+    const rawPnl = dir * expiredPos.quantity * (markPx - expiredPos.entryPrice);
+    const estExitFee = roundDec2(markPx * expiredPos.quantity * FEE_RATE2, 4);
+    const netPnl = roundDec2(rawPnl - expiredPos.entryFee - estExitFee, 2);
+    const outcome = expiredPos.tp1Hit || netPnl >= 0 ? "WIN" : "LOSS";
+    newTrades.push({
+      id: makeId("sc_tr"),
+      timestamp: nowIso,
+      symbol: expiredPos.symbol,
+      marketType: expiredPos.marketType,
+      side: expiredPos.side,
+      stage: "EXPIRED",
+      price: markPx,
+      quantity: isSignalOnly ? 0 : expiredPos.quantity,
+      notionalUsd: isSignalOnly ? 0 : roundDec2(markPx * expiredPos.quantity, 2),
+      feeUsd: isSignalOnly ? 0 : roundDec2(estExitFee, 2),
+      pnlUsd: isSignalOnly ? 0 : netPnl,
+      outcome,
+      reason: isSignalOnly ? `[SIGNAL ONLY] ${reason}` : reason,
+      mode: cfg.mode,
+      venue: venueLabel,
+      positionId: expiredPos.id,
+      entryPrice: expiredPos.entryPrice,
+      tp1Price: expiredPos.tp1Price,
+      tp2Price: expiredPos.tp2Price,
+      tp3Price: expiredPos.tp3Price,
+      stopLossPrice: expiredPos.stopLossPrice,
+      leverage: expiredPos.leverage,
+      scanScore: expiredPos.scanScore
+    });
+    newLogs.push({
+      id: makeId("sc_exp"),
+      timestamp: nowIso,
+      level: "INFO",
+      message: `\u231B [EXPIRED SIGNAL] ${expiredPos.symbol} (${expiredPos.side}) closed @ ${fmtPx(markPx)} \u2014 ${reason}`
+    });
+    if (tgCfg.enabled && tgCfg.sendTpSlUpdates) {
+      const formatted = formatScannerChannelSignalHtml({
+        stage: "EXPIRED",
+        position: expiredPos,
+        config: cfg,
+        triggerPrice: markPx,
+        pnlUsd: netPnl,
+        channelInviteLink: tgCfg.channelInviteLink,
+        triggeredAtIso: nowIso,
+        scoreboard: buildScoreboardFromTrades(
+          [...newTrades, ...state.trades || []],
+          nextWins,
+          nextLosses,
+          cfg
+        )
+      });
+      pendingTelegramSignals.push({
+        id: makeId("tg_sig"),
+        stage: "EXPIRED",
+        symbol: expiredPos.symbol,
+        side: expiredPos.side,
+        htmlMessage: formatted.htmlMessage,
+        plainPreview: formatted.plainPreview
+      });
+    }
+    changed = true;
+  };
+  let nextTrackedSignals = [];
+  for (const sigPos of prevTracked) {
+    const openedMs = Date.parse(sigPos.openedAt || "");
+    if (Number.isFinite(openedMs) && nowMs - openedMs >= MAX_TRACKED_SIGNAL_AGE_MS) {
+      recordExpiredSignal(sigPos, "72h Watch Window Expired");
+    } else {
+      nextTrackedSignals.push(sigPos);
+    }
+  }
+  const evaluateTrackedPosition = (inputPos, isPrimaryActive) => {
+    let workingPos = { ...inputPos };
+    const currentPrice = findPrice(workingPos.symbol);
+    if (!(currentPrice > 0)) {
+      return workingPos;
+    }
+    const isLong = workingPos.side === "LONG";
+    const dir = isLong ? 1 : -1;
+    workingPos.bestPrice = isLong ? Math.max(workingPos.bestPrice, currentPrice) : Math.min(workingPos.bestPrice, currentPrice);
+    const closeFull = (stage, reason) => {
+      if (!workingPos) return;
+      let execPx = isLong ? roundPx2(currentPrice * (1 - SLIPPAGE_RATE), currentPrice) : roundPx2(currentPrice * (1 + SLIPPAGE_RATE), currentPrice);
+      let spreadPercent;
+      let slippagePercent;
+      if (workingPos.marketType === "SPOT") {
+        const spotFill = resolveSpotMarketFill(
+          workingPos.symbol,
+          isLong ? "SELL" : "BUY",
+          workingPos.quantity,
+          currentPrice
+        );
+        if (!spotFill.ok) {
+          if (isPrimaryActive) {
+            newLogs.push({
+              id: makeId("sc_ob_warn"),
+              timestamp: nowIso,
+              level: "WARN",
+              message: `\u26A0\uFE0F [SPOT ORDER BOOK WAIT] ${spotFill.reason || `Skipped ${stage} exit without live Spot depth`}`
+            });
+            changed = true;
+          }
+          return;
+        }
+        execPx = spotFill.execPx;
+        spreadPercent = spotFill.spreadPercent;
+        slippagePercent = spotFill.slippagePercent;
+      }
+      const exitNotional = roundDec2(execPx * workingPos.quantity, 2);
+      const exitFee = roundDec2(exitNotional * FEE_RATE2, 4);
+      const rawPnl = dir * workingPos.quantity * (execPx - workingPos.entryPrice);
+      const netPnl = roundDec2(rawPnl - workingPos.entryFee - exitFee, 2);
+      const effectiveNetPnl = isPaper ? Math.max(-roundDec2(workingPos.marginUsed, 2), netPnl) : netPnl;
+      const outcome = effectiveNetPnl >= 0 ? "WIN" : "LOSS";
+      if (isPrimaryActive && isPaper) {
+        nextPaperBal = roundDec2(nextPaperBal + Math.max(0, workingPos.marginUsed + effectiveNetPnl), 2);
+      }
+      if (isPrimaryActive && !isSignalOnly) {
+        nextRealizedPnl = roundDec2(nextRealizedPnl + effectiveNetPnl, 2);
+      }
+      if (effectiveNetPnl >= 0) nextWins += 1;
+      else nextLosses += 1;
+      newTrades.push({
+        id: makeId("sc_tr"),
+        timestamp: nowIso,
+        symbol: workingPos.symbol,
+        marketType: workingPos.marketType,
+        side: workingPos.side,
+        stage,
+        price: execPx,
+        quantity: isSignalOnly ? 0 : workingPos.quantity,
+        notionalUsd: isSignalOnly ? 0 : exitNotional,
+        feeUsd: isSignalOnly ? 0 : roundDec2(exitFee, 2),
+        pnlUsd: isSignalOnly ? 0 : effectiveNetPnl,
+        outcome,
+        reason: isSignalOnly ? `[SIGNAL ONLY] ${reason}` : reason,
+        mode: cfg.mode,
+        venue: venueLabel,
+        positionId: workingPos.id,
+        entryPrice: workingPos.entryPrice,
+        tp1Price: workingPos.tp1Price,
+        tp2Price: workingPos.tp2Price,
+        tp3Price: workingPos.tp3Price,
+        stopLossPrice: workingPos.stopLossPrice,
+        leverage: workingPos.leverage,
+        scanScore: workingPos.scanScore,
+        ...spreadPercent !== void 0 ? { spreadPercent } : {},
+        ...slippagePercent !== void 0 ? { slippagePercent } : {}
+      });
+      newLogs.push({
+        id: makeId("sc_log"),
+        timestamp: nowIso,
+        level: effectiveNetPnl >= 0 ? "SUCCESS" : "WARN",
+        message: isSignalOnly ? `\u{1F4E2} [${stage} SIGNAL] ${workingPos.symbol} (${workingPos.side}) @ ${fmtPx(execPx)}` : `[${stage}] ${workingPos.symbol} (${workingPos.side}) @ ${fmtPx(execPx)} \xB7 Net ${effectiveNetPnl >= 0 ? "+" : "-"}$${Math.abs(effectiveNetPnl).toFixed(2)}`
+      });
+      if (tgCfg.enabled && tgCfg.sendTpSlUpdates) {
+        const formatted = formatScannerChannelSignalHtml({
+          stage,
+          position: workingPos,
+          config: cfg,
+          triggerPrice: execPx,
+          pnlUsd: effectiveNetPnl,
+          channelInviteLink: tgCfg.channelInviteLink,
+          triggeredAtIso: nowIso,
+          scoreboard: buildScoreboardFromTrades(
+            [...newTrades, ...state.trades || []],
+            nextWins,
+            nextLosses,
+            cfg
+          )
+        });
+        pendingTelegramSignals.push({
+          id: makeId("tg_sig"),
+          stage,
+          symbol: workingPos.symbol,
+          side: workingPos.side,
+          htmlMessage: formatted.htmlMessage,
+          plainPreview: formatted.plainPreview
+        });
+      }
+      if (isPrimaryActive && isRealExchange) {
+        pendingRealOrders.push({
+          stage,
+          symbol: workingPos.symbol,
+          side: isLong ? "SELL" : "BUY",
+          marketType: workingPos.marketType,
+          quantity: workingPos.quantity,
+          leverage: workingPos.leverage,
+          reduceOnly: workingPos.marketType === "FUTURES",
+          positionSide: workingPos.marketType === "FUTURES" ? workingPos.side : void 0
+        });
+      }
+      workingPos = null;
+      if (isPrimaryActive) {
+        nextLastClosedAtMs = nowMs;
+        if (!cfg.autoContinueNextCoin) {
+          nextStatus = "PAUSED";
+        }
+      }
+      changed = true;
+    };
+    const closePartial = (targetQty, stage, reason) => {
+      if (!workingPos || workingPos.quantity <= EPS) return;
+      const dec = qtyDecimals(currentPrice);
+      const closeQty = Math.min(workingPos.quantity, Number(Math.max(0, targetQty).toFixed(Math.max(2, dec))));
+      const remaining = Number((workingPos.quantity - closeQty).toFixed(8));
+      if (closeQty <= EPS || remaining <= EPS || !isSignalOnly && remaining * currentPrice < 10) {
+        closeFull("TP3", `${reason} (Full Close)`);
+        return;
+      }
+      const ratio = Math.min(1, closeQty / workingPos.quantity);
+      const releasedMargin = roundDec2(workingPos.marginUsed * ratio, 2);
+      const allocEntryFee = roundDec2(workingPos.entryFee * ratio, 4);
+      let execPx = isLong ? roundPx2(currentPrice * (1 - SLIPPAGE_RATE), currentPrice) : roundPx2(currentPrice * (1 + SLIPPAGE_RATE), currentPrice);
+      let spreadPercent;
+      let slippagePercent;
+      if (workingPos.marketType === "SPOT") {
+        const spotFill = resolveSpotMarketFill(
+          workingPos.symbol,
+          isLong ? "SELL" : "BUY",
+          closeQty,
+          currentPrice
+        );
+        if (!spotFill.ok) {
+          if (isPrimaryActive) {
+            newLogs.push({
+              id: makeId("sc_ob_warn"),
+              timestamp: nowIso,
+              level: "WARN",
+              message: `\u26A0\uFE0F [SPOT ORDER BOOK WAIT] ${spotFill.reason || `Skipped ${stage} partial exit without live Spot depth`}`
+            });
+            changed = true;
+          }
+          return;
+        }
+        execPx = spotFill.execPx;
+        spreadPercent = spotFill.spreadPercent;
+        slippagePercent = spotFill.slippagePercent;
+      }
+      const exitNotional = roundDec2(execPx * closeQty, 2);
+      const exitFee = roundDec2(exitNotional * FEE_RATE2, 4);
+      const rawPnl = dir * closeQty * (execPx - workingPos.entryPrice);
+      const netPnl = roundDec2(rawPnl - allocEntryFee - exitFee, 2);
+      const effectiveNetPnl = isPaper ? Math.max(-releasedMargin, netPnl) : netPnl;
+      if (isPrimaryActive && isPaper) {
+        nextPaperBal = roundDec2(nextPaperBal + Math.max(0, releasedMargin + effectiveNetPnl), 2);
+      }
+      if (isPrimaryActive && !isSignalOnly) {
+        nextRealizedPnl = roundDec2(nextRealizedPnl + effectiveNetPnl, 2);
+      }
+      if (effectiveNetPnl >= 0) nextWins += 1;
+      else nextLosses += 1;
+      newTrades.push({
+        id: makeId("sc_tr"),
+        timestamp: nowIso,
+        symbol: workingPos.symbol,
+        marketType: workingPos.marketType,
+        side: workingPos.side,
+        stage,
+        price: execPx,
+        quantity: isSignalOnly ? 0 : closeQty,
+        notionalUsd: isSignalOnly ? 0 : exitNotional,
+        feeUsd: isSignalOnly ? 0 : roundDec2(exitFee, 2),
+        pnlUsd: isSignalOnly ? 0 : effectiveNetPnl,
+        outcome: effectiveNetPnl >= 0 ? "WIN" : "LOSS",
+        reason: isSignalOnly ? `[SIGNAL ONLY] ${reason}` : reason,
+        mode: cfg.mode,
+        venue: venueLabel,
+        positionId: workingPos.id,
+        entryPrice: workingPos.entryPrice,
+        tp1Price: workingPos.tp1Price,
+        tp2Price: workingPos.tp2Price,
+        tp3Price: workingPos.tp3Price,
+        stopLossPrice: workingPos.stopLossPrice,
+        leverage: workingPos.leverage,
+        scanScore: workingPos.scanScore,
+        ...spreadPercent !== void 0 ? { spreadPercent } : {},
+        ...slippagePercent !== void 0 ? { slippagePercent } : {}
+      });
+      newLogs.push({
+        id: makeId("sc_log"),
+        timestamp: nowIso,
+        level: "SUCCESS",
+        message: isSignalOnly ? `\u{1F4E2} [${stage} SIGNAL] ${workingPos.symbol} reached ${fmtPx(execPx)}` : `[${stage} HIT] ${workingPos.symbol} closed ${closeQty} @ ${fmtPx(execPx)} \xB7 ${effectiveNetPnl >= 0 ? "+" : "-"}$${Math.abs(effectiveNetPnl).toFixed(2)}`
+      });
+      if (isPrimaryActive && isRealExchange) {
+        pendingRealOrders.push({
+          stage,
+          symbol: workingPos.symbol,
+          side: isLong ? "SELL" : "BUY",
+          marketType: workingPos.marketType,
+          quantity: closeQty,
+          leverage: workingPos.leverage,
+          reduceOnly: workingPos.marketType === "FUTURES",
+          positionSide: workingPos.marketType === "FUTURES" ? workingPos.side : void 0
+        });
+      }
+      workingPos = {
+        ...workingPos,
+        quantity: remaining,
+        marginUsed: Math.max(0, roundDec2(workingPos.marginUsed - releasedMargin, 2)),
+        entryFee: Math.max(0, roundDec2(workingPos.entryFee - allocEntryFee, 4))
+      };
+      if (tgCfg.enabled && tgCfg.sendTpSlUpdates) {
+        const previewPos = {
+          ...workingPos,
+          stopLossPrice: stage === "TP1" && cfg.moveSlToBeOnTp1 ? roundPx2(
+            workingPos.entryPrice * (1 + (isLong ? 1 : -1) * (FEE_RATE2 * 2 + SLIPPAGE_RATE * 2 + 1e-3)),
+            currentPrice
+          ) : stage === "TP2" && cfg.moveSlToTp1OnTp2 ? workingPos.tp1Price : workingPos.stopLossPrice
+        };
+        const formatted = formatScannerChannelSignalHtml({
+          stage,
+          position: previewPos,
+          config: cfg,
+          triggerPrice: execPx,
+          pnlUsd: effectiveNetPnl,
+          channelInviteLink: tgCfg.channelInviteLink,
+          triggeredAtIso: nowIso,
+          scoreboard: buildScoreboardFromTrades(
+            [...newTrades, ...state.trades || []],
+            nextWins,
+            nextLosses,
+            cfg
+          )
+        });
+        pendingTelegramSignals.push({
+          id: makeId("tg_sig"),
+          stage,
+          symbol: workingPos.symbol,
+          side: workingPos.side,
+          htmlMessage: formatted.htmlMessage,
+          plainPreview: formatted.plainPreview
+        });
+      }
+      changed = true;
+    };
+    const hitSl = isLong ? currentPrice <= workingPos.stopLossPrice : currentPrice >= workingPos.stopLossPrice;
+    const hitTp3 = isLong ? currentPrice >= workingPos.tp3Price : currentPrice <= workingPos.tp3Price;
+    const hitTp2 = isLong ? currentPrice >= workingPos.tp2Price : currentPrice <= workingPos.tp2Price;
+    const hitTp1 = isLong ? currentPrice >= workingPos.tp1Price : currentPrice <= workingPos.tp1Price;
+    if (hitSl) {
+      const isProtectedSl = workingPos.tp1Hit && cfg.moveSlToBeOnTp1;
+      closeFull(
+        isProtectedSl ? "BREAKEVEN_SL" : "STOP_LOSS",
+        workingPos.tp2Hit && cfg.moveSlToTp1OnTp2 ? `Protected SL @ TP1 (${fmtPx(workingPos.stopLossPrice)})` : isProtectedSl ? `Protected SL Exit (${fmtPx(workingPos.stopLossPrice)})` : `Stop-Loss triggered (-${cfg.stopLossPercent}%)`
+      );
+    } else if (hitTp3) {
+      closeFull("TP3", `TP3 Final Target (+${cfg.tp3Percent}%)`);
+    } else {
+      if (!workingPos.tp1Hit && hitTp1) {
+        const qty1 = workingPos.initialQuantity * (Math.max(10, Math.min(80, cfg.tp1ClosePercent)) / 100);
+        closePartial(qty1, "TP1", `TP1 Target (+${cfg.tp1Percent}%)`);
+        if (workingPos) {
+          workingPos.tp1Hit = true;
+          if (cfg.moveSlToBeOnTp1) {
+            const feeBuffer = FEE_RATE2 * 2 + SLIPPAGE_RATE * 2 + 1e-3;
+            const bePx = isLong ? roundPx2(workingPos.entryPrice * (1 + feeBuffer), currentPrice) : roundPx2(workingPos.entryPrice * (1 - feeBuffer), currentPrice);
+            workingPos.stopLossPrice = isLong ? Math.max(workingPos.stopLossPrice, bePx) : Math.min(workingPos.stopLossPrice, bePx);
+            newLogs.push({
+              id: makeId("sc_log"),
+              timestamp: nowIso,
+              level: "INFO",
+              message: `${workingPos.symbol} SL moved to Breakeven (${fmtPx(workingPos.stopLossPrice)}) after TP1`
+            });
+          }
+          changed = true;
+        }
+      }
+      if (workingPos && !workingPos.tp2Hit && hitTp2) {
+        const qty2 = workingPos.initialQuantity * (Math.max(10, Math.min(80, cfg.tp2ClosePercent)) / 100);
+        const lockTp1Px = workingPos.tp1Price;
+        closePartial(qty2, "TP2", `TP2 Target (+${cfg.tp2Percent}%)`);
+        if (workingPos) {
+          workingPos.tp2Hit = true;
+          if (cfg.moveSlToTp1OnTp2) {
+            workingPos.stopLossPrice = isLong ? Math.max(workingPos.stopLossPrice, lockTp1Px) : Math.min(workingPos.stopLossPrice, lockTp1Px);
+            newLogs.push({
+              id: makeId("sc_log"),
+              timestamp: nowIso,
+              level: "INFO",
+              message: `${workingPos.symbol} SL locked at TP1 (${fmtPx(workingPos.stopLossPrice)}) after TP2`
+            });
+          }
+          changed = true;
+        }
+      }
+    }
+    return workingPos;
+  };
+  if (nextPos) {
+    nextPos = evaluateTrackedPosition(nextPos, true);
+  }
+  if (nextTrackedSignals.length > 0) {
+    const updatedTracked = [];
+    for (const trackedPos of nextTrackedSignals) {
+      const nextTracked = evaluateTrackedPosition(trackedPos, false);
+      if (nextTracked) {
+        updatedTracked.push(nextTracked);
+      }
+    }
+    nextTrackedSignals = updatedTracked;
+  }
+  const signalCadenceMs = Math.max(0, Number(cfg.signalCadenceMinutes ?? 35)) * 6e4;
+  if (isSignalOnly && nextPos && nextStatus === "RUNNING" && cfg.autoContinueNextCoin && signalCadenceMs > 0 && typeof nextLastSignalEntryAtMs === "number" && nowMs - nextLastSignalEntryAtMs >= signalCadenceMs) {
+    const checkPool = candidates.length > 0 ? candidates : scoreLocalTickersForScanner(tickers, cfg);
+    const hasReadyCandidate = checkPool.some((c) => c.score >= cfg.minScannerScore);
+    if (hasReadyCandidate) {
+      const rotatedPos = nextPos;
+      const combined = [
+        rotatedPos,
+        ...nextTrackedSignals.filter((s) => s.id !== rotatedPos.id)
+      ];
+      if (combined.length > MAX_TRACKED_SIGNALS) {
+        const overflow = combined.slice(MAX_TRACKED_SIGNALS);
+        for (const extraPos of overflow) {
+          recordExpiredSignal(extraPos, `Max Concurrent Watch Limit (${MAX_TRACKED_SIGNALS}) Reached`);
+        }
+      }
+      nextTrackedSignals = combined.slice(0, MAX_TRACKED_SIGNALS);
+      newLogs.push({
+        id: makeId("sc_rot"),
+        timestamp: nowIso,
+        level: "INFO",
+        message: rotatedPos.tp1Hit ? `\u23F1\uFE0F Signal cadence (${cfg.signalCadenceMinutes}m) reached \u2014 rotating to next setup while still tracking ${rotatedPos.symbol} for TP2/TP3/SL.` : `\u23F1\uFE0F Signal cadence (${cfg.signalCadenceMinutes}m) reached \u2014 rotating to next top setup while still tracking ${rotatedPos.symbol} for TP1/TP2/TP3/SL.`
+      });
+      nextPos = null;
+      changed = true;
+    }
+  }
+  if (!nextPos && nextStatus === "RUNNING") {
+    const inCloseCooldown = typeof nextLastClosedAtMs === "number" && cfg.cooldownMs > 0 && nowMs - nextLastClosedAtMs < cfg.cooldownMs;
+    const inSignalRateGuard = isSignalOnly && typeof nextLastSignalEntryAtMs === "number" && signalCadenceMs > 0 && nowMs - nextLastSignalEntryAtMs < signalCadenceMs;
+    if (!inCloseCooldown && !inSignalRateGuard) {
+      const pool = candidates.length > 0 ? candidates : scoreLocalTickersForScanner(tickers, cfg);
+      const trackedSymbols = new Set(nextTrackedSignals.map((s) => s.symbol));
+      const chosen = cfg.autoPickTopCoin ? pool.find(
+        (c) => c.score >= cfg.minScannerScore && c.symbol !== nextLastSignalSymbol && !trackedSymbols.has(c.symbol)
+      ) || pool.find((c) => c.score >= cfg.minScannerScore && c.symbol !== nextLastSignalSymbol) || pool.find((c) => c.score >= cfg.minScannerScore) : pool.find((c) => c.symbol === cfg.selectedSymbol) || (() => {
+        const p = findPrice(cfg.selectedSymbol);
+        if (!(p > 0)) return void 0;
+        return {
+          symbol: cfg.selectedSymbol,
+          price: p,
+          change24h: 0,
+          volatilityPct: 3,
+          volume24h: 0,
+          rangePositionPct: 50,
+          score: 70,
+          recommendedSide: cfg.marketType === "SPOT" ? "LONG" : cfg.sidePreference === "SHORT" ? "SHORT" : "LONG",
+          reason: "Manual Coin Selection",
+          source: "MANUAL"
+        };
+      })();
+      if (chosen) {
+        const markPx = findPrice(chosen.symbol) || chosen.price;
+        const margin = Math.max(10, cfg.investmentUsd);
+        const canAfford = !isPaper || nextPaperBal >= margin;
+        if (markPx > 0 && canAfford) {
+          const side = cfg.marketType === "SPOT" ? "LONG" : cfg.sidePreference === "AUTO" ? chosen.recommendedSide : cfg.sidePreference;
+          const lev = cfg.marketType === "FUTURES" ? Math.max(1, Math.min(10, cfg.leverage)) : 1;
+          const notional = roundDec2(margin * lev, 2);
+          const initDec = qtyDecimals(markPx);
+          const initEstQty = Number((notional / markPx).toFixed(Math.max(2, initDec)));
+          let execPx = side === "LONG" ? roundPx2(markPx * (1 + SLIPPAGE_RATE), markPx) : roundPx2(markPx * (1 - SLIPPAGE_RATE), markPx);
+          let entrySpreadPercent;
+          let entrySlippagePercent;
+          let spotBookBlockedReason;
+          if (cfg.marketType === "SPOT") {
+            const spotEntry = resolveSpotMarketFill(chosen.symbol, "BUY", Math.max(initEstQty, 1e-4), markPx);
+            if (!spotEntry.ok) {
+              spotBookBlockedReason = spotEntry.reason || `Unavailable Binance Spot order book for ${chosen.symbol}`;
+            } else {
+              execPx = spotEntry.execPx;
+              entrySpreadPercent = spotEntry.spreadPercent;
+              entrySlippagePercent = spotEntry.slippagePercent;
+            }
+          }
+          const dec = qtyDecimals(execPx || markPx);
+          const qty = !spotBookBlockedReason && execPx > 0 ? Number((notional / execPx).toFixed(Math.max(2, dec))) : 0;
+          const entryFee = roundDec2(notional * FEE_RATE2, 4);
+          if (spotBookBlockedReason) {
+            newLogs.push({
+              id: makeId("sc_ob_skip"),
+              timestamp: nowIso,
+              level: "WARN",
+              message: `\u26A0\uFE0F [SPOT ORDER BOOK REJECTED] ${spotBookBlockedReason}`
+            });
+            changed = true;
+          } else if (qty > EPS) {
+            const targets = calculateScannerTargets({
+              entryPrice: execPx,
+              side,
+              marketType: cfg.marketType,
+              leverage: lev,
+              tp1Percent: cfg.tp1Percent,
+              tp2Percent: cfg.tp2Percent,
+              tp3Percent: cfg.tp3Percent,
+              stopLossPercent: cfg.stopLossPercent
+            });
+            if (isPaper) {
+              nextPaperBal = roundDec2(Math.max(0, nextPaperBal - margin), 2);
+            }
+            nextPos = {
+              id: makeId("sc_pos"),
+              symbol: chosen.symbol,
+              marketType: cfg.marketType,
+              side,
+              leverage: lev,
+              entryPrice: execPx,
+              quantity: qty,
+              initialQuantity: qty,
+              marginUsed: margin,
+              initialMarginUsed: margin,
+              entryFee,
+              tp1Price: targets.tp1Price,
+              tp2Price: targets.tp2Price,
+              tp3Price: targets.tp3Price,
+              stopLossPrice: targets.stopLossPrice,
+              tp1Hit: false,
+              tp2Hit: false,
+              bestPrice: execPx,
+              openedAt: nowIso,
+              scanScore: chosen.score,
+              scanReason: chosen.reason
+            };
+            newTrades.push({
+              id: makeId("sc_tr"),
+              timestamp: nowIso,
+              symbol: chosen.symbol,
+              marketType: cfg.marketType,
+              side,
+              stage: "ENTRY",
+              price: execPx,
+              quantity: isSignalOnly ? 0 : qty,
+              notionalUsd: isSignalOnly ? 0 : notional,
+              feeUsd: isSignalOnly ? 0 : roundDec2(entryFee, 2),
+              pnlUsd: 0,
+              reason: isSignalOnly ? `[SIGNAL ONLY \xB7 NO TRADE] Score ${chosen.score} \xB7 ${chosen.reason}` : `Scanner Score ${chosen.score} \xB7 ${chosen.reason}`,
+              mode: cfg.mode,
+              venue: venueLabel,
+              positionId: nextPos.id,
+              entryPrice: execPx,
+              tp1Price: targets.tp1Price,
+              tp2Price: targets.tp2Price,
+              tp3Price: targets.tp3Price,
+              stopLossPrice: targets.stopLossPrice,
+              leverage: lev,
+              scanScore: chosen.score,
+              ...entrySpreadPercent !== void 0 ? { spreadPercent: entrySpreadPercent } : {},
+              ...entrySlippagePercent !== void 0 ? { slippagePercent: entrySlippagePercent } : {}
+            });
+            newLogs.push({
+              id: makeId("sc_log"),
+              timestamp: nowIso,
+              level: "INFO",
+              message: isSignalOnly ? `\u{1F4E2} [CHANNEL SIGNAL] ${chosen.symbol} ${lev}x ${side} @ ${fmtPx(execPx)} | TP1 ${fmtPx(targets.tp1Price)} \xB7 TP2 ${fmtPx(targets.tp2Price)} \xB7 TP3 ${fmtPx(targets.tp3Price)} \xB7 SL ${fmtPx(targets.stopLossPrice)} (No Trade Executed)` : `[ENTRY] ${chosen.symbol} ${lev}x ${side} @ ${fmtPx(execPx)} | TP1 ${fmtPx(targets.tp1Price)} \xB7 TP2 ${fmtPx(targets.tp2Price)} \xB7 TP3 ${fmtPx(targets.tp3Price)} \xB7 SL ${fmtPx(targets.stopLossPrice)}`
+            });
+            if (tgCfg.enabled && tgCfg.sendEntrySignals) {
+              const formatted = formatScannerChannelSignalHtml({
+                stage: "ENTRY",
+                position: nextPos,
+                config: cfg,
+                channelInviteLink: tgCfg.channelInviteLink
+              });
+              pendingTelegramSignals.push({
+                id: makeId("tg_sig"),
+                stage: "ENTRY",
+                symbol: chosen.symbol,
+                side,
+                htmlMessage: formatted.htmlMessage,
+                plainPreview: formatted.plainPreview
+              });
+            }
+            if (isRealExchange) {
+              pendingRealOrders.push({
+                stage: "ENTRY",
+                symbol: chosen.symbol,
+                side: side === "LONG" ? "BUY" : "SELL",
+                marketType: cfg.marketType,
+                quantity: qty,
+                quoteOrderQty: cfg.marketType === "SPOT" ? margin : void 0,
+                leverage: lev,
+                positionSide: cfg.marketType === "FUTURES" ? side : void 0
+              });
+            }
+            nextLastSignalEntryAtMs = nowMs;
+            nextLastSignalSymbol = chosen.symbol;
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+  const trackedBestChanged = nextTrackedSignals.some(
+    (s, idx) => s.bestPrice !== prevTracked[idx]?.bestPrice
+  );
+  if (!changed && !trackedBestChanged && nextPos?.bestPrice === state.activePosition?.bestPrice) {
+    return {
+      updatedState: state,
+      changed: false,
+      pendingRealOrders: [],
+      pendingTelegramSignals: []
+    };
+  }
+  return {
+    changed: true,
+    pendingRealOrders,
+    pendingTelegramSignals,
+    updatedState: {
+      ...state,
+      status: nextStatus,
+      paperBalanceUsd: nextPaperBal,
+      realizedPnlUsd: nextRealizedPnl,
+      winCount: nextWins,
+      lossCount: nextLosses,
+      signalsSentCount: (state.signalsSentCount || 0) + pendingTelegramSignals.length,
+      lastClosedAtMs: nextLastClosedAtMs,
+      lastSignalEntryAtMs: nextLastSignalEntryAtMs,
+      lastSignalSymbol: nextLastSignalSymbol,
+      activePosition: nextPos,
+      trackedSignals: nextTrackedSignals,
+      trades: [...newTrades, ...state.trades || []].slice(0, 1e3),
+      logs: [...newLogs, ...state.logs || []].slice(0, 80)
+    }
+  };
+}
 
 // src/services/serverAutoRunnerEngine.ts
 var CLIENT_TAKEOVER_STALE_MS = 15e3;
@@ -6801,21 +9669,186 @@ function isValidRunnerUid(uid) {
   return typeof uid === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(uid);
 }
 function getBalanceForMode(prof, targetMode) {
-  if (targetMode === "LIVE") return prof.liveBalance ?? 12500;
-  if (targetMode === "DEMO") return prof.demoBalance ?? 32450.2;
+  if (targetMode === "LIVE") return prof.liveBalance ?? 0;
+  if (targetMode === "DEMO") return prof.demoBalance ?? 0;
   return prof.paperBalance;
 }
 function ensureModeWallet(prof, targetMode, currentBots = [], currentOrders = []) {
   const currentBal = getBalanceForMode(prof, targetMode);
   const initialDeposit = targetMode === "PAPER" ? prof.initialPaperBalance ?? currentBal : currentBal;
-  const holdings = prof.spotHoldings?.[targetMode] ?? reconstructSpotHoldingsFromOrders(currentOrders, currentBots, targetMode);
-  return bootstrapWalletAccount({
+  const explicitHoldings = prof.spotHoldings?.[targetMode];
+  const holdings = explicitHoldings !== void 0 ? explicitHoldings : reconstructSpotHoldingsFromOrders(currentOrders, currentBots, targetMode);
+  const bootstrapped = bootstrapWalletAccount({
     existingWallet: prof.wallets?.[targetMode],
     mode: targetMode,
     currentBalance: currentBal,
     initialDeposit,
     existingHoldings: holdings
   });
+  const withHoldings = reconcileSpotWalletWithOpenBots(bootstrapped, currentBots);
+  return targetMode === "PAPER" ? reconcileMissingSpotBuyFillEntries(withHoldings, currentBots, currentOrders) : withHoldings;
+}
+function sanitizeUntouchedDemoLiveDummyBalances(params) {
+  const { profile, bots = [], orders = [], exchangeKeys = [] } = params;
+  const keys = Array.isArray(exchangeKeys) ? exchangeKeys : [];
+  const botList = Array.isArray(bots) ? bots : [];
+  const orderList = Array.isArray(orders) ? orders : [];
+  const hasRealDemoKey = keys.some((k) => hasRealExchangeCredentials(k) && Boolean(k.isTestnet));
+  const hasRealLiveKey = keys.some((k) => hasRealExchangeCredentials(k) && !Boolean(k.isTestnet));
+  const hasDemoActivity = botList.some((b) => b.mode === "DEMO") || orderList.some((o) => o.mode === "DEMO");
+  const hasLiveActivity = botList.some((b) => b.mode === "LIVE") || orderList.some((o) => o.mode === "LIVE");
+  let changed = false;
+  const nextProfile = { ...profile || {} };
+  const nextWallets = nextProfile.wallets ? { ...nextProfile.wallets } : void 0;
+  const nextHoldings = nextProfile.spotHoldings ? { ...nextProfile.spotHoldings } : void 0;
+  if (!hasRealDemoKey && !hasDemoActivity) {
+    if (nextProfile.demoBalance === 32450.2 || nextProfile.demoBalance === 5e4) {
+      nextProfile.demoBalance = 0;
+      changed = true;
+    }
+    if (nextWallets && nextWallets.DEMO) {
+      delete nextWallets.DEMO;
+      changed = true;
+    }
+    if (nextHoldings && nextHoldings.DEMO) {
+      delete nextHoldings.DEMO;
+      changed = true;
+    }
+  }
+  if (!hasRealLiveKey && !hasLiveActivity) {
+    if (nextProfile.liveBalance === 12500 || nextProfile.liveBalance === 5e4) {
+      nextProfile.liveBalance = 0;
+      changed = true;
+    }
+    if (nextWallets && nextWallets.LIVE) {
+      delete nextWallets.LIVE;
+      changed = true;
+    }
+    if (nextHoldings && nextHoldings.LIVE) {
+      delete nextHoldings.LIVE;
+      changed = true;
+    }
+  }
+  if (!changed) {
+    return { profile, changed: false };
+  }
+  if (nextWallets) nextProfile.wallets = nextWallets;
+  if (nextHoldings) nextProfile.spotHoldings = nextHoldings;
+  return { profile: nextProfile, changed: true };
+}
+function prunePhantomCircuitBreakerAutoSpawns(params) {
+  const bots = Array.isArray(params.bots) ? params.bots : [];
+  if (bots.length === 0) {
+    return {
+      bots,
+      deletedBotIds: Array.isArray(params.deletedBotIds) ? params.deletedBotIds : [],
+      prunedCount: 0
+    };
+  }
+  const rawTrippedAt = String(params.protection?.trippedAt || "").trim();
+  const hasIsoTrippedAt = Boolean(params.protection?.isCircuitBreakerTripped) && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(rawTrippedAt);
+  const trippedMs = hasIsoTrippedAt ? Date.parse(rawTrippedAt) : Number.NaN;
+  const isZeroTradeCbServerAutoBot = (b) => Boolean(b?.id) && (b.id.startsWith("bot_auto_srv_") || b.id.startsWith("bot_autofut_srv_")) && b.status === "PAUSED" && b.pausedBy === "CIRCUIT_BREAKER" && (b.tradesExecuted || 0) === 0 && (b.winCount || 0) === 0 && (b.lossCount || 0) === 0 && !b.openPosition && !b.futuresPosition && !(b.activeGridOrders || []).some((o) => o.status === "OPEN");
+  const seenKeys = /* @__PURE__ */ new Set();
+  for (const b of bots) {
+    if (!b?.id || isZeroTradeCbServerAutoBot(b)) continue;
+    const mode = b.mode || "PAPER";
+    const strat = b.strategy === "FUTURES_GRID" ? "FUT" : "SPOT";
+    seenKeys.add(`${mode}|${strat}|${String(b.pair || "").toUpperCase()}`);
+  }
+  const nextBots = [];
+  const prunedIds = [];
+  for (const b of bots) {
+    if (!b?.id) continue;
+    if (!isZeroTradeCbServerAutoBot(b)) {
+      nextBots.push(b);
+      continue;
+    }
+    const createdMs = Date.parse(b.createdTime || "");
+    const spawnedAfterTrip = Number.isFinite(trippedMs) && Number.isFinite(createdMs) && createdMs > trippedMs;
+    const mode = b.mode || "PAPER";
+    const strat = b.strategy === "FUTURES_GRID" ? "FUT" : "SPOT";
+    const pairKey = `${mode}|${strat}|${String(b.pair || "").toUpperCase()}`;
+    if (spawnedAfterTrip || seenKeys.has(pairKey)) {
+      prunedIds.push(b.id);
+      continue;
+    }
+    seenKeys.add(pairKey);
+    nextBots.push(b);
+  }
+  if (prunedIds.length === 0) {
+    return {
+      bots,
+      deletedBotIds: Array.isArray(params.deletedBotIds) ? params.deletedBotIds : [],
+      prunedCount: 0
+    };
+  }
+  const deletedSet = new Set(params.deletedBotIds || []);
+  for (const id of prunedIds) deletedSet.add(id);
+  return {
+    bots: nextBots,
+    deletedBotIds: Array.from(deletedSet).slice(-500),
+    prunedCount: prunedIds.length
+  };
+}
+function reconcileRunnerSessionState(session) {
+  const phantomPruned = prunePhantomCircuitBreakerAutoSpawns({
+    bots: session.bots || [],
+    protection: session.profile?.dailyLossProtection,
+    deletedBotIds: session.deletedBotIds
+  });
+  const futRec = reconcileFuturesPaperPortfolio({
+    bots: phantomPruned.bots,
+    orders: session.orders || [],
+    profile: session.profile || {}
+  });
+  const dummyClean = sanitizeUntouchedDemoLiveDummyBalances({
+    profile: session.profile || {},
+    bots: futRec.bots,
+    orders: futRec.orders,
+    exchangeKeys: session.exchangeKeys || []
+  });
+  const baseProfile = {
+    ...dummyClean.profile,
+    futuresPaperBalance: futRec.futuresPaperBalance,
+    futuresPaperInitialBalance: futRec.futuresPaperInitialBalance
+  };
+  const prevWallet = baseProfile.wallets?.PAPER;
+  const reconciledPaperWallet = ensureModeWallet(
+    baseProfile,
+    "PAPER",
+    futRec.bots,
+    futRec.orders
+  );
+  const spotWalletChanged = !prevWallet || Math.abs((prevWallet.availableUsdt ?? 0) - (reconciledPaperWallet.availableUsdt ?? 0)) > 9e-3 || Math.abs((prevWallet.reservedUsdt ?? 0) - (reconciledPaperWallet.reservedUsdt ?? 0)) > 9e-3 || (reconciledPaperWallet.ledger?.length || 0) !== (prevWallet.ledger?.length || 0) || JSON.stringify(prevWallet.holdings || {}) !== JSON.stringify(reconciledPaperWallet.holdings || {});
+  const syncedPaperBal = roundDec(reconciledPaperWallet.availableUsdt, 2);
+  const paperBalChanged = Math.abs((baseProfile.paperBalance ?? 0) - syncedPaperBal) > 9e-3;
+  const futInitialMissing = typeof session.profile?.futuresPaperInitialBalance !== "number";
+  const changed = phantomPruned.prunedCount > 0 || futRec.changed || dummyClean.changed || spotWalletChanged || paperBalChanged || futInitialMissing;
+  if (!changed) {
+    return { session, changed: false };
+  }
+  return {
+    session: {
+      ...session,
+      bots: futRec.bots,
+      orders: futRec.orders,
+      ...phantomPruned.prunedCount > 0 ? { deletedBotIds: phantomPruned.deletedBotIds } : {},
+      profile: {
+        ...baseProfile,
+        paperBalance: syncedPaperBal,
+        wallets: {
+          ...baseProfile.wallets || {},
+          PAPER: reconciledPaperWallet
+        },
+        spotHoldings: {
+          ...baseProfile.spotHoldings || {},
+          PAPER: reconciledPaperWallet.holdings
+        }
+      }
+    },
+    changed: true
+  };
 }
 function findRunnerExchangeKey(keys, targetMode, marketType) {
   if (targetMode === "PAPER") return null;
@@ -6829,24 +9862,83 @@ function findRunnerExchangeKey(keys, targetMode, marketType) {
   );
   return capable || null;
 }
-function shouldServerEvaluateUser(session, nowMs = Date.now()) {
-  if (!session.enabled || !session.autoTradeEnabled) return false;
-  if (session.profile?.panicKillSwitchActive) return false;
-  const hasRunningBot = (session.bots || []).some((b) => b && b.status === "RUNNING");
-  if (!hasRunningBot) return false;
+function isServerTakeoverActive(session, nowMs = Date.now()) {
+  if (!session.enabled) return false;
   if (session.forceAlwaysServer) return true;
   if (!session.clientVisible) return true;
   return nowMs - session.lastClientHeartbeatAt >= CLIENT_TAKEOVER_STALE_MS;
+}
+function hasPendingNewDayLossRenewal(session, nowMs = Date.now()) {
+  if (!session.enabled || !session.autoTradeEnabled) return false;
+  if (session.profile?.panicKillSwitchActive) return false;
+  const timeZone = session.profile?.timezone;
+  const todayKey = getTradingDateKey(new Date(nowMs), timeZone);
+  const prot = session.profile?.dailyLossProtection;
+  if (prot && prot.lastLossDate && prot.lastLossDate < todayKey && (prot.isCircuitBreakerTripped || (prot.currentDayLosses || 0) > 0 || (prot.consecutiveLosses || 0) > 0)) {
+    return true;
+  }
+  return (session.bots || []).some((b) => {
+    if (!b || b.status !== "PAUSED") return false;
+    if (b.pausedBy === "USER" || b.pausedBy === "PANIC" || b.pausedBy === "TRADE_COMPLETE") {
+      return false;
+    }
+    const reason = String(b.pauseReason || "");
+    const isLossPauseSource = b.pausedBy === "CIRCUIT_BREAKER" || b.pausedBy === "BOT_LOSS_LIMIT" || /Daily limit reached|consecutive losing|Bot daily loss limit|3-loss|safety pause|Daily portfolio loss/i.test(
+      reason
+    );
+    if (!isLossPauseSource) return false;
+    const pausedDateKey = resolveBotLossPauseDateKey(b, timeZone);
+    return Boolean(pausedDateKey && pausedDateKey < todayKey);
+  });
+}
+function shouldServerEvaluateUser(session, nowMs = Date.now()) {
+  if (!session.enabled || !session.autoTradeEnabled) return false;
+  if (session.profile?.panicKillSwitchActive) return false;
+  const hasRunningOrPanicPausedBot = (session.bots || []).some(
+    (b) => b && (b.status === "RUNNING" || isPanicPausedBot(b))
+  );
+  if (!hasRunningOrPanicPausedBot && !hasPendingNewDayLossRenewal(session, nowMs)) {
+    return false;
+  }
+  return isServerTakeoverActive(session, nowMs);
+}
+function shouldServerRunAutoPilot(session, nowMs = Date.now()) {
+  if (!session.enabled || !session.autoTradeEnabled) return false;
+  if (session.profile?.panicKillSwitchActive) return false;
+  const hasPilot = Boolean(session.profile?.autoFuturesPilot?.enabled) || Boolean(session.profile?.autoSpotPilot?.enabled);
+  if (!hasPilot) return false;
+  return isServerTakeoverActive(session, nowMs);
+}
+function shouldServerEvaluateScanner(session, nowMs = Date.now()) {
+  if (!session.enabled) return false;
+  if (session.scannerBot?.status !== "RUNNING") return false;
+  return isServerTakeoverActive(session, nowMs);
+}
+function lookupByPair(map, pair) {
+  if (!map || map.size === 0 || !pair) return null;
+  const direct = map.get(pair);
+  if (direct !== void 0) return direct;
+  const normalizedTarget = pair.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  for (const [k, v] of map.entries()) {
+    if (k.replace(/[^A-Za-z0-9]/g, "").toUpperCase() === normalizedTarget) {
+      return v;
+    }
+  }
+  return null;
 }
 function evaluateServerUserTick(params) {
   const {
     session,
     tickers,
     chartAnalysisByKey = /* @__PURE__ */ new Map(),
+    orderBooksBySymbol,
+    bookTickersBySymbol,
+    fundingRateBySymbol,
+    requireOrderBook,
     pendingBotIds = /* @__PURE__ */ new Set(),
     nowMs = Date.now()
   } = params;
-  if (!shouldServerEvaluateUser(session, nowMs) || tickers.length === 0) {
+  if (!shouldServerEvaluateUser(session, nowMs)) {
     return {
       updatedSession: session,
       changed: false,
@@ -6854,22 +9946,34 @@ function evaluateServerUserTick(params) {
       pendingRealDispatches: []
     };
   }
-  const currentProfile = session.profile;
-  const currentBots = session.bots || [];
-  const currentOrders = session.orders || [];
-  const exchangeKeys = session.exchangeKeys || [];
+  const prePortfolioRec = reconcileRunnerSessionState(session);
+  const workingSessionBase = prePortfolioRec.session;
+  const currentProfile = workingSessionBase.profile;
+  const currentBots = workingSessionBase.bots || [];
+  const currentOrders = workingSessionBase.orders || [];
+  const exchangeKeys = workingSessionBase.exchangeKeys || [];
+  const userTimeZone = currentProfile.timezone;
   const preReconcile = reconcileDailyLossCircuitBreaker({
     bots: currentBots,
     protection: currentProfile.dailyLossProtection,
     orders: currentOrders,
-    now: new Date(nowMs)
+    now: new Date(nowMs),
+    timeZone: userTimeZone,
+    profile: currentProfile
   });
   const normalizedProtection = preReconcile.protection;
   const workingBots = preReconcile.bots;
-  const preChanged = preReconcile.botsChanged || preReconcile.protectionChanged;
+  const preChanged = prePortfolioRec.changed || preReconcile.botsChanged || preReconcile.protectionChanged;
   const protectionDayChanged = preReconcile.protectionChanged || normalizedProtection.lastLossDate !== currentProfile.dailyLossProtection?.lastLossDate;
   const serverEventsToAdd = [];
   const telegramAlerts = [];
+  if ((preReconcile.resumedCount || 0) > 0) {
+    serverEventsToAdd.push({
+      id: `srv_newday_${nowMs}`,
+      timestamp: new Date(nowMs).toISOString(),
+      summary: `\u2600\uFE0F [NEW DAY AUTO-RESUME] Cleared yesterday's loss pause & resumed ${preReconcile.resumedCount} bot(s)`
+    });
+  }
   if (preReconcile.trippedNow || preReconcile.pausedCount > 0) {
     const preReason = preReconcile.tripReason || normalizedProtection.trippedReason || `Daily loss limit reached (${normalizedProtection.currentDayLosses}/${normalizedProtection.maxLossesPerDay})`;
     serverEventsToAdd.push({
@@ -6890,9 +9994,35 @@ function evaluateServerUserTick(params) {
       dedupeKey: `srv_cb_pre:${normalizedProtection.lastLossDate}:${normalizedProtection.currentDayLosses}:${preReconcile.pausedCount}`
     });
   }
+  if (tickers.length === 0) {
+    if (!preChanged) {
+      return {
+        updatedSession: session,
+        changed: false,
+        telegramAlerts: [],
+        pendingRealDispatches: []
+      };
+    }
+    return {
+      updatedSession: {
+        ...workingSessionBase,
+        bots: workingBots,
+        profile: {
+          ...currentProfile,
+          dailyLossProtection: normalizedProtection
+        },
+        serverRevision: session.serverRevision + 1,
+        serverTickCount: session.serverTickCount + 1,
+        recentServerEvents: [...serverEventsToAdd, ...session.recentServerEvents].slice(0, 20)
+      },
+      changed: true,
+      telegramAlerts,
+      pendingRealDispatches: []
+    };
+  }
   const runningModes = /* @__PURE__ */ new Set();
   for (const b of workingBots) {
-    if (b?.status === "RUNNING") {
+    if (b && (b.status === "RUNNING" || isPanicPausedBot(b))) {
       runningModes.add(b.mode || "PAPER");
     }
   }
@@ -6965,14 +10095,38 @@ function evaluateServerUserTick(params) {
     config: emotionalFilterConfig,
     language: currentProfile.language || "en"
   });
-  const updatedBots = workingBots.map((bot) => {
-    if (!bot || bot.status !== "RUNNING") return bot;
-    const botMode = bot.mode || "PAPER";
+  const updatedBots = workingBots.map((rawBot) => {
+    if (!rawBot) return rawBot;
+    const botMode = rawBot.mode || "PAPER";
+    const modeBlocked = trippedAllThisCycle || trippedModesThisCycle.has(botMode) || isModeBlocked(botMode, normalizedProtection);
+    let bot = rawBot;
+    if (shouldAutoResumePanicPausedBot(rawBot, panicAssessment, modeBlocked)) {
+      hasChanges = true;
+      const resumeTs = new Date(nowMs).toISOString();
+      bot = {
+        ...rawBot,
+        status: "RUNNING",
+        pausedBy: void 0,
+        pausedMode: void 0,
+        pauseReason: void 0,
+        lastActivityAt: resumeTs,
+        logs: [
+          {
+            id: `l_srv_panclr_${nowMs}_${rawBot.id}`,
+            timestamp: resumeTs,
+            level: "INFO",
+            message: "\u2600\uFE0F [PANIC CLEARED] Market returned to CALM \u2014 bot auto-resumed for trading."
+          },
+          ...rawBot.logs || []
+        ].slice(0, 50)
+      };
+    }
+    if (bot.status !== "RUNNING") return bot;
     const isRealExchange = botMode === "DEMO" || botMode === "LIVE";
     if (isRealExchange && pendingBotIds.has(bot.id)) {
       return bot;
     }
-    if (trippedAllThisCycle || trippedModesThisCycle.has(botMode) || isModeBlocked(botMode, normalizedProtection)) {
+    if (modeBlocked) {
       return bot;
     }
     const matchingTicker = tickers.find((t) => t.symbol === bot.pair);
@@ -7031,13 +10185,17 @@ function evaluateServerUserTick(params) {
       });
       if (!futEligibility.allowed) return bot;
       const futAvailMargin = isRealExchange ? walletsByMode[botMode]?.availableUsdt ?? getBalanceForMode(currentProfile, botMode) : workingFuturesMargin;
+      const liveFundingPct = lookupByPair(fundingRateBySymbol, guardedBot.pair);
       const futRes = evaluateFuturesPaperBotTick(guardedBot, matchingTicker, {
         availableFuturesMargin: futAvailMargin,
         chartAnalysis: freshChartAnalysis,
+        fundingRatePct: liveFundingPct ?? void 0,
         blockNewEntries: panicAssessment.shouldBlockNewEntries,
         panicBlockReason: panicAssessment.headline,
         allowRealExchangeMode: isRealExchange,
-        executionVenueTag: futKey ? `${futKey.exchangeId.toUpperCase()}_FUTURES_${futKey.isTestnet ? "TESTNET" : "MAINNET"}` : void 0
+        existingOrders: [...currentOrders, ...historyOrdersToAdd],
+        executionVenueTag: futKey ? `${futKey.exchangeId.toUpperCase()}_FUTURES_${futKey.isTestnet ? "TESTNET" : "MAINNET"}` : void 0,
+        now: new Date(nowMs)
       });
       const normalizedFutBot = {
         ...futRes.updatedBot,
@@ -7065,7 +10223,7 @@ function evaluateServerUserTick(params) {
         workingFuturesMargin = futRes.updatedFuturesMargin;
         futuresMarginUpdated = true;
       }
-      if (futRes.executedOrders.length > 0 || futRes.pnlChange !== 0 || futRes.updatedBot.status !== bot.status || futRes.updatedBot.futuresPosition?.id !== bot.futuresPosition?.id || futRes.updatedBot.futuresPosition?.quantity !== bot.futuresPosition?.quantity || futRes.updatedBot.futuresPosition?.stopLossPrice !== bot.futuresPosition?.stopLossPrice || futRes.updatedBot.futuresPosition?.tp1Hit !== bot.futuresPosition?.tp1Hit || futRes.updatedBot.futuresPosition?.tp2Hit !== bot.futuresPosition?.tp2Hit || futRes.updatedBot.futuresPosition?.bestPrice !== bot.futuresPosition?.bestPrice || futRes.updatedBot.highWatermarkPrice !== bot.highWatermarkPrice || futRes.updatedBot.activeTrailingStopPrice !== bot.activeTrailingStopPrice || futRes.updatedBot.lastProcessedTickSignature !== bot.lastProcessedTickSignature || futRes.updatedBot.logs?.[0]?.id !== bot.logs?.[0]?.id) {
+      if (futRes.executedOrders.length > 0 || futRes.pnlChange !== 0 || futRes.updatedBot.status !== bot.status || futRes.updatedBot.futuresPosition?.id !== bot.futuresPosition?.id || futRes.updatedBot.futuresPosition?.quantity !== bot.futuresPosition?.quantity || futRes.updatedBot.futuresPosition?.stopLossPrice !== bot.futuresPosition?.stopLossPrice || futRes.updatedBot.futuresPosition?.tp1Hit !== bot.futuresPosition?.tp1Hit || futRes.updatedBot.futuresPosition?.tp2Hit !== bot.futuresPosition?.tp2Hit || futRes.updatedBot.futuresPosition?.bestPrice !== bot.futuresPosition?.bestPrice || futRes.updatedBot.futuresPosition?.accumulatedFundingPnl !== bot.futuresPosition?.accumulatedFundingPnl || futRes.updatedBot.highWatermarkPrice !== bot.highWatermarkPrice || futRes.updatedBot.activeTrailingStopPrice !== bot.activeTrailingStopPrice || futRes.updatedBot.lastProcessedTickSignature !== bot.lastProcessedTickSignature || futRes.updatedBot.logs?.[0]?.id !== bot.logs?.[0]?.id) {
         hasChanges = true;
         if (futRes.occurredLoss) {
           projectedDayLosses += 1;
@@ -7127,15 +10285,22 @@ function evaluateServerUserTick(params) {
     const spotScope = checkSpotOnlyExecutionEligibility(guardedBot);
     if (!spotScope.allowed) return bot;
     const prevWallet = walletsByMode[botMode] ?? ensureModeWallet(currentProfile, botMode, workingBots, currentOrders);
+    const liveSpotOrderBook = lookupByPair(orderBooksBySymbol, guardedBot.pair);
+    const liveSpotBookTicker = lookupByPair(bookTickersBySymbol, guardedBot.pair);
+    const shouldRequireOrderBook = requireOrderBook !== void 0 ? requireOrderBook : orderBooksBySymbol !== void 0;
     const evalResult = evaluateBotMarketTick(guardedBot, matchingTicker, true, botMode, {
       holdings: holdingsByMode[botMode] ?? prevWallet.holdings,
       wallet: prevWallet,
       openPositions: allOpenPositions,
       existingOrders: [...currentOrders, ...historyOrdersToAdd],
       chartAnalysis: freshChartAnalysis,
-      requireOrderBook: false,
+      orderBook: shouldRequireOrderBook ? liveSpotOrderBook : liveSpotOrderBook ?? void 0,
+      bookTicker: liveSpotBookTicker ?? void 0,
+      requireOrderBook: shouldRequireOrderBook,
       blockNewEntries: panicAssessment.shouldBlockNewEntries,
-      panicBlockReason: panicAssessment.headline
+      panicBlockReason: panicAssessment.headline,
+      now: new Date(nowMs),
+      timeZone: userTimeZone
     });
     const normalizedSpotBot = {
       ...evalResult.updatedBot,
@@ -7154,6 +10319,7 @@ function evaluateServerUserTick(params) {
         executedOrders: evalResult.executedOrders,
         canceledOrders: evalResult.canceledOrders,
         updatedWallet: evalResult.updatedWallet,
+        preWalletUpdatedAt: prevWallet.updatedAt,
         pnlChange: evalResult.pnlChange,
         occurredLoss: evalResult.occurredLoss
       });
@@ -7170,6 +10336,12 @@ function evaluateServerUserTick(params) {
         holdings: evalResult.updatedHoldings
       };
       walletUpdated = true;
+    }
+    const nextTopLogMsg = evalResult.updatedBot.logs?.[0]?.message || "";
+    const prevTopLogMsg = bot.logs?.[0]?.message || "";
+    const isDuplicateOrderBookRejectLog = evalResult.executedOrders.length === 0 && evalResult.canceledOrders.length === 0 && evalResult.pnlChange === 0 && evalResult.updatedBot.status === bot.status && (nextTopLogMsg.startsWith("\u26A0\uFE0F [ORDER BOOK REJECTED]") || nextTopLogMsg.startsWith("\u26A0\uFE0F [BOOK TICKER REJECTED]")) && nextTopLogMsg === prevTopLogMsg;
+    if (isDuplicateOrderBookRejectLog) {
+      return bot;
     }
     if (evalResult.executedOrders.length > 0 || evalResult.canceledOrders.length > 0 || evalResult.pnlChange !== 0 || evalResult.updatedBot.status !== bot.status || evalResult.updatedBot.openPosition?.id !== bot.openPosition?.id || evalResult.updatedBot.activeOrdersCount !== bot.activeOrdersCount || evalResult.updatedBot.activeTrailingStopPrice !== bot.activeTrailingStopPrice || evalResult.updatedBot.highWatermarkPrice !== bot.highWatermarkPrice || evalResult.updatedBot.bearishConfirmationCount !== bot.bearishConfirmationCount || evalResult.updatedBot.config.upperPrice !== bot.config.upperPrice || evalResult.updatedBot.lastProcessedTickSignature !== bot.lastProcessedTickSignature || evalResult.updatedBot.logs?.[0]?.id !== bot.logs?.[0]?.id) {
       hasChanges = true;
@@ -7243,9 +10415,9 @@ function evaluateServerUserTick(params) {
   let nextProtection = normalizedProtection;
   for (const evt of protectionEvents) {
     if (evt.type === "WIN") {
-      nextProtection = recordWinOnProtection(nextProtection);
+      nextProtection = recordWinOnProtection(nextProtection, new Date(nowMs), userTimeZone);
     } else {
-      nextProtection = recordLossOnProtection(nextProtection, 1).protection;
+      nextProtection = recordLossOnProtection(nextProtection, 1, new Date(nowMs), userTimeZone).protection;
     }
   }
   let nextOrders = currentOrders;
@@ -7258,12 +10430,27 @@ function evaluateServerUserTick(params) {
     }).slice(0, 350);
   }
   const cycleFallbackMode = trippedModesThisCycle.values().next().value;
+  const postCycleProfile = {
+    ...currentProfile,
+    paperBalance: walletsByMode.PAPER ? roundDec(walletsByMode.PAPER.availableUsdt, 2) : currentProfile.paperBalance,
+    futuresPaperBalance: futuresMarginUpdated ? roundDec(workingFuturesMargin, 2) : currentProfile.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE,
+    demoBalance: walletsByMode.DEMO ? roundDec(walletsByMode.DEMO.availableUsdt, 2) : currentProfile.demoBalance,
+    liveBalance: walletsByMode.LIVE ? roundDec(walletsByMode.LIVE.availableUsdt, 2) : currentProfile.liveBalance,
+    wallets: {
+      ...currentProfile.wallets || {},
+      ...walletsByMode.PAPER ? { PAPER: walletsByMode.PAPER } : {},
+      ...walletsByMode.DEMO ? { DEMO: walletsByMode.DEMO } : {},
+      ...walletsByMode.LIVE ? { LIVE: walletsByMode.LIVE } : {}
+    }
+  };
   const postReconcile = reconcileDailyLossCircuitBreaker({
     bots: updatedBots,
     protection: nextProtection,
     orders: nextOrders,
     fallbackMode: cycleFallbackMode,
-    now: new Date(nowMs)
+    now: new Date(nowMs),
+    timeZone: userTimeZone,
+    profile: postCycleProfile
   });
   const nextBots = postReconcile.bots;
   nextProtection = postReconcile.protection;
@@ -7335,6 +10522,408 @@ function evaluateServerUserTick(params) {
     pendingRealDispatches
   };
 }
+function maybeLaunchAutoPilotBotsOnServer(params) {
+  const {
+    session,
+    spotCandidates = [],
+    futuresCandidates = [],
+    tickers = [],
+    nowMs = Date.now()
+  } = params;
+  if (!shouldServerRunAutoPilot(session, nowMs)) {
+    return { updatedSession: session, launchedCount: 0, launchedEvents: [] };
+  }
+  const activeMode = session.activeMode || "PAPER";
+  const isRealExchange = activeMode === "DEMO" || activeMode === "LIVE";
+  let workingBots = [...session.bots || []];
+  let workingProfile = { ...session.profile };
+  const cbCheck = reconcileDailyLossCircuitBreaker({
+    bots: workingBots,
+    protection: workingProfile.dailyLossProtection,
+    orders: session.orders || [],
+    fallbackMode: activeMode,
+    now: new Date(nowMs),
+    timeZone: workingProfile.timezone,
+    profile: workingProfile
+  });
+  const normProt = cbCheck.protection;
+  if (cbCheck.botsChanged) {
+    workingBots = cbCheck.bots;
+  }
+  const maxProtLimit = Math.max(1, normProt.maxLossesPerDay || 3);
+  const isBlockedForMode = () => {
+    const modeMatches = !normProt.trippedMode || normProt.trippedMode === activeMode;
+    if (normProt.isCircuitBreakerTripped && modeMatches) return true;
+    if (normProt.enabled && (normProt.currentDayLosses || 0) >= maxProtLimit) return true;
+    const maxConsec = Math.max(1, normProt.consecutiveLossLimit || 3);
+    if (normProt.autoPauseBots !== false && (normProt.consecutiveLosses || 0) >= maxConsec) {
+      return true;
+    }
+    return false;
+  };
+  if (isBlockedForMode()) {
+    return { updatedSession: session, launchedCount: 0, launchedEvents: [] };
+  }
+  const panicAssessment = assessMarketPanicState({
+    tickers,
+    news: [],
+    currentDayLosses: normProt.currentDayLosses,
+    maxLossesPerDay: maxProtLimit,
+    config: normalizeEmotionalFilterConfig(workingProfile.emotionalFilter),
+    language: workingProfile.language || "en"
+  });
+  if (panicAssessment.shouldBlockNewEntries) {
+    return { updatedSession: session, launchedCount: 0, launchedEvents: [] };
+  }
+  const nowIso = new Date(nowMs).toISOString();
+  const launchedEvents = [];
+  let launchedCount = 0;
+  const futPilot = workingProfile.autoFuturesPilot;
+  if (futPilot?.enabled && futuresCandidates.length > 0) {
+    const eligibility = canLaunchAutoFuturesPilot({
+      spotOnlyMode: false,
+      mode: activeMode,
+      allowRealExchangeModes: true,
+      autoFuturesPilot: futPilot
+    });
+    const hasFutKey = !isRealExchange || Boolean(findRunnerExchangeKey(session.exchangeKeys || [], activeMode, "FUTURES"));
+    const availFutures = isRealExchange ? getBalanceForMode(workingProfile, activeMode) : workingProfile.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE;
+    const runningAutoFutCount = workingBots.filter(
+      (b) => (b.mode || "PAPER") === activeMode && b.status === "RUNNING" && b.strategy === "FUTURES_GRID" && (b.id.startsWith("bot_autofut_") || b.name.startsWith("Auto "))
+    ).length;
+    const cap = Math.max(1, Math.min(6, futPilot.maxConcurrentBots || 2));
+    const lastLaunch = futPilot.lastAutoLaunchAt || 0;
+    const cooldownOk = runningAutoFutCount === 0 || nowMs - lastLaunch >= 3e4;
+    if (eligibility.allowed && hasFutKey && availFutures >= 50 && runningAutoFutCount < cap && cooldownOk) {
+      const configuredMarginType = futPilot.marginType === "CROSS" ? "CROSS" : "ISOLATED";
+      const desiredSlots = Math.max(1, cap - runningAutoFutCount);
+      const batch = selectAutoFuturesDeploymentBatch({
+        candidates: futuresCandidates,
+        existingBots: workingBots,
+        mode: activeMode,
+        availableUsdt: availFutures,
+        desiredCount: desiredSlots,
+        capitalPerBot: futPilot.capitalPerBot || 300,
+        leverage: futPilot.leverage || 3,
+        marginType: configuredMarginType,
+        sidePreference: futPilot.sidePreference,
+        enforceSpotOnlyScope: false
+      });
+      if (batch.botDrafts.length > 0) {
+        const activePairsNow = new Set(
+          workingBots.filter((b) => (b.mode || "PAPER") === activeMode && b.status === "RUNNING" && b.strategy === "FUTURES_GRID").map((b) => String(b.pair || "").trim().toUpperCase())
+        );
+        const createdFuturesBots = [];
+        batch.botDrafts.forEach((draft, idx) => {
+          const normPair = String(draft.pair || "BTC/USDT").trim().toUpperCase();
+          if (activePairsNow.has(normPair)) return;
+          activePairsNow.add(normPair);
+          const safeCfg = enforceFuturesConfigSafety(
+            draft.config || { investmentAmount: futPilot.capitalPerBot || 300 }
+          );
+          createdFuturesBots.push({
+            id: `bot_autofut_srv_${nowMs.toString(36)}_${idx}`,
+            name: draft.name || `Auto ${draft.pair?.split("/")[0] || "BTC"} ${safeCfg.leverage}x Futures`,
+            pair: draft.pair || "BTC/USDT",
+            strategy: "FUTURES_GRID",
+            mode: activeMode,
+            status: "RUNNING",
+            createdTime: nowIso,
+            startedAt: nowIso,
+            lastActivityAt: nowIso,
+            totalPnL: 0,
+            pnlPercent: 0,
+            winCount: 0,
+            lossCount: 0,
+            tradesExecuted: 0,
+            activeOrdersCount: 0,
+            maxOpenPositions: 1,
+            openPosition: null,
+            futuresPosition: null,
+            processedSignalKeys: [],
+            config: safeCfg,
+            logs: [
+              {
+                id: `log_srv_autofut_${nowMs}_${idx}`,
+                timestamp: nowIso,
+                level: "INFO",
+                message: `\u2601\uFE0F\u{1F525} [SERVER AUTO-FUTURES] Background scanner launched ${draft.pair} (${safeCfg.leverage}x ${safeCfg.futuresSide || "AUTO"}) while screen was off.`
+              },
+              ...draft.logs || []
+            ].slice(0, 50)
+          });
+        });
+        if (createdFuturesBots.length > 0) {
+          workingBots = [...createdFuturesBots, ...workingBots];
+          workingProfile = {
+            ...workingProfile,
+            autoFuturesPilot: {
+              ...futPilot,
+              marginType: configuredMarginType,
+              lastAutoLaunchAt: nowMs
+            }
+          };
+          launchedCount += createdFuturesBots.length;
+          launchedEvents.push({
+            id: `srv_afut_${nowMs}`,
+            timestamp: nowIso,
+            summary: `\u2601\uFE0F [${activeMode} AUTO-FUTURES] Launched ${createdFuturesBots.map((b) => b.pair).join(", ")} in background`
+          });
+        }
+      }
+    }
+  }
+  const spotPilot = workingProfile.autoSpotPilot;
+  if (spotPilot?.enabled && spotCandidates.length > 0) {
+    const hasSpotKey = !isRealExchange || Boolean(findRunnerExchangeKey(session.exchangeKeys || [], activeMode, "SPOT"));
+    let workingWallet = ensureModeWallet(workingProfile, activeMode, workingBots, session.orders || []);
+    const runningAutoSpotCount = workingBots.filter(
+      (b) => (b.mode || "PAPER") === activeMode && b.status === "RUNNING" && b.strategy !== "FUTURES_GRID" && (b.id.startsWith("bot_auto_") || b.name.startsWith("Auto "))
+    ).length;
+    const cap = Math.max(1, Math.min(8, spotPilot.maxConcurrentBots || 3));
+    const lastLaunch = spotPilot.lastAutoLaunchAt || 0;
+    const cooldownOk = runningAutoSpotCount === 0 || nowMs - lastLaunch >= 25e3;
+    if (hasSpotKey && workingWallet.availableUsdt >= 50 && runningAutoSpotCount < cap && cooldownOk) {
+      const configuredCap = Math.max(50, spotPilot.capitalPerBot || 500);
+      const remainingSlots = Math.max(1, cap - runningAutoSpotCount);
+      const batchDesired = runningAutoSpotCount === 0 ? cap : remainingSlots;
+      const perBotCapital = workingWallet.availableUsdt >= configuredCap * batchDesired ? configuredCap : Math.max(50, Math.floor(workingWallet.availableUsdt / batchDesired));
+      if (workingWallet.availableUsdt >= perBotCapital) {
+        const batch = selectAutoSpotDeploymentBatch({
+          candidates: spotCandidates,
+          existingBots: workingBots,
+          mode: activeMode,
+          availableUsdt: workingWallet.availableUsdt,
+          desiredCount: batchDesired,
+          capitalPerBot: perBotCapital,
+          strategyPreference: spotPilot.strategyPreference
+        });
+        if (batch.botDrafts.length > 0) {
+          const createdSpotBots = [];
+          for (let idx = 0; idx < batch.botDrafts.length; idx++) {
+            const draft = batch.botDrafts[idx];
+            const candidate = batch.selected[idx];
+            const pairSymbol = draft.pair || "BTC/USDT";
+            const strategy = draft.strategy || "REAL_SMART_CONFLUENCE";
+            const initialPrice = candidate?.price || (draft.config?.lowerPrice || 100);
+            const baseAsset = pairSymbol.split("/")[0] || "BTC";
+            const tempBot = {
+              id: `bot_auto_srv_${nowMs.toString(36)}_${idx}`,
+              name: draft.name || `Auto ${baseAsset} Spot`,
+              pair: pairSymbol,
+              strategy,
+              mode: activeMode,
+              status: "RUNNING",
+              createdTime: nowIso,
+              startedAt: nowIso,
+              lastActivityAt: nowIso,
+              totalPnL: 0,
+              pnlPercent: 0,
+              winCount: 0,
+              lossCount: 0,
+              tradesExecuted: 0,
+              activeOrdersCount: 0,
+              maxOpenPositions: DEFAULT_MAX_OPEN_POSITIONS,
+              openPosition: null,
+              processedSignalKeys: [],
+              config: {
+                ...draft.config || { investmentAmount: perBotCapital, gridCount: 8 },
+                leverage: void 0,
+                marginType: void 0
+              },
+              logs: [
+                {
+                  id: `log_srv_autospot_${nowMs}_${idx}`,
+                  timestamp: nowIso,
+                  level: "INFO",
+                  message: `\u2601\uFE0F\u{1F916} [SERVER AUTO-SPOT] Background scanner launched ${pairSymbol} while screen was off.`
+                },
+                ...draft.logs || []
+              ].slice(0, 50)
+            };
+            const heldAssetQty = getAvailableAssetQty(workingWallet.holdings, baseAsset);
+            const heldCostBasis = workingWallet.holdings[baseAsset]?.averageCostBasis ?? workingWallet.holdings[baseAsset]?.averageCost ?? 0;
+            const rawInitialGrid = strategy === "GRID" ? generateInitialGridOrders(tempBot, initialPrice, baseAsset, heldAssetQty, heldCostBasis) : [];
+            const reservedGridOrders = [];
+            for (const gridOrd of rawInitialGrid) {
+              if (gridOrd.status !== "OPEN") {
+                reservedGridOrders.push(gridOrd);
+                continue;
+              }
+              if (gridOrd.side === "BUY") {
+                const resBuy = reserveBuyOrderCash(workingWallet, {
+                  orderId: gridOrd.id,
+                  botId: tempBot.id,
+                  symbol: pairSymbol,
+                  principal: gridOrd.total,
+                  bot: tempBot
+                });
+                if (resBuy.ok) {
+                  workingWallet = resBuy.wallet;
+                  reservedGridOrders.push(gridOrd);
+                }
+              } else {
+                const resSell = reserveSellOrderAsset(workingWallet, {
+                  orderId: gridOrd.id,
+                  botId: tempBot.id,
+                  symbol: pairSymbol,
+                  quantity: gridOrd.amount
+                });
+                if (resSell.ok) {
+                  workingWallet = resSell.wallet;
+                  reservedGridOrders.push(gridOrd);
+                }
+              }
+            }
+            createdSpotBots.push({
+              ...tempBot,
+              activeGridOrders: reservedGridOrders,
+              activeOrdersCount: reservedGridOrders.filter((o) => o.status === "OPEN").length
+            });
+          }
+          workingBots = [...createdSpotBots, ...workingBots];
+          const nextAvail = roundDec(workingWallet.availableUsdt, 2);
+          workingProfile = {
+            ...workingProfile,
+            paperBalance: activeMode === "PAPER" ? nextAvail : workingProfile.paperBalance,
+            demoBalance: activeMode === "DEMO" ? nextAvail : workingProfile.demoBalance,
+            liveBalance: activeMode === "LIVE" ? nextAvail : workingProfile.liveBalance,
+            wallets: {
+              ...workingProfile.wallets || {},
+              [activeMode]: workingWallet
+            },
+            spotHoldings: {
+              ...workingProfile.spotHoldings || {},
+              [activeMode]: workingWallet.holdings
+            },
+            autoSpotPilot: {
+              ...spotPilot,
+              lastAutoLaunchAt: nowMs
+            }
+          };
+          launchedCount += createdSpotBots.length;
+          launchedEvents.push({
+            id: `srv_aspot_${nowMs}`,
+            timestamp: nowIso,
+            summary: `\u2601\uFE0F [${activeMode} AUTO-SPOT] Launched ${createdSpotBots.map((b) => b.pair).join(", ")} in background`
+          });
+        }
+      }
+    }
+  }
+  if (launchedCount === 0) {
+    return { updatedSession: session, launchedCount: 0, launchedEvents: [] };
+  }
+  return {
+    launchedCount,
+    launchedEvents,
+    updatedSession: {
+      ...session,
+      bots: workingBots.slice(0, 80),
+      profile: workingProfile,
+      serverRevision: session.serverRevision + 1,
+      lastExecutedAt: nowIso,
+      recentServerEvents: [...launchedEvents, ...session.recentServerEvents].slice(0, 20)
+    }
+  };
+}
+function evaluateServerScannerTick(params) {
+  const {
+    session,
+    tickers,
+    candidates = [],
+    orderBooksBySymbol,
+    requireSpotOrderBook = false,
+    nowMs = Date.now()
+  } = params;
+  if (!shouldServerEvaluateScanner(session, nowMs) || !session.scannerBot || tickers.length === 0) {
+    return {
+      updatedSession: session,
+      changed: false,
+      pendingTelegramSignals: [],
+      pendingRealOrders: []
+    };
+  }
+  const currScanner = session.scannerBot;
+  const isRealMode = currScanner.config.mode === "TESTNET" || currScanner.config.mode === "LIVE";
+  if (isRealMode && !hasRealExchangeCredentials(currScanner.separateApiKey)) {
+    const nowIso2 = new Date(nowMs).toISOString();
+    const pausedScanner = {
+      ...currScanner,
+      status: "PAUSED",
+      logs: [
+        {
+          id: `sc_srv_key_${nowMs}`,
+          timestamp: nowIso2,
+          level: "WARN",
+          message: "\u2601\uFE0F\u23F8\uFE0F Server paused Scanner Bot: connect dedicated Exchange API key for TESTNET/LIVE."
+        },
+        ...currScanner.logs || []
+      ].slice(0, 80)
+    };
+    return {
+      changed: true,
+      pendingTelegramSignals: [],
+      pendingRealOrders: [],
+      updatedSession: {
+        ...session,
+        scannerBot: pausedScanner,
+        scannerBotRevision: (session.scannerBotRevision || 0) + 1,
+        serverRevision: session.serverRevision + 1
+      }
+    };
+  }
+  const res = evaluateScannerSingleBotTick({
+    state: currScanner,
+    tickers,
+    candidates,
+    orderBooksBySymbol,
+    requireSpotOrderBook,
+    now: new Date(nowMs)
+  });
+  if (!res.changed) {
+    return {
+      updatedSession: session,
+      changed: false,
+      pendingTelegramSignals: [],
+      pendingRealOrders: []
+    };
+  }
+  const nowIso = new Date(nowMs).toISOString();
+  const signalEvents = res.pendingTelegramSignals.map((sig) => ({
+    id: `srv_sc_${sig.id}`,
+    timestamp: nowIso,
+    summary: `\u{1F4E1} [SERVER SCAN SIGNAL] ${sig.stage} \xB7 ${sig.symbol} (${sig.side})`
+  }));
+  return {
+    changed: true,
+    pendingTelegramSignals: res.pendingTelegramSignals,
+    pendingRealOrders: res.pendingRealOrders,
+    updatedSession: {
+      ...session,
+      scannerBot: res.updatedState,
+      scannerBotRevision: (session.scannerBotRevision || 0) + 1,
+      serverRevision: session.serverRevision + 1,
+      lastExecutedAt: res.pendingTelegramSignals.length > 0 ? nowIso : session.lastExecutedAt,
+      recentServerEvents: [...signalEvents, ...session.recentServerEvents].slice(0, 20)
+    }
+  };
+}
+function scrubScannerBotSecrets(scannerBot, stripApiKeyToo) {
+  if (!scannerBot) return scannerBot;
+  return {
+    ...scannerBot,
+    telegramChannel: {
+      ...scannerBot.telegramChannel,
+      botToken: ""
+    },
+    separateApiKey: {
+      ...scannerBot.separateApiKey,
+      apiKey: stripApiKeyToo ? "" : scannerBot.separateApiKey?.apiKey || "",
+      apiSecret: ""
+    }
+  };
+}
 function sanitizeSessionForDisk(session) {
   const safeNotifications = session.profile?.notifications ? {
     ...session.profile.notifications,
@@ -7346,23 +10935,31 @@ function sanitizeSessionForDisk(session) {
     enabled: session.enabled,
     forceAlwaysServer: session.forceAlwaysServer,
     autoTradeEnabled: session.autoTradeEnabled,
+    activeMode: session.activeMode || "PAPER",
     lastClientSyncAt: session.lastClientSyncAt,
     bots: (session.bots || []).slice(0, 80),
     orders: (session.orders || []).slice(0, 350),
     profile: {
       ...session.profile,
+      tradingViewWebhookSecret: void 0,
       notifications: safeNotifications
     },
+    scannerBot: scrubScannerBotSecrets(session.scannerBot, true) || null,
+    scannerBotRevision: session.scannerBotRevision || 0,
     serverRevision: session.serverRevision,
     serverTickCount: session.serverTickCount,
     serverTradesExecuted: session.serverTradesExecuted,
     lastExecutedAt: session.lastExecutedAt || null,
-    recentServerEvents: (session.recentServerEvents || []).slice(0, 20)
+    recentServerEvents: (session.recentServerEvents || []).slice(0, 20),
+    ...Array.isArray(session.deletedBotIds) && session.deletedBotIds.length > 0 ? { deletedBotIds: session.deletedBotIds.slice(-500) } : {},
+    ...Array.isArray(session.deletedOrderIds) && session.deletedOrderIds.length > 0 ? { deletedOrderIds: session.deletedOrderIds.slice(-1500) } : {},
+    ...session.historyClearedAtMap && Object.keys(session.historyClearedAtMap).length > 0 ? { historyClearedAtMap: session.historyClearedAtMap } : {},
+    ...session.tvFuturesPositions && Object.keys(session.tvFuturesPositions).length > 0 ? { tvFuturesPositions: session.tvFuturesPositions } : {}
   };
 }
 function sanitizeSessionForClient(session, nowMs = Date.now()) {
   const runningBotsCount = (session.bots || []).filter((b) => b && b.status === "RUNNING").length;
-  const isEvaluatingOnServer = shouldServerEvaluateUser(session, nowMs);
+  const isEvaluatingOnServer = shouldServerEvaluateUser(session, nowMs) || shouldServerEvaluateScanner(session, nowMs) || shouldServerRunAutoPilot(session, nowMs);
   const modeStatus = !session.enabled ? "PAUSED" : isEvaluatingOnServer ? "SERVER_RUNNING" : "BROWSER_STANDBY";
   return {
     enabled: session.enabled,
@@ -7377,29 +10974,1292 @@ function sanitizeSessionForClient(session, nowMs = Date.now()) {
     recentServerEvents: session.recentServerEvents || [],
     bots: session.bots || [],
     orders: session.orders || [],
+    ...Array.isArray(session.deletedBotIds) && session.deletedBotIds.length > 0 ? { deletedBotIds: session.deletedBotIds.slice(-500) } : {},
+    ...Array.isArray(session.deletedOrderIds) && session.deletedOrderIds.length > 0 ? { deletedOrderIds: session.deletedOrderIds.slice(-1500) } : {},
+    ...session.historyClearedAtMap && Object.keys(session.historyClearedAtMap).length > 0 ? { historyClearedAtMap: session.historyClearedAtMap } : {},
+    ...session.scannerBot ? {
+      scannerBot: scrubScannerBotSecrets(session.scannerBot, false),
+      scannerBotRevision: session.scannerBotRevision || 0
+    } : {},
     profilePatch: {
       paperBalance: session.profile?.paperBalance,
       futuresPaperBalance: session.profile?.futuresPaperBalance,
+      futuresPaperInitialBalance: session.profile?.futuresPaperInitialBalance,
       demoBalance: session.profile?.demoBalance,
       liveBalance: session.profile?.liveBalance,
       wallets: session.profile?.wallets,
       spotHoldings: session.profile?.spotHoldings,
-      dailyLossProtection: session.profile?.dailyLossProtection
+      dailyLossProtection: session.profile?.dailyLossProtection,
+      autoSpotPilot: session.profile?.autoSpotPilot,
+      autoFuturesPilot: session.profile?.autoFuturesPilot
     }
+  };
+}
+function getRunnerOrderRank(status) {
+  if (status === "FILLED" || status === "CANCELED" || status === "EXPIRED") return 3;
+  if (status === "PARTIALLY_FILLED") return 2;
+  return 1;
+}
+function mergeRunnerOrdersSafely(existingOrders, incomingOrders) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const o of existingOrders || []) {
+    if (o?.id) byId.set(o.id, o);
+  }
+  for (const o of incomingOrders || []) {
+    if (!o?.id) continue;
+    const prev = byId.get(o.id);
+    if (!prev) {
+      byId.set(o.id, o);
+      continue;
+    }
+    const prevRank = getRunnerOrderRank(prev.status);
+    const nextRank = getRunnerOrderRank(o.status);
+    if (nextRank > prevRank || nextRank === prevRank && (o.filledQuantity || 0) > (prev.filledQuantity || 0)) {
+      byId.set(o.id, o);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => (Date.parse(b.timestamp || "") || 0) - (Date.parse(a.timestamp || "") || 0)).slice(0, 350);
+}
+function hasServerClosedPositionReset(existing, incoming) {
+  const existingTrades = existing.tradesExecuted || 0;
+  const incomingTrades = incoming.tradesExecuted || 0;
+  if (incomingTrades > existingTrades) return false;
+  const existingClosedFut = !existing.futuresPosition && Boolean(incoming.futuresPosition);
+  const existingClosedSpot = !existing.openPosition && Boolean(incoming.openPosition);
+  const sameFutPos = Boolean(existing.futuresPosition?.id) && existing.futuresPosition?.id === incoming.futuresPosition?.id;
+  const exTpScore = (existing.futuresPosition?.tp1Hit ? 1 : 0) + (existing.futuresPosition?.tp2Hit ? 2 : 0);
+  const inTpScore = (incoming.futuresPosition?.tp1Hit ? 1 : 0) + (incoming.futuresPosition?.tp2Hit ? 2 : 0);
+  const existingMoreProgress = incomingTrades === existingTrades && sameFutPos && exTpScore > inTpScore;
+  return existingClosedFut || existingClosedSpot || existingMoreProgress;
+}
+function isHardAutoPausedBot(bot) {
+  return bot.status === "PAUSED" && (bot.pausedBy === "TRADE_COMPLETE" || bot.pausedBy === "BOT_LOSS_LIMIT" || bot.pausedBy === "CIRCUIT_BREAKER" || bot.pauseReason === "TRADE_COMPLETE" || bot.pauseReason === "BOT_LOSS_LIMIT" || bot.pauseReason === "CIRCUIT_BREAKER" || String(bot.pauseReason || "").startsWith("Auto-paused"));
+}
+function mergeRunnerBotsSafely(existingBots, incomingBots) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const eb of existingBots || []) {
+    if (eb?.id) byId.set(eb.id, eb);
+  }
+  for (const ib of incomingBots || []) {
+    if (!ib?.id) continue;
+    const existing = byId.get(ib.id);
+    if (!existing) {
+      byId.set(ib.id, ib);
+      continue;
+    }
+    const ebReset = existing.statsResetAtMs || 0;
+    const ibReset = ib.statsResetAtMs || 0;
+    if (ebReset > ibReset) {
+      continue;
+    }
+    if (ibReset > ebReset) {
+      byId.set(ib.id, ib);
+      continue;
+    }
+    const ebTrades = existing.tradesExecuted || 0;
+    const ibTrades = ib.tradesExecuted || 0;
+    const mergedKeys = Array.from(
+      /* @__PURE__ */ new Set([...existing.processedSignalKeys || [], ...ib.processedSignalKeys || []])
+    ).slice(-120);
+    if (ibTrades < ebTrades || hasServerClosedPositionReset(existing, ib)) {
+      if (mergedKeys.length > (existing.processedSignalKeys?.length || 0)) {
+        byId.set(ib.id, { ...existing, processedSignalKeys: mergedKeys });
+      }
+      continue;
+    }
+    const ebTs = existing.lastExecutionTimestamp || 0;
+    const ibTs = ib.lastExecutionTimestamp || 0;
+    const ebActMs = Date.parse(existing.lastActivityAt || "") || 0;
+    const ibActMs = Date.parse(ib.lastActivityAt || "") || 0;
+    const ibStartedMs = Date.parse(ib.startedAt || "") || 0;
+    const explicitClientResumeAfterPause = ibStartedMs > ebActMs + 500 && ibActMs >= ebActMs;
+    if (ebTrades === ibTrades && isHardAutoPausedBot(existing) && ib.status === "RUNNING" && !explicitClientResumeAfterPause) {
+      if (mergedKeys.length > (existing.processedSignalKeys?.length || 0)) {
+        byId.set(ib.id, { ...existing, processedSignalKeys: mergedKeys });
+      }
+      continue;
+    }
+    if (ebTrades === ibTrades && ebTs > ibTs) {
+      if (ib.status === "PAUSED" && existing.status === "RUNNING") {
+        byId.set(ib.id, {
+          ...existing,
+          status: "PAUSED",
+          pausedBy: ib.pausedBy || "USER",
+          pauseReason: ib.pauseReason,
+          pausedMode: ib.pausedMode,
+          lastActivityAt: ib.lastActivityAt || existing.lastActivityAt,
+          processedSignalKeys: mergedKeys
+        });
+      } else if (explicitClientResumeAfterPause && ib.status === "RUNNING" && existing.status === "PAUSED") {
+        byId.set(ib.id, {
+          ...existing,
+          status: "RUNNING",
+          pausedBy: void 0,
+          pauseReason: void 0,
+          pausedMode: void 0,
+          startedAt: ib.startedAt,
+          lastActivityAt: ib.lastActivityAt,
+          config: ib.config || existing.config,
+          name: ib.name || existing.name,
+          processedSignalKeys: mergedKeys
+        });
+      } else if (mergedKeys.length > (existing.processedSignalKeys?.length || 0)) {
+        byId.set(ib.id, { ...existing, processedSignalKeys: mergedKeys });
+      }
+      continue;
+    }
+    if (ibTrades > ebTrades || ibTs > ebTs || explicitClientResumeAfterPause) {
+      byId.set(ib.id, {
+        ...existing,
+        ...ib,
+        processedSignalKeys: mergedKeys,
+        logs: (ib.logs?.length || 0) >= (existing.logs?.length || 0) ? ib.logs : existing.logs
+      });
+    } else {
+      byId.set(ib.id, {
+        ...existing,
+        config: ib.config || existing.config,
+        name: ib.name || existing.name,
+        status: ib.status,
+        pausedBy: ib.status === "RUNNING" ? void 0 : ib.pausedBy ?? existing.pausedBy,
+        pauseReason: ib.status === "RUNNING" ? void 0 : ib.pauseReason ?? existing.pauseReason,
+        pausedMode: ib.status === "RUNNING" ? void 0 : ib.pausedMode ?? existing.pausedMode,
+        processedSignalKeys: mergedKeys
+      });
+    }
+  }
+  return Array.from(byId.values()).slice(0, 80);
+}
+function resolvePilotConfigUpdate(existingPilot, incomingPilot, isStaleClient, syncReason) {
+  if (!incomingPilot) return existingPilot;
+  if (!existingPilot) return incomingPilot;
+  const incomingUpdated = Number(incomingPilot.updatedAt || 0);
+  const existingUpdated = Number(existingPilot.updatedAt || 0);
+  if (incomingUpdated > existingUpdated) {
+    return incomingPilot;
+  }
+  if (existingUpdated > incomingUpdated) {
+    return existingPilot;
+  }
+  if (syncReason === "USER_ACTION" && incomingPilot.enabled === false && existingPilot.enabled === true) {
+    return incomingPilot;
+  }
+  return isStaleClient ? existingPilot : incomingPilot;
+}
+function resolveServerRunnerSyncUpdate(params) {
+  const { uid, existing, body, nowMs = Date.now() } = params;
+  const knownServerRevision = typeof body.knownServerRevision === "number" ? body.knownServerRevision : 0;
+  const syncReason = String(body.syncReason || "HEARTBEAT");
+  const isStaleClient = Boolean(existing && knownServerRevision < existing.serverRevision);
+  const mergeTombstoneIds = (prev, inc, maxLen = 500) => {
+    const set = /* @__PURE__ */ new Set();
+    if (Array.isArray(prev)) {
+      for (const id of prev) {
+        if (typeof id === "string" && id) set.add(id);
+      }
+    }
+    if (Array.isArray(inc)) {
+      for (const id of inc) {
+        if (typeof id === "string" && id) set.add(id);
+      }
+    }
+    return Array.from(set).slice(-maxLen);
+  };
+  const mergeClearedMap = (prev, inc) => {
+    const out = { ...prev || {} };
+    if (inc && typeof inc === "object") {
+      for (const scope of ["ALL", "PAPER", "DEMO", "LIVE"]) {
+        const val = Number(inc[scope]);
+        if (Number.isFinite(val) && val > 0) {
+          out[scope] = Math.max(out[scope] || 0, val);
+        }
+      }
+    }
+    return out;
+  };
+  const isOrderClearedOnServer = (ord, clearedMap) => {
+    const ordMode = ord.mode || (ord.isDemo ? "PAPER" : "LIVE");
+    const cutoff = Math.max(clearedMap.ALL || 0, clearedMap[ordMode] || 0);
+    if (cutoff <= 0) return false;
+    const ordMs = Date.parse(ord.timestamp || "");
+    return Number.isFinite(ordMs) ? ordMs <= cutoff : true;
+  };
+  const mergedDeletedBotIds = mergeTombstoneIds(existing?.deletedBotIds, body.deletedBotIds, 500);
+  const mergedDeletedOrderIds = mergeTombstoneIds(existing?.deletedOrderIds, body.deletedOrderIds, 1500);
+  const mergedClearedMap = mergeClearedMap(existing?.historyClearedAtMap, body.historyClearedAtMap);
+  const deletedBotSet = new Set(mergedDeletedBotIds);
+  const deletedOrderSet = new Set(mergedDeletedOrderIds);
+  if (existing && isStaleClient && (knownServerRevision <= 0 || syncReason === "HEARTBEAT" || syncReason === "VISIBILITY_HIDE")) {
+    const incomingNotif = body.profile?.notifications;
+    const existingMorningDate2 = String(existing.profile.notifications?.lastMorningGreetingDate || "");
+    const incomingMorningDate2 = String(incomingNotif?.lastMorningGreetingDate || "");
+    const latestMorningDate2 = existingMorningDate2 >= incomingMorningDate2 ? existingMorningDate2 : incomingMorningDate2;
+    const mergedKeys = Array.isArray(body.exchangeKeys) && body.exchangeKeys.length > 0 ? body.exchangeKeys : existing.exchangeKeys;
+    const prunedBots = (existing.bots || []).filter((b) => b?.id && !deletedBotSet.has(b.id));
+    const prunedOrders = (existing.orders || []).filter(
+      (o) => o?.id && !deletedOrderSet.has(o.id) && !isOrderClearedOnServer(o, mergedClearedMap)
+    );
+    const prunedTombstones = prunedBots.length !== (existing.bots || []).length || prunedOrders.length !== (existing.orders || []).length;
+    const existingCleaned = sanitizeUntouchedDemoLiveDummyBalances({
+      profile: existing.profile,
+      bots: prunedBots,
+      orders: prunedOrders,
+      exchangeKeys: mergedKeys
+    });
+    const incomingAutoSpot = body.profile?.autoSpotPilot;
+    const incomingAutoFutures = body.profile?.autoFuturesPilot;
+    const nextAutoSpot = resolvePilotConfigUpdate(
+      existingCleaned.profile.autoSpotPilot,
+      incomingAutoSpot,
+      true,
+      syncReason
+    );
+    const nextAutoFutures = resolvePilotConfigUpdate(
+      existingCleaned.profile.autoFuturesPilot,
+      incomingAutoFutures,
+      true,
+      syncReason
+    );
+    const pilotConfigChanged = Boolean(
+      nextAutoSpot && (nextAutoSpot.enabled !== existingCleaned.profile.autoSpotPilot?.enabled || (nextAutoSpot.updatedAt || 0) > (existingCleaned.profile.autoSpotPilot?.updatedAt || 0))
+    ) || Boolean(
+      nextAutoFutures && (nextAutoFutures.enabled !== existingCleaned.profile.autoFuturesPilot?.enabled || (nextAutoFutures.updatedAt || 0) > (existingCleaned.profile.autoFuturesPilot?.updatedAt || 0))
+    );
+    const baseHeartbeatProfile = pilotConfigChanged ? {
+      ...existingCleaned.profile,
+      ...nextAutoSpot ? { autoSpotPilot: nextAutoSpot } : {},
+      ...nextAutoFutures ? { autoFuturesPilot: nextAutoFutures } : {}
+    } : existingCleaned.profile;
+    const nextProfile = incomingNotif?.telegramBotToken && String(incomingNotif.telegramBotToken).includes(":") ? {
+      ...baseHeartbeatProfile,
+      notifications: {
+        ...baseHeartbeatProfile.notifications,
+        telegramBotToken: incomingNotif.telegramBotToken,
+        telegramChatId: incomingNotif.telegramChatId || baseHeartbeatProfile.notifications?.telegramChatId,
+        telegramEnabled: incomingNotif.telegramEnabled ?? baseHeartbeatProfile.notifications?.telegramEnabled,
+        lastMorningGreetingDate: latestMorningDate2
+      }
+    } : baseHeartbeatProfile;
+    const updatedHeartbeat = {
+      ...existing,
+      bots: prunedBots,
+      orders: prunedOrders,
+      deletedBotIds: mergedDeletedBotIds,
+      deletedOrderIds: mergedDeletedOrderIds,
+      historyClearedAtMap: mergedClearedMap,
+      clientVisible: typeof body.clientVisible === "boolean" ? body.clientVisible : existing.clientVisible,
+      lastClientHeartbeatAt: nowMs,
+      exchangeKeys: mergedKeys,
+      profile: nextProfile,
+      serverRevision: existingCleaned.changed || prunedTombstones || pilotConfigChanged ? existing.serverRevision + 1 : existing.serverRevision
+    };
+    return {
+      nextSession: updatedHeartbeat,
+      needsClientPull: true,
+      shouldPersist: existingCleaned.changed || prunedTombstones || pilotConfigChanged
+    };
+  }
+  const rawIncomingBots = Array.isArray(body.bots) ? body.bots.slice(0, 80) : existing?.bots || [];
+  const incomingBots = rawIncomingBots.filter((b) => b?.id && !deletedBotSet.has(b.id));
+  const rawIncomingOrders = Array.isArray(body.orders) ? body.orders.slice(0, 350) : existing?.orders || [];
+  const incomingOrders = rawIncomingOrders.filter(
+    (o) => o?.id && !deletedOrderSet.has(o.id) && !isOrderClearedOnServer(o, mergedClearedMap)
+  );
+  const rawProfile = body.profile && typeof body.profile === "object" ? body.profile : existing?.profile || {};
+  const incomingToken = String(rawProfile?.notifications?.telegramBotToken || "").trim();
+  const preservedToken = incomingToken.includes(":") ? incomingToken : String(existing?.profile?.notifications?.telegramBotToken || "").trim();
+  const existingMorningDate = String(existing?.profile?.notifications?.lastMorningGreetingDate || "");
+  const incomingMorningDate = String(rawProfile?.notifications?.lastMorningGreetingDate || "");
+  const latestMorningDate = existingMorningDate >= incomingMorningDate ? existingMorningDate : incomingMorningDate;
+  const mergedNotif = {
+    ...existing?.profile?.notifications || {},
+    ...rawProfile.notifications || {},
+    telegramBotToken: preservedToken || rawProfile?.notifications?.telegramBotToken || "",
+    lastMorningGreetingDate: latestMorningDate
+  };
+  const clientResetAll = !isStaleClient && (mergedClearedMap.ALL || 0) > (existing?.historyClearedAtMap?.ALL || 0);
+  const clientResetHistory = !isStaleClient && (clientResetAll || incomingBots.some((ib) => {
+    const prev = existing?.bots?.find((eb) => eb.id === ib.id);
+    return (ib.statsResetAtMs || 0) > (prev?.statsResetAtMs || 0);
+  }));
+  const incomingBotIdSet = new Set(incomingBots.map((b) => b?.id).filter(Boolean));
+  const existingScopedBots = existing ? (isStaleClient ? existing.bots || [] : (existing.bots || []).filter((eb) => eb?.id && incomingBotIdSet.has(eb.id))).filter((eb) => eb?.id && !deletedBotSet.has(eb.id)) : [];
+  const finalBots = (existing ? mergeRunnerBotsSafely(existingScopedBots, incomingBots) : incomingBots).filter((b) => b?.id && !deletedBotSet.has(b.id));
+  const existingScopedOrders = (existing?.orders || []).filter(
+    (o) => o?.id && !deletedOrderSet.has(o.id) && !isOrderClearedOnServer(o, mergedClearedMap)
+  );
+  const finalOrders = (existing ? clientResetHistory ? incomingOrders : mergeRunnerOrdersSafely(existingScopedOrders, incomingOrders) : incomingOrders).filter((o) => o?.id && !deletedOrderSet.has(o.id) && !isOrderClearedOnServer(o, mergedClearedMap));
+  const serverPreservedClosedPosition = Boolean(
+    existing && finalBots.some((fb) => {
+      const ib = incomingBots.find((b) => b.id === fb.id);
+      return ib && (!fb.futuresPosition && Boolean(ib.futuresPosition) || !fb.openPosition && Boolean(ib.openPosition));
+    })
+  );
+  const incomingWebhookSecret = String(rawProfile?.tradingViewWebhookSecret || "").trim();
+  const preservedWebhookSecret = body.clearWebhookSecret === true ? "" : incomingWebhookSecret.length >= 16 ? incomingWebhookSecret : String(existing?.profile?.tradingViewWebhookSecret || "").trim() || incomingWebhookSecret;
+  const incomingKeysPreview = Array.isArray(body.exchangeKeys) && body.exchangeKeys.length > 0 ? body.exchangeKeys : existing?.exchangeKeys || [];
+  const sanitizedExistingProfile = existing ? sanitizeUntouchedDemoLiveDummyBalances({
+    profile: existing.profile,
+    bots: finalBots,
+    orders: finalOrders,
+    exchangeKeys: incomingKeysPreview
+  }).profile : void 0;
+  const sanitizedIncomingProfile = sanitizeUntouchedDemoLiveDummyBalances({
+    profile: rawProfile,
+    bots: finalBots,
+    orders: finalOrders,
+    exchangeKeys: incomingKeysPreview
+  }).profile;
+  const incomingResetMs = Number(sanitizedIncomingProfile.dailyLossProtection?.lastResetAtMs || 0);
+  const existingResetMs = Number(sanitizedExistingProfile?.dailyLossProtection?.lastResetAtMs || 0);
+  const hasNewerClientProtectionReset = syncReason === "USER_ACTION" && incomingResetMs > existingResetMs;
+  const keepServerBalances = Boolean(existing && (isStaleClient || serverPreservedClosedPosition));
+  const resolvedAutoSpotPilot = sanitizedExistingProfile ? resolvePilotConfigUpdate(
+    sanitizedExistingProfile.autoSpotPilot,
+    sanitizedIncomingProfile.autoSpotPilot,
+    isStaleClient,
+    syncReason
+  ) : sanitizedIncomingProfile.autoSpotPilot;
+  const resolvedAutoFuturesPilot = sanitizedExistingProfile ? resolvePilotConfigUpdate(
+    sanitizedExistingProfile.autoFuturesPilot,
+    sanitizedIncomingProfile.autoFuturesPilot,
+    isStaleClient,
+    syncReason
+  ) : sanitizedIncomingProfile.autoFuturesPilot;
+  const incomingProfile = keepServerBalances && sanitizedExistingProfile ? {
+    ...sanitizedIncomingProfile,
+    ...preservedWebhookSecret ? { tradingViewWebhookSecret: preservedWebhookSecret } : {},
+    paperBalance: sanitizedExistingProfile.paperBalance,
+    futuresPaperBalance: sanitizedExistingProfile.futuresPaperBalance,
+    futuresPaperInitialBalance: sanitizedExistingProfile.futuresPaperInitialBalance,
+    demoBalance: sanitizedExistingProfile.demoBalance,
+    liveBalance: sanitizedExistingProfile.liveBalance,
+    wallets: sanitizedExistingProfile.wallets,
+    spotHoldings: sanitizedExistingProfile.spotHoldings,
+    dailyLossProtection: hasNewerClientProtectionReset ? sanitizedIncomingProfile.dailyLossProtection : sanitizedExistingProfile.dailyLossProtection,
+    ...resolvedAutoSpotPilot ? { autoSpotPilot: resolvedAutoSpotPilot } : {},
+    ...resolvedAutoFuturesPilot ? { autoFuturesPilot: resolvedAutoFuturesPilot } : {},
+    notifications: mergedNotif
+  } : {
+    ...sanitizedIncomingProfile,
+    ...resolvedAutoSpotPilot ? { autoSpotPilot: resolvedAutoSpotPilot } : {},
+    ...resolvedAutoFuturesPilot ? { autoFuturesPilot: resolvedAutoFuturesPilot } : {},
+    ...preservedWebhookSecret ? { tradingViewWebhookSecret: preservedWebhookSecret } : {},
+    notifications: mergedNotif
+  };
+  const incomingKeysArr = Array.isArray(body.exchangeKeys) ? body.exchangeKeys : null;
+  const shouldKeepExistingKeys = Boolean(
+    existing?.exchangeKeys?.length && (!incomingKeysArr || incomingKeysArr.length === 0 && body.clearExchangeKeys !== true)
+  );
+  const rawExchangeKeys = shouldKeepExistingKeys ? existing?.exchangeKeys || [] : incomingKeysArr || existing?.exchangeKeys || [];
+  const incomingExchangeKeys = rawExchangeKeys.map((k) => {
+    const prevKey = existing?.exchangeKeys?.find(
+      (ek) => ek.exchangeId === k.exchangeId && ek.isTestnet === k.isTestnet && ek.apiKey === k.apiKey
+    );
+    const cleanSecret = String(k.apiSecret || "").trim();
+    return {
+      ...k,
+      apiSecret: cleanSecret && !cleanSecret.includes("***") ? cleanSecret : prevKey?.apiSecret || cleanSecret
+    };
+  });
+  const incomingActiveMode = body.activeMode === "LIVE" || body.activeMode === "DEMO" || body.activeMode === "PAPER" ? body.activeMode : existing?.activeMode || "PAPER";
+  const enabled = typeof body.enabled === "boolean" ? body.enabled : typeof incomingProfile?.serverAutoRunEnabled === "boolean" ? incomingProfile.serverAutoRunEnabled : existing?.enabled ?? true;
+  const forceAlwaysServer = typeof body.forceAlwaysServer === "boolean" ? body.forceAlwaysServer : existing?.forceAlwaysServer ?? false;
+  const assembledSession = {
+    uid,
+    enabled,
+    forceAlwaysServer,
+    autoTradeEnabled: typeof body.autoTradeEnabled === "boolean" ? body.autoTradeEnabled : existing?.autoTradeEnabled ?? true,
+    activeMode: incomingActiveMode,
+    clientVisible: typeof body.clientVisible === "boolean" ? body.clientVisible : true,
+    lastClientHeartbeatAt: nowMs,
+    lastClientSyncAt: nowMs,
+    bots: finalBots,
+    orders: finalOrders,
+    profile: incomingProfile,
+    exchangeKeys: incomingExchangeKeys,
+    scannerBot: existing?.scannerBot || null,
+    scannerBotRevision: existing?.scannerBotRevision || 0,
+    serverRevision: existing ? isStaleClient || syncReason === "USER_ACTION" || serverPreservedClosedPosition ? existing.serverRevision + 1 : existing.serverRevision : 1,
+    serverTickCount: existing?.serverTickCount || 0,
+    serverTradesExecuted: existing?.serverTradesExecuted || 0,
+    lastExecutedAt: existing?.lastExecutedAt,
+    recentServerEvents: existing?.recentServerEvents || [],
+    deletedBotIds: mergedDeletedBotIds,
+    deletedOrderIds: mergedDeletedOrderIds,
+    historyClearedAtMap: mergedClearedMap
+  };
+  const reconciled = reconcileRunnerSessionState(assembledSession);
+  return {
+    nextSession: reconciled.session,
+    needsClientPull: Boolean(existing && (isStaleClient || serverPreservedClosedPosition || reconciled.changed)),
+    shouldPersist: true
+  };
+}
+function applyServerDeleteBots(params) {
+  const {
+    uid,
+    existing,
+    botIds,
+    pauseAutoSpotPilot = false,
+    pauseAutoFuturesPilot = false,
+    nowMs = Date.now()
+  } = params;
+  const cleanIds = Array.from(
+    new Set(
+      (Array.isArray(botIds) ? botIds : []).filter(
+        (id) => typeof id === "string" && id.trim().length > 0
+      )
+    )
+  ).slice(-500);
+  const deletedSet = new Set(existing?.deletedBotIds || []);
+  for (const id of cleanIds) deletedSet.add(id);
+  const mergedDeletedBotIds = Array.from(deletedSet).slice(-500);
+  const prevBots = existing?.bots || [];
+  const nextBots = prevBots.filter((b) => b?.id && !deletedSet.has(b.id));
+  const removedCount = Math.max(0, prevBots.length - nextBots.length);
+  const baseProfile = existing?.profile || {};
+  const nextProfile = {
+    ...baseProfile,
+    ...pauseAutoSpotPilot ? {
+      autoSpotPilot: {
+        maxConcurrentBots: 3,
+        capitalPerBot: 500,
+        strategyPreference: "AUTO",
+        ...baseProfile.autoSpotPilot || {},
+        enabled: false,
+        updatedAt: nowMs
+      }
+    } : {},
+    ...pauseAutoFuturesPilot ? {
+      autoFuturesPilot: {
+        maxConcurrentBots: 2,
+        capitalPerBot: 300,
+        leverage: 3,
+        marginType: "ISOLATED",
+        sidePreference: "AUTO",
+        ...baseProfile.autoFuturesPilot || {},
+        enabled: false,
+        updatedAt: nowMs
+      }
+    } : {}
+  };
+  const nextSession = {
+    uid,
+    enabled: existing?.enabled ?? true,
+    forceAlwaysServer: existing?.forceAlwaysServer ?? false,
+    autoTradeEnabled: existing?.autoTradeEnabled ?? true,
+    activeMode: existing?.activeMode || "PAPER",
+    clientVisible: existing?.clientVisible ?? true,
+    lastClientHeartbeatAt: nowMs,
+    lastClientSyncAt: nowMs,
+    bots: nextBots,
+    orders: existing?.orders || [],
+    profile: nextProfile,
+    exchangeKeys: existing?.exchangeKeys || [],
+    scannerBot: existing?.scannerBot || null,
+    scannerBotRevision: existing?.scannerBotRevision || 0,
+    serverRevision: Math.max(1, (existing?.serverRevision || 0) + 1),
+    serverTickCount: existing?.serverTickCount || 0,
+    serverTradesExecuted: existing?.serverTradesExecuted || 0,
+    lastExecutedAt: existing?.lastExecutedAt,
+    recentServerEvents: existing?.recentServerEvents || [],
+    deletedBotIds: mergedDeletedBotIds,
+    deletedOrderIds: existing?.deletedOrderIds,
+    historyClearedAtMap: existing?.historyClearedAtMap
+  };
+  return { nextSession, removedCount };
+}
+
+// src/services/quantAssistantLocal.ts
+var buildDynamicFallbackConfig = (symbol = "BTC/USDT", currentPrice) => {
+  const defaultPrices = {
+    "BTC/USDT": 73785,
+    "ETH/USDT": 2064,
+    "SOL/USDT": 83.5,
+    "BNB/USDT": 683,
+    "XRP/USDT": 1.06,
+    "ADA/USDT": 0.18,
+    "AVAX/USDT": 8.47,
+    "LINK/USDT": 10.4
+  };
+  const price = currentPrice && currentPrice > 0 ? currentPrice : defaultPrices[symbol] || 100;
+  const decimals = price < 1 ? 4 : price < 50 ? 2 : 0;
+  return {
+    lowerPrice: Number((price * 0.94).toFixed(decimals)),
+    upperPrice: Number((price * 1.06).toFixed(decimals)),
+    gridCount: 8,
+    takeProfitPercent: 3.5,
+    stopLossPercent: 2
+  };
+};
+var buildLocalQuantAssistantPayload = (params) => {
+  const {
+    message,
+    effectiveLang,
+    tickers,
+    bots,
+    mode,
+    activeBalance,
+    focusPair,
+    tradeStats
+  } = params;
+  const sortedBots = [...bots].sort((a, b) => {
+    const tDiff = Number(b.tradesExecuted || 0) - Number(a.tradesExecuted || 0);
+    if (tDiff !== 0) return tDiff;
+    if (a.status === "RUNNING" && b.status !== "RUNNING") return -1;
+    if (b.status === "RUNNING" && a.status !== "RUNNING") return 1;
+    return 0;
+  });
+  const zeroTradeBots = sortedBots.filter((b) => Number(b.tradesExecuted || 0) === 0);
+  const runningBots = sortedBots.filter((b) => b.status === "RUNNING");
+  const totalBotsCount = tradeStats?.totalBotsCount ?? sortedBots.length;
+  const totalBotTradesExecuted = tradeStats?.totalBotTradesExecuted ?? sortedBots.reduce((sum, b) => sum + Number(b.tradesExecuted || 0), 0);
+  const totalBotWins = tradeStats?.totalBotWins ?? sortedBots.reduce((sum, b) => sum + Number(b.winCount || 0), 0);
+  const totalBotLosses = tradeStats?.totalBotLosses ?? sortedBots.reduce((sum, b) => sum + Number(b.lossCount || 0), 0);
+  const totalBotPnl = tradeStats?.totalBotPnl ?? Number(sortedBots.reduce((sum, b) => sum + Number(b.totalPnL || 0), 0).toFixed(2));
+  const modeOrdersCount = tradeStats?.modeOrdersCount ?? totalBotTradesExecuted;
+  const allModesOrdersCount = tradeStats?.allModesOrdersCount ?? modeOrdersCount;
+  const spotOrdersCount = tradeStats?.spotOrdersCount ?? 0;
+  const futuresOrdersCount = tradeStats?.futuresOrdersCount ?? 0;
+  const winOrdersCount = tradeStats?.winOrdersCount ?? totalBotWins;
+  const lossOrdersCount = tradeStats?.lossOrdersCount ?? totalBotLosses;
+  const realizedOrdersPnl = tradeStats?.realizedOrdersPnl ?? totalBotPnl;
+  const closedDecided = winOrdersCount + lossOrdersCount;
+  const winRatePct = closedDecided > 0 ? (winOrdersCount / closedDecided * 100).toFixed(1) : "0.0";
+  const scannerSignalsCount = tradeStats?.scannerSignalsCount ?? 0;
+  const scannerTpHits = tradeStats?.scannerTpHits ?? 0;
+  const scannerSlHits = tradeStats?.scannerSlHits ?? 0;
+  const scannerBeHits = tradeStats?.scannerBeHits ?? 0;
+  const scannerOpenCount = tradeStats?.scannerOpenCount ?? 0;
+  const topTicker = tickers.find((t) => t.symbol === focusPair) || tickers[0] || { symbol: "BTC/USDT", price: 73785, change24h: -1.06 };
+  const cfg = buildDynamicFallbackConfig(topTicker.symbol, Number(topTicker.price));
+  const msgLower = message.toLowerCase();
+  const wantsLossAudit = /continues.*lost|continuous.*loss|loss.*reason|lost.*reason|why.*loss|drawdown|நஷ்ட.{0,12}காரணம்|ஏன்.*நஷ்ட|ஏன்.*லாஸ்|தொடர்.*இழப்பு|இழப்பு.*காரணம்|தோல்வி.*காரணம்|stop.*loss.*reason|පරාජ.*හේතුව/i.test(
+    msgLower
+  );
+  const wantsTradeStats = /how many|total trade|trade count|trade history|win rate|my pnl|profit|loss|orders|signals?|report|எத்தனை|மொத்த|டிரேட்|வர்த்தக.{0,12}நட|நடந்திரு|லாபம்|நஷ்டம்|கணக்கு|சிக்னல்|ගනුදෙනු|කීයක්|ලාභය/i.test(
+    msgLower
+  );
+  const wantsBotAudit = /0 trade|zero trade|audit|why.*pause|stopped|0-வர்த்தக|ஆய்வு|நிறுத்த/i.test(msgLower);
+  const wantsFutures = /futures|algo|algorithm|leverage|long|short|perp|squeeze|funding|liquidation|oi|பியூச்சர்ஸ்|அல்காரிதம்/i.test(
+    msgLower
+  );
+  const wantsBotSetup = wantsFutures || /create|suggest|recommend|deploy|build|setup|grid|dca|rsi|macd|scalp|பரிந்துரை|உருவாக்க|அமை/i.test(
+    msgLower
+  );
+  const priceNum = Number(topTicker.price) || 100;
+  const decimals = priceNum < 1 ? 4 : priceNum < 50 ? 2 : 0;
+  const futLower = Number((priceNum * 0.95).toFixed(decimals));
+  const futUpper = Number((priceNum * 1.05).toFixed(decimals));
+  const futSide = topTicker.change24h >= 1.5 ? "LONG" : topTicker.change24h <= -1.5 ? "SHORT" : void 0;
+  const botListText = sortedBots.length > 0 ? sortedBots.slice(0, 6).map(
+    (b) => `\u2022 ${b.name} (${b.pair}, ${b.strategy}, ${b.status}, ${b.tradesExecuted || 0} trades, PnL $${Number(b.totalPnL || 0).toFixed(2)})`
+  ).join("\n") : "";
+  if (wantsLossAudit) {
+    const forensics = tradeStats?.lossForensics;
+    const losing = (forensics?.losingBots || sortedBots.filter((b) => Number(b.totalPnL || 0) < 0 || Number(b.lossCount || 0) > 0)).slice(0, 8);
+    const profitable = (forensics?.profitableBots || sortedBots.filter((b) => Number(b.totalPnL || 0) > 0)).slice(0, 6);
+    const isCb = Boolean(
+      forensics?.circuitBreakerTripped || sortedBots.some(
+        (b) => b.pausedBy === "CIRCUIT_BREAKER" || /Circuit Breaker/i.test(b.pauseReason || "")
+      )
+    );
+    const cbCount = forensics?.dailyLossCount ?? (isCb ? 3 : Math.min(3, lossOrdersCount));
+    const cbMax = forensics?.maxDailyLosses ?? 3;
+    const losingListTa = losing.length > 0 ? losing.map((b) => {
+      const trigger = b.pauseReason || b.recentLog || "Stop-Loss guard hit";
+      const cleanTrigger = trigger.replace(/^[🔴🛑⚠️\s]+/, "").slice(0, 90);
+      return `\u2022 ${b.name} (${b.pair}): -$${Math.abs(b.totalPnL).toFixed(2)} USDT (${b.lossCount} losses) \xB7 ${cleanTrigger}`;
+    }).join("\n") : "\u2022 \u0BA4\u0BB1\u0BCD\u0BAA\u0BCB\u0BA4\u0BC8\u0BAF \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BBF\u0BB2\u0BCD \u0BA8\u0BB7\u0BCD\u0B9F\u0BAE\u0BCD \u0B8E\u0BA4\u0BC1\u0BB5\u0BC1\u0BAE\u0BCD \u0BAA\u0BA4\u0BBF\u0BB5\u0BBE\u0B95\u0BB5\u0BBF\u0BB2\u0BCD\u0BB2\u0BC8.";
+    const profitableListTa = profitable.length > 0 ? profitable.map((b) => `\u2022 ${b.name} (${b.pair}): +$${b.totalPnL.toFixed(2)} USDT (${b.winCount} wins)`).join("\n") : "\u2022 \u0BB2\u0BBE\u0BAA\u0BA4\u0BCD\u0BA4\u0BBF\u0BB2\u0BCD \u0B89\u0BB3\u0BCD\u0BB3 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD \u0B8E\u0BA4\u0BC1\u0BB5\u0BC1\u0BAE\u0BCD \u0BAA\u0BA4\u0BBF\u0BB5\u0BBE\u0B95\u0BB5\u0BBF\u0BB2\u0BCD\u0BB2\u0BC8.";
+    const cbNoteTa = isCb ? `\u2022 Circuit Breaker \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC1 \u0BA8\u0BBF\u0BB1\u0BC1\u0BA4\u0BCD\u0BA4\u0BAE\u0BCD: \u0B92\u0BB0\u0BC7 \u0BA8\u0BBE\u0BB3\u0BBF\u0BB2\u0BCD ${cbCount}/${cbMax} \u0B87\u0BB4\u0BAA\u0BCD\u0BAA\u0BC1\u0B95\u0BB3\u0BCD (Daily Loss Limit) \u0B8E\u0B9F\u0BCD\u0B9F\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BA4\u0BBE\u0BB2\u0BCD, \u0BAE\u0BC1\u0BA4\u0BB2\u0BC0\u0B9F\u0BCD\u0B9F\u0BC8 \u0BAE\u0BC1\u0BB4\u0BC1\u0BAE\u0BC8\u0BAF\u0BBE\u0B95\u0BAA\u0BCD \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0B95\u0BCD\u0B95 AUVYQ Circuit Breaker \u0B85\u0BA9\u0BC8\u0BA4\u0BCD\u0BA4\u0BC1 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BC8\u0BAF\u0BC1\u0BAE\u0BCD \u0BA4\u0BBE\u0BA9\u0BBE\u0B95 PAUSE \u0B9A\u0BC6\u0BAF\u0BCD\u0BA4\u0BA4\u0BC1.` : `\u2022 \u0BA4\u0BBF\u0BA9\u0B9A\u0BB0\u0BBF \u0B87\u0BB4\u0BAA\u0BCD\u0BAA\u0BC1 \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC1 \u0BA8\u0BBF\u0BB2\u0BC8: ${cbCount}/${cbMax} \u0B87\u0BB4\u0BAA\u0BCD\u0BAA\u0BC1\u0B95\u0BB3\u0BCD.`;
+    const losingListEn = losing.length > 0 ? losing.map((b) => {
+      const trigger = b.pauseReason || b.recentLog || "Stop-Loss guard triggered";
+      const cleanTrigger = trigger.replace(/^[🔴🛑⚠️\s]+/, "").slice(0, 90);
+      return `\u2022 ${b.name} (${b.pair}): -$${Math.abs(b.totalPnL).toFixed(2)} USDT (${b.lossCount} losses) \xB7 ${cleanTrigger}`;
+    }).join("\n") : "\u2022 No significant bot losses recorded in this mode.";
+    const profitableListEn = profitable.length > 0 ? profitable.map((b) => `\u2022 ${b.name} (${b.pair}): +$${b.totalPnL.toFixed(2)} USDT (${b.winCount} wins)`).join("\n") : "\u2022 No profitable bots recorded yet.";
+    const cbNoteEn = isCb ? `\u2022 Circuit Breaker Safety Halt: Daily limit reached (${cbCount}/${cbMax} losses). To prevent account drawdown, AUVYQ Circuit Breaker automatically paused all bots.` : `\u2022 Daily Loss Protection Status: ${cbCount}/${cbMax} losses recorded.`;
+    const losingListSi = losing.length > 0 ? losing.map((b) => `\u2022 ${b.name} (${b.pair}): -$${Math.abs(b.totalPnL).toFixed(2)} USDT (${b.lossCount} \u0DB4\u0DCF\u0DA9\u0DD4)`).join("\n") : "\u2022 \u0DB4\u0DCF\u0DA9\u0DD4 \u0DC0\u0DCF\u0DBB\u0DCA\u0DAD\u0DCF \u0DC0\u0DD3 \u0DB1\u0DDC\u0DB8\u0DD0\u0DAD.";
+    const profitableListSi = profitable.length > 0 ? profitable.map((b) => `\u2022 ${b.name} (${b.pair}): +$${b.totalPnL.toFixed(2)} USDT (${b.winCount} \u0DA2\u0DBA\u0D9C\u0DCA\u200D\u0DBB\u0DC4\u0DAB)`).join("\n") : "\u2022 \u0DBD\u0DCF\u0DB7\u0DAF\u0DCF\u0DBA\u0DD3 \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA \u0DB1\u0DDC\u0DB8\u0DD0\u0DAD.";
+    const cbNoteSi = isCb ? `\u2022 Circuit Breaker \u0D86\u0DBB\u0D9A\u0DCA\u0DC2\u0D9A \u0DB1\u0DD0\u0DC0\u0DAD\u0DD3\u0DB8: \u0DAF\u0DDB\u0DB1\u0DD2\u0D9A \u0DC3\u0DD3\u0DB8\u0DCF\u0DC0 (${cbCount}/${cbMax} \u0DB4\u0DCF\u0DA9\u0DD4) \u0D89\u0D9A\u0DCA\u0DB8\u0DC0\u0DD6 \u0DB6\u0DD0\u0DC0\u0DD2\u0DB1\u0DCA, \u0DC1\u0DDA\u0DC2\u0DBA \u0D86\u0DBB\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DD2\u0DBB\u0DD3\u0DB8\u0DA7 \u0DC3\u0DD2\u0DBA\u0DBD\u0DD4\u0DB8 \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA \u0DC3\u0DCA\u0DC0\u0DBA\u0D82\u0D9A\u0DCA\u200D\u0DBB\u0DD3\u0DBA\u0DC0 PAUSE \u0D9A\u0DBB \u0D87\u0DAD.` : `\u2022 \u0DAF\u0DDB\u0DB1\u0DD2\u0D9A \u0DB4\u0DCF\u0DA9\u0DD4 \u0DAD\u0DAD\u0DCA\u0DAD\u0DCA\u0DC0\u0DBA: ${cbCount}/${cbMax} \u0D85\u0DAF \u0DC0\u0DCF\u0DBB\u0DCA\u0DAD\u0DCF \u0DC0\u0DD3 \u0D87\u0DAD.`;
+    const lossAuditReplies = {
+      ta: `\u0BB5\u0BA3\u0B95\u0BCD\u0B95\u0BAE\u0BCD \u0B9F\u0BCD\u0BB0\u0BC7\u0B9F\u0BB0\u0BCD! \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BBF\u0BA9\u0BCD \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95 \u0BAE\u0BC1\u0B9F\u0BBF\u0BB5\u0BC1\u0B95\u0BB3\u0BC8 \u0B92\u0BB0\u0BC1 \u0B85\u0BA9\u0BC1\u0BAA\u0BB5\u0BAE\u0BBF\u0B95\u0BCD\u0B95 \u0B86\u0B9A\u0BBF\u0BB0\u0BBF\u0BAF\u0BB0\u0BCD \u0BAE\u0BB1\u0BCD\u0BB1\u0BC1\u0BAE\u0BCD \u0B9A\u0BC0\u0BA9\u0BBF\u0BAF\u0BB0\u0BCD \u0B9F\u0BCD\u0BB0\u0BC7\u0B9F\u0BB0\u0BBE\u0B95 \u0BA8\u0BC7\u0BB0\u0BBF\u0BB2\u0BCD \u0B85\u0BAE\u0BB0\u0BCD\u0BA8\u0BCD\u0BA4\u0BC1 \u0B86\u0BAF\u0BCD\u0BB5\u0BC1 \u0B9A\u0BC6\u0BAF\u0BCD\u0BB5\u0BA4\u0BC1 \u0BAA\u0BCB\u0BB2 \u0BB5\u0BBF\u0BB3\u0B95\u0BCD\u0B95\u0BC1\u0B95\u0BBF\u0BB1\u0BC7\u0BA9\u0BCD (${mode} Mode):
+
+1. \u0B92\u0BB0\u0BC1 \u0B85\u0BA9\u0BC1\u0BAA\u0BB5 \u0B9F\u0BCD\u0BB0\u0BC7\u0B9F\u0BB0\u0BBF\u0BA9\u0BCD \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD \u0BAA\u0BBE\u0B9F\u0BAE\u0BCD (Mindset & Risk Reality):
+\u0B9F\u0BCD\u0BB0\u0BC7\u0B9F\u0BBF\u0B99\u0BCD\u0B95\u0BBF\u0BB2\u0BCD \u0B95\u0B9F\u0BCD\u0B9F\u0BC1\u0BAA\u0BCD\u0BAA\u0B9F\u0BC1\u0BA4\u0BCD\u0BA4\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F \u0B87\u0BB4\u0BAA\u0BCD\u0BAA\u0BC1 \u0B8E\u0BA9\u0BCD\u0BAA\u0BA4\u0BC1 \u0BB5\u0BA3\u0BBF\u0B95\u0BA4\u0BCD\u0BA4\u0BBF\u0BA9\u0BCD \u0B92\u0BB0\u0BC1 \u0B85\u0B99\u0BCD\u0B95\u0BAE\u0BCD. \u0BAE\u0BBF\u0B95 \u0BAE\u0BC1\u0B95\u0BCD\u0B95\u0BBF\u0BAF\u0BAE\u0BBE\u0BA9 \u0BB5\u0BBF\u0BB7\u0BAF\u0BAE\u0BCD \u0B8E\u0BA9\u0BCD\u0BA9\u0BB5\u0BC6\u0BA9\u0BCD\u0BB1\u0BBE\u0BB2\u0BCD, \u0B85\u0BA8\u0BCD\u0BA4 \u0B87\u0BB4\u0BAA\u0BCD\u0BAA\u0BC1 \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BAE\u0BCA\u0BA4\u0BCD\u0BA4 \u0BAE\u0BC2\u0BB2\u0BA4\u0BA9\u0BA4\u0BCD\u0BA4\u0BC8 \u0BAA\u0BBE\u0BA4\u0BBF\u0B95\u0BCD\u0B95\u0BBE\u0BAE\u0BB2\u0BCD (Liquidation \u0B86\u0B95\u0BBE\u0BAE\u0BB2\u0BCD) \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BC1\u0BB3\u0BCD\u0BB3\u0BA4\u0BBE \u0B8E\u0BA9\u0BCD\u0BAA\u0BA4\u0BC7. \u0B87\u0B99\u0BCD\u0B95\u0BC1 \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BBF\u0BA9\u0BCD Stop-Loss \u0BAE\u0BB1\u0BCD\u0BB1\u0BC1\u0BAE\u0BCD Circuit Breaker \u0BAE\u0BBF\u0B95\u0B9A\u0BCD \u0B9A\u0BB0\u0BBF\u0BAF\u0BBE\u0B95 \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BAE\u0BC2\u0BB2\u0BA4\u0BA9\u0BA4\u0BCD\u0BA4\u0BC8\u0B95\u0BCD \u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BBE\u0BB1\u0BCD\u0BB1\u0BBF\u0BAF\u0BC1\u0BB3\u0BCD\u0BB3\u0BA9.
+
+2. \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BBF\u0BB2\u0BCD \u0B87\u0BB4\u0BAA\u0BCD\u0BAA\u0BC1 \u0B8F\u0BB1\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F \u0BA8\u0BC7\u0BB0\u0B9F\u0BBF \u0B95\u0BBE\u0BB0\u0BA3\u0B99\u0BCD\u0B95\u0BB3\u0BCD (Bot Trade Audit):
+\u2022 Stop-Loss \u0BAA\u0BBE\u0BA4\u0BC1\u0B95\u0BBE\u0BAA\u0BCD\u0BAA\u0BC1 \u0B95\u0BB5\u0B9A\u0BAE\u0BCD \u0B87\u0BAF\u0B99\u0BCD\u0B95\u0BBF\u0BAF\u0BA4\u0BC1: \u0B9A\u0BA8\u0BCD\u0BA4\u0BC8 \u0BA4\u0BBF\u0B9F\u0BC0\u0BB0\u0BC6\u0BA9 \u0B9A\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BAA\u0BCB\u0BA4\u0BC1, \u0B85\u0BA4\u0BBF\u0B95 \u0BA8\u0BB7\u0BCD\u0B9F\u0BAE\u0BCD (Liquidation) \u0B8F\u0BB1\u0BCD\u0BAA\u0B9F\u0BBE\u0BAE\u0BB2\u0BCD \u0BA4\u0B9F\u0BC1\u0B95\u0BCD\u0B95 2x/3x Futures \u0BAE\u0BB1\u0BCD\u0BB1\u0BC1\u0BAE\u0BCD Spot \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BBF\u0BA9\u0BCD \u0B95\u0B9F\u0BCD\u0B9F\u0BBE\u0BAF Stop-Loss (-3.5% \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD -5% Margin ROI guard) \u0BA4\u0BBE\u0BA9\u0BBE\u0B95 \u0B87\u0BAF\u0B99\u0BCD\u0B95\u0BBF \u0BAA\u0BCA\u0B9A\u0BBF\u0BB7\u0BA9\u0BCD\u0B95\u0BB3\u0BC8 \u0BAE\u0BC2\u0B9F\u0BBF\u0BAF\u0BC1\u0BB3\u0BCD\u0BB3\u0BA4\u0BC1.
+\u2022 \u0B9A\u0BA8\u0BCD\u0BA4\u0BC8 \u0BB5\u0BC0\u0BB4\u0BCD\u0B9A\u0BCD\u0B9A\u0BBF\u0BAF\u0BBF\u0BB2\u0BCD LONG \u0BA4\u0BBF\u0B9A\u0BC8: \u0BAA\u0BBF\u0B9F\u0BCD\u0B95\u0BBE\u0BAF\u0BBF\u0BA9\u0BCD \u0BAE\u0BB1\u0BCD\u0BB1\u0BC1\u0BAE\u0BCD \u0B86\u0BB2\u0BCD\u0B9F\u0BCD\u0B95\u0BBE\u0BAF\u0BBF\u0BA9\u0BCD\u0B95\u0BB3\u0BCD \u0B9A\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4 \u0BB5\u0BC7\u0BB3\u0BC8\u0BAF\u0BBF\u0BB2\u0BCD, \u0BAA\u0BC6\u0BB0\u0BC1\u0BAE\u0BCD\u0BAA\u0BBE\u0BB2\u0BBE\u0BA9 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD LONG \u0BA4\u0BBF\u0B9A\u0BC8\u0BAF\u0BBF\u0BB2\u0BCD \u0B87\u0BB0\u0BC1\u0BA8\u0BCD\u0BA4\u0BA4\u0BBE\u0BB2\u0BCD \u0BB5\u0BBF\u0BB2\u0BC8 \u0B95\u0BC0\u0BB4\u0BCD\u0BA8\u0BCB\u0B95\u0BCD\u0B95\u0BBF \u0BA8\u0B95\u0BB0\u0BCD\u0BA8\u0BCD\u0BA4\u0BC1 Stop-Loss-\u0B90 \u0BA4\u0BCA\u0B9F\u0BCD\u0B9F\u0BA4\u0BC1.
+${cbNoteTa}
+
+3. \u0B87\u0BB4\u0BAA\u0BCD\u0BAA\u0BC8 \u0B9A\u0BA8\u0BCD\u0BA4\u0BBF\u0BA4\u0BCD\u0BA4 \u0BAE\u0BC1\u0B95\u0BCD\u0B95\u0BBF\u0BAF \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD (Losing Bots):
+${losingListTa}
+
+4. \u0BB5\u0BC6\u0BB1\u0BCD\u0BB1\u0BBF \u0BAA\u0BC6\u0BB1\u0BCD\u0BB1 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BBF\u0BB2\u0BBF\u0BB0\u0BC1\u0BA8\u0BCD\u0BA4\u0BC1 \u0BA8\u0BBE\u0BAE\u0BCD \u0B95\u0BB1\u0BCD\u0B95\u0BC1\u0BAE\u0BCD \u0BAA\u0BBE\u0B9F\u0BAE\u0BCD (Profitable Bots):
+${profitableListTa}
+\u2022 \u0BA8\u0BAE\u0BA4\u0BC1 PIEVERSE \u0BAE\u0BB1\u0BCD\u0BB1\u0BC1\u0BAE\u0BCD UNI \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BC8\u0BAA\u0BCD \u0BAA\u0BBE\u0BB0\u0BC1\u0B99\u0BCD\u0B95\u0BB3\u0BCD\u2014\u0B9A\u0BA8\u0BCD\u0BA4\u0BC8 \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1 \u0B9A\u0BB0\u0BBF\u0BAF\u0BBE\u0B95 \u0B85\u0BAE\u0BC8\u0BA8\u0BCD\u0BA4\u0BAA\u0BCB\u0BA4\u0BC1, TP3 \u0BB5\u0BB0\u0BC8 \u0B9A\u0BC6\u0BA9\u0BCD\u0BB1\u0BC1 +$224-\u0B95\u0BCD\u0B95\u0BC1 \u0BAE\u0BC7\u0BB2\u0BCD \u0BB2\u0BBE\u0BAA\u0BAE\u0BCD \u0B88\u0B9F\u0BCD\u0B9F\u0BBF\u0BAF\u0BC1\u0BB3\u0BCD\u0BB3\u0BA9. \u0B89\u0BA4\u0BCD\u0BA4\u0BBF\u0B95\u0BB3\u0BCD \u0BAE\u0BBF\u0B95\u0B9A\u0BCD \u0B9A\u0BB0\u0BBF\u0BAF\u0BBE\u0BA9\u0BA4\u0BC1; \u0B9A\u0BA8\u0BCD\u0BA4\u0BC8 \u0BA4\u0BBF\u0B9A\u0BC8\u0B95\u0BCD\u0B95\u0BC1 \u0B8F\u0BB1\u0BCD\u0BAA \u0BAE\u0B9F\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD \u0B9A\u0BBF\u0BB1\u0BBF\u0BAF \u0BAE\u0BBE\u0BB1\u0BCD\u0BB1\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BA4\u0BC7\u0BB5\u0BC8.
+
+5. \u0B92\u0BB0\u0BC1 \u0B86\u0B9A\u0BBF\u0BB0\u0BBF\u0BAF\u0BB0\u0BBE\u0B95 \u0BA8\u0BBE\u0BA9\u0BCD \u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BC1\u0B95\u0BCD\u0B95\u0BC1\u0BA4\u0BCD \u0BA4\u0BB0\u0BC1\u0BAE\u0BCD \u0BA8\u0B9F\u0BC8\u0BAE\u0BC1\u0BB1\u0BC8 \u0BA4\u0BC0\u0BB0\u0BCD\u0BB5\u0BC1 (Action Plan):
+\u2022 \u0B9A\u0BA8\u0BCD\u0BA4\u0BC8 \u0B87\u0BB1\u0B99\u0BCD\u0B95\u0BC1\u0BAE\u0BCD \u0BAA\u0BCB\u0BA4\u0BC1 (Bearish Trend) LONG \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BC1\u0B95\u0BCD\u0B95\u0BC1 \u0BAA\u0BA4\u0BBF\u0BB2\u0BBE\u0B95 SHORT Futures \u0B85\u0BB2\u0BCD\u0BB2\u0BA4\u0BC1 Range Grid \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BC8 \u0BA4\u0BC7\u0BB0\u0BCD\u0BB5\u0BC1 \u0B9A\u0BC6\u0BAF\u0BCD\u0BAF\u0BC1\u0B99\u0BCD\u0B95\u0BB3\u0BCD.
+\u2022 \u0BAE\u0BC1\u0BA4\u0BB2\u0BCD \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1 (TP1) \u0B8E\u0B9F\u0BCD\u0B9F\u0BAA\u0BCD\u0BAA\u0B9F\u0BCD\u0B9F\u0BB5\u0BC1\u0B9F\u0BA9\u0BCD Stop-Loss-\u0B90 \u0BA4\u0BBE\u0BA9\u0BBE\u0B95 Breakeven \u0BA8\u0BBF\u0BB2\u0BC8\u0B95\u0BCD\u0B95\u0BC1 \u0BA8\u0B95\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0BC1\u0BAE\u0BCD 'moveSlOnTp1' \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC8 \u0B8E\u0BAA\u0BCD\u0BAA\u0BCB\u0BA4\u0BC1\u0BAE\u0BCD \u0B86\u0BA9\u0BCD \u0B9A\u0BC6\u0BAF\u0BCD\u0BA4\u0BC1 \u0BB5\u0BC8\u0BAF\u0BC1\u0B99\u0BCD\u0B95\u0BB3\u0BCD.
+\u2022 Circuit Breaker-\u0B90 \u0BAE\u0BB1\u0BC1\u0BA4\u0BCA\u0B9F\u0B95\u0BCD\u0B95\u0BAE\u0BCD \u0B9A\u0BC6\u0BAF\u0BCD\u0BAF Daily Loss Protection \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BBF\u0BB2\u0BCD Reset \u0B9A\u0BC6\u0BAF\u0BCD\u0BA4\u0BC1, \u0B85\u0BAE\u0BC8\u0BA4\u0BBF\u0BAF\u0BBE\u0BA9 \u0BAE\u0BA9\u0BA8\u0BBF\u0BB2\u0BC8\u0BAF\u0BC1\u0B9F\u0BA9\u0BCD \u0B85\u0B9F\u0BC1\u0BA4\u0BCD\u0BA4 \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95\u0BA4\u0BCD\u0BA4\u0BC8\u0BA4\u0BCD \u0BA4\u0BCA\u0B9F\u0B99\u0BCD\u0B95\u0BC1\u0B99\u0BCD\u0B95\u0BB3\u0BCD.`,
+      si: `\u0D86\u0DBA\u0DD4\u0DB6\u0DDD\u0DC0\u0DB1\u0DCA \u0DA7\u0DCA\u200D\u0DBB\u0DDA\u0DA9\u0DBB\u0DCA! \u0D94\u0DB6\u0DDA \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA \u0DC0\u0DBD \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0DB4\u0DCA\u200D\u0DBB\u0DAD\u0DD2\u0DB5\u0DBD \u0DB4\u0DC5\u0DB4\u0DD4\u0DBB\u0DD4\u0DAF\u0DD4 \u0D9C\u0DD4\u0DBB\u0DD4\u0DC0\u0DBB\u0DBA\u0DD9\u0D9A\u0DD4 \u0DC3\u0DC4 \u0DB4\u0DCA\u200D\u0DBB\u0DC0\u0DD3\u0DAB \u0DC0\u0DD9\u0DC5\u0DD9\u0DB1\u0DCA\u0DAF\u0DD9\u0D9A\u0DD4 \u0DBD\u0DD9\u0DC3 \u0DC3\u0DC0\u0DD2\u0DC3\u0DCA\u0DAD\u0DBB\u0DC0 \u0DB4\u0DC4\u0DAF\u0DCF \u0DAF\u0DD9\u0DB1\u0DCA\u0DB1\u0DB8\u0DCA (${mode} Mode):
+
+1. \u0DB4\u0DCA\u200D\u0DBB\u0DC0\u0DD3\u0DAB \u0DC0\u0DD9\u0DC5\u0DD9\u0DB1\u0DCA\u0DAF\u0DD9\u0D9A\u0DD4\u0D9C\u0DDA \u0DB4\u0DC5\u0DB8\u0DD4 \u0DB4\u0DCF\u0DA9\u0DB8 (Mindset & Risk Reality):
+\u0DC0\u0DD9\u0DC5\u0DB3\u0DCF\u0DB8\u0DDA\u0DAF\u0DD3 \u0DB4\u0DCF\u0DBD\u0DB1\u0DBA \u0D9A\u0DC5 \u0DB4\u0DCF\u0DA9\u0DD4\u0DC0\u0D9A\u0DCA \u0DBA\u0DB1\u0DD4 \u0DC3\u0DCF\u0DB8\u0DCF\u0DB1\u0DCA\u200D\u0DBA \u0DAF\u0DD9\u0DBA\u0D9A\u0DD2. \u0DC0\u0DD0\u0DAF\u0D9C\u0DAD\u0DCA\u0DB8 \u0DAF\u0DD9\u0DBA \u0DC0\u0DB1\u0DCA\u0DB1\u0DDA \u0D94\u0DB6\u0DDA \u0DB4\u0DCA\u200D\u0DBB\u0DCF\u0D9C\u0DCA\u0DB0\u0DB1\u0DBA \u0DC3\u0DB8\u0DCA\u0DB4\u0DD6\u0DBB\u0DCA\u0DAB\u0DBA\u0DD9\u0DB1\u0DCA\u0DB8 \u0DC0\u0DD2\u0DB1\u0DCF\u0DC1 \u0DB1\u0DDC\u0DC0\u0DD3 (Liquidation \u0DB1\u0DDC\u0DC0\u0DD3) \u0D86\u0DBB\u0D9A\u0DCA\u0DC2\u0DCF \u0DC0\u0DD3 \u0DAD\u0DD2\u0DB6\u0DD3\u0DB8\u0DBA\u0DD2. \u0DB8\u0DD9\u0DC4\u0DD2\u0DAF\u0DD3 Stop-Loss \u0DC3\u0DC4 Circuit Breaker \u0D94\u0DB6\u0DDA \u0DC1\u0DDA\u0DC2\u0DBA \u0DB1\u0DD2\u0DC0\u0DD0\u0DBB\u0DAF\u0DD2\u0DC0 \u0D86\u0DBB\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB \u0D87\u0DAD.
+
+2. \u0DB4\u0DCF\u0DA9\u0DD4\u0DC0\u0DA7 \u0DC3\u0DD0\u0DB6\u0DD1 \u0DC4\u0DDA\u0DAD\u0DD4 (Bot Trade Audit):
+\u2022 Stop-Loss \u0D86\u0DBB\u0D9A\u0DCA\u0DC2\u0DAB\u0DBA \u0D9A\u0DCA\u200D\u0DBB\u0DD2\u0DBA\u0DCF\u0DAD\u0DCA\u0DB8\u0D9A \u0DC0\u0DD3\u0DB8: \u0DC0\u0DD9\u0DC5\u0DB3\u0DB4\u0DDC\u0DC5 \u0DB4\u0DC4\u0DAD \u0DC0\u0DD0\u0DA7\u0DD3\u0DB8\u0DDA\u0DAF\u0DD3 \u0D88\u0DC0\u0DBB \u0DC0\u0DD3\u0DB8\u0DCA (Liquidation) \u0DC0\u0DD0\u0DC5\u0DD0\u0D9A\u0DCA\u0DC0\u0DD3\u0DB8\u0DA7 \u0D85\u0DB1\u0DD2\u0DC0\u0DCF\u0DBB\u0DCA\u0DBA Stop-Loss \u0D86\u0DBB\u0D9A\u0DCA\u0DC2\u0DAB\u0DBA (-3.5% \u0DC3\u0DD2\u0DA7 -5% \u0DAF\u0D9A\u0DCA\u0DC0\u0DCF) \u0D9A\u0DCA\u200D\u0DBB\u0DD2\u0DBA\u0DCF\u0DAD\u0DCA\u0DB8\u0D9A \u0DC0\u0DD2\u0DBA.
+\u2022 Downtrend \u0DAD\u0DD4\u0DC5 LONG \u0DC3\u0DCA\u0DAE\u0DCF\u0DB1\u0D9C\u0DAD \u0DC0\u0DD3\u0DB8\u0DCA: \u0DC0\u0DD9\u0DC5\u0DB3\u0DB4\u0DDC\u0DC5 \u0DB4\u0DC4\u0DC5 \u0DBA\u0DB1 \u0DC0\u0DD2\u0DA7 \u0DB6\u0DDC\u0DC4\u0DDD \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA LONG \u0DAF\u0DD2\u0DC1\u0DCF\u0DC0\u0DDA \u0DB4\u0DD0\u0DC0\u0DAD\u0DD3\u0DB8.
+${cbNoteSi}
+
+3. \u0DB4\u0DCF\u0DA9\u0DD4 \u0DBD\u0DD0\u0DB6\u0DD6 \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA (Losing Bots):
+${losingListSi}
+
+4. \u0DA2\u0DBA\u0D9C\u0DCA\u200D\u0DBB\u0DCF\u0DC4\u0DD3 \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA \u0DC0\u0DBD\u0DD2\u0DB1\u0DCA \u0D85\u0DB4 \u0D89\u0D9C\u0DD9\u0DB1 \u0D9C\u0DB1\u0DCA\u0DB1\u0DCF \u0DB4\u0DCF\u0DA9\u0DB8 (Profitable Bots):
+${profitableListSi}
+\u2022 \u0D85\u0DB4\u0D9C\u0DDA PIEVERSE \u0DC3\u0DC4 UNI \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA \u0DAF\u0DD9\u0DC3 \u0DB6\u0DBD\u0DB1\u0DCA\u0DB1\u2014\u0DA7\u0DCA\u200D\u0DBB\u0DD9\u0DB1\u0DCA\u0DA9\u0DCA \u0D91\u0D9A \u0DC4\u0DBB\u0DD2\u0DBA\u0DA7 \u0DAD\u0DD2\u0DB6\u0DD6 \u0DC0\u0DD2\u0DA7 +$224 \u0D9A\u0DA7 \u0DC0\u0DA9\u0DCF \u0DBD\u0DCF\u0DB7 \u0DBD\u0DB6\u0DCF \u0DAF\u0DD3 \u0D87\u0DAD. \u0D8B\u0DB4\u0DCF\u0DBA\u0DB8\u0DCF\u0DBB\u0DCA\u0D9C\u0DBA \u0DB1\u0DD2\u0DC0\u0DD0\u0DBB\u0DAF\u0DD2\u0DBA\u0DD2; \u0D9A\u0DC5 \u0DBA\u0DD4\u0DAD\u0DCA\u0DAD\u0DDA \u0DC0\u0DD9\u0DC5\u0DB3\u0DB4\u0DDC\u0DC5 \u0DAF\u0DD2\u0DC1\u0DCF\u0DC0\u0DA7 \u0D9C\u0DD0\u0DBD\u0DB4\u0DD3\u0DB8 \u0DB4\u0DB8\u0DAB\u0DD2.
+
+5. \u0D9C\u0DD4\u0DBB\u0DD4\u0DC0\u0DBB\u0DBA\u0DD9\u0D9A\u0DD4 \u0DBD\u0DD9\u0DC3 \u0DB8\u0D9C\u0DDA \u0DB4\u0DCA\u200D\u0DBB\u0DCF\u0DBA\u0DDD\u0D9C\u0DD2\u0D9A \u0DC0\u0DD2\u0DC3\u0DB3\u0DD4\u0DB8 (Action Plan):
+\u2022 Downtrend \u0DC0\u0DD9\u0DC5\u0DB3\u0DB4\u0DDC\u0DC5\u0D9A\u0DAF\u0DD3 LONG \u0DC0\u0DD9\u0DB1\u0DD4\u0DC0\u0DA7 SHORT Futures \u0DC4\u0DDD Range Grid \u0DAD\u0DDD\u0DBB\u0DB1\u0DCA\u0DB1.
+\u2022 TP1 \u0DC5\u0D9F\u0DCF \u0DC0\u0DD6 \u0DB4\u0DC3\u0DD4 Stop-Loss \u0D91\u0D9A Breakeven \u0DB8\u0DA7\u0DCA\u0DA7\u0DB8\u0DA7 \u0D9C\u0DD9\u0DB1 \u0DBA\u0DB1 'moveSlOnTp1' \u0DC3\u0D9A\u0DCA\u200D\u0DBB\u0DD3\u0DBA \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1.
+\u2022 Daily Loss Protection \u0DC4\u0DD2 Reset \u0DB6\u0DDC\u0DAD\u0DCA\u0DAD\u0DB8 \u0D9A\u0DCA\u0DBD\u0DD2\u0D9A\u0DCA \u0D9A\u0DBB \u0DB1\u0DD0\u0DC0\u0DAD \u0D85\u0DBB\u0DB9\u0DB1\u0DCA\u0DB1.`,
+      en: `Hello Trader! Let us review your bot fleet performance together like an experienced mentor and veteran quant trader sitting beside your trading journal (${mode} Mode):
+
+1. The Mentor's First Lesson (Mindset & Risk Reality):
+In quantitative trading, a controlled stop-loss is simply the cost of doing business\u2014never a failure. The ultimate goal is capital preservation so you survive to catch the big trend. Here, your platform Stop-Loss guards and Circuit Breaker functioned exactly as intended to shield your wallet from catastrophic liquidation.
+
+2. Exact Forensic Breakdown of Losses:
+\u2022 Mandatory Stop-Loss Guards Triggered: When prices pulled back, strict Stop-Loss risk guards (-3.5% to -5% margin ROI guard) automatically closed positions to prevent liquidation.
+\u2022 Long Bias During Market Downturn: Several bots entered LONG positions before localized pullbacks, causing them to hit stop floors.
+${cbNoteEn}
+
+3. Bots with Losses (Losing Bots):
+${losingListEn}
+
+4. Lessons from Our Winning Bots (Offsetting Wins):
+${profitableListEn}
+\u2022 Look at PIEVERSE and UNI\u2014when trend alignment was right, they rode the trend all the way to TP3 for over +$224 profit! The algorithm architecture is sound; you only need to align direction with the macro trend.
+
+5. A Mentor's Practical Action Plan for Tomorrow:
+\u2022 In downtrends, deploy SHORT Futures or Range Grids instead of one-directional Longs.
+\u2022 Keep 'moveSlOnTp1' enabled so the bot locks in Breakeven after TP1.
+\u2022 Reset the Daily Loss Circuit Breaker in settings when you are ready to resume trading with calm discipline.`
+    };
+    return {
+      source: "LOCAL_QUANT_ENGINE",
+      reply: lossAuditReplies[effectiveLang] || lossAuditReplies.en,
+      sentiment: "CAUTION",
+      followUpPrompts: effectiveLang === "ta" ? ["Stop-Loss \u0B86\u0BAA\u0BA4\u0BCD\u0BA4\u0BC8 \u0B9A\u0BB0\u0BBF\u0BAA\u0BBE\u0BB0\u0BCD", "3\xD7 Futures Profit Algorithm \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1 \u0B95\u0BCA\u0B9F\u0BC1", "\u0BAE\u0BCA\u0BA4\u0BCD\u0BA4\u0BAE\u0BCD \u0B8E\u0BA4\u0BCD\u0BA4\u0BA9\u0BC8 trade \u0BA8\u0B9F\u0BA8\u0BCD\u0BA4\u0BBF\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BC1?"] : effectiveLang === "si" ? ["Stop-Loss \u0D85\u0DC0\u0DAF\u0DCF\u0DB1\u0DB8 \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1", "3\xD7 Futures Algorithm \u0DC3\u0DD0\u0D9A\u0DC3\u0DD4\u0DB8 \u0DAF\u0DD9\u0DB1\u0DCA\u0DB1", "\u0DB8\u0DD4\u0DC5\u0DD4 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0D9A\u0DD3\u0DBA\u0D9A\u0DCA \u0DC3\u0DD2\u0DAF\u0DD4\u0DC0\u0DD3 \u0D87\u0DAD\u0DCA\u0DAF?"] : ["Check Stop-Loss risk", "Build a 3\xD7 Futures Profit Algorithm", "How many total trades happened?"],
+      suggestedBot: { shouldSuggest: false }
+    };
+  }
+  if (wantsTradeStats) {
+    const futuresBalLineTa = typeof tradeStats?.futuresBalance === "number" ? ` | Futures \u0B87\u0BB0\u0BC1\u0BAA\u0BCD\u0BAA\u0BC1: $${tradeStats.futuresBalance.toLocaleString()} USDT` : "";
+    const futuresBalLineEn = typeof tradeStats?.futuresBalance === "number" ? ` | Futures Balance: $${tradeStats.futuresBalance.toLocaleString()} USDT` : "";
+    const scannerLineTa = scannerSignalsCount > 0 ? `
+\u2022 Coin Scanner Signals: ${scannerSignalsCount} \u0B9A\u0BBF\u0B95\u0BCD\u0BA9\u0BB2\u0BCD\u0B95\u0BB3\u0BCD (${scannerTpHits} TP, ${scannerSlHits} SL, ${scannerBeHits} BE, ${scannerOpenCount} Open)` : "";
+    const scannerLineEn = scannerSignalsCount > 0 ? `
+\u2022 Coin Scanner Signals: ${scannerSignalsCount} signals (${scannerTpHits} TP, ${scannerSlHits} SL, ${scannerBeHits} BE, ${scannerOpenCount} open)` : "";
+    const scannerLineSi = scannerSignalsCount > 0 ? `
+\u2022 Coin Scanner Signals: \u0DC3\u0D82\u0DA5\u0DCF ${scannerSignalsCount} (${scannerTpHits} TP, ${scannerSlHits} SL, ${scannerBeHits} BE, ${scannerOpenCount} \u0DC0\u0DD2\u0DC0\u0DD8\u0DAD)` : "";
+    const ordBreakdownTa = spotOrdersCount > 0 || futuresOrdersCount > 0 ? ` (Spot: ${spotOrdersCount}, Futures: ${futuresOrdersCount})` : "";
+    const ordBreakdownEn = spotOrdersCount > 0 || futuresOrdersCount > 0 ? ` (Spot: ${spotOrdersCount}, Futures: ${futuresOrdersCount})` : "";
+    const allModesNoteTa = allModesOrdersCount > modeOrdersCount ? `
+\u2022 \u0B85\u0BA9\u0BC8\u0BA4\u0BCD\u0BA4\u0BC1 Mode-\u0B95\u0BB3\u0BBF\u0BB2\u0BC1\u0BAE\u0BCD \u0B9A\u0BC7\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0BC1 \u0BAE\u0BCA\u0BA4\u0BCD\u0BA4 \u0B86\u0BB0\u0BCD\u0B9F\u0BB0\u0BCD\u0B95\u0BB3\u0BCD: ${allModesOrdersCount}` : "";
+    const allModesNoteEn = allModesOrdersCount > modeOrdersCount ? `
+\u2022 All Modes Combined Orders: ${allModesOrdersCount}` : "";
+    const pnlSign = realizedOrdersPnl >= 0 ? "+" : "-";
+    const botPnlSign = totalBotPnl >= 0 ? "+" : "-";
+    const statsReplyByLang = {
+      ta: `\u0BAE\u0BCA\u0BA4\u0BCD\u0BA4 \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95 \u0B95\u0BA3\u0B95\u0BCD\u0B95\u0BC1 (${mode} Mode):
+\u2022 \u0BAA\u0BA4\u0BBF\u0BB5\u0BBE\u0BA9 \u0B86\u0BB0\u0BCD\u0B9F\u0BB0\u0BCD\u0B95\u0BB3\u0BCD (Executed Orders): ${modeOrdersCount}${ordBreakdownTa}${allModesNoteTa}
+\u2022 \u0BAE\u0BC1\u0B9F\u0BBF\u0BA8\u0BCD\u0BA4 \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95\u0B99\u0BCD\u0B95\u0BB3\u0BCD (Win / Loss): ${winOrdersCount} Win \xB7 ${lossOrdersCount} Loss (Win Rate: ${winRatePct}%) \xB7 \u0BA8\u0BBF\u0B95\u0BB0 PnL: ${pnlSign}$${Math.abs(realizedOrdersPnl).toFixed(2)} USDT
+\u2022 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BBF\u0BA9\u0BCD \u0BAE\u0BCA\u0BA4\u0BCD\u0BA4 \u0B9F\u0BBF\u0BB0\u0BC7\u0B9F\u0BC1\u0B95\u0BB3\u0BCD: ${totalBotTradesExecuted} trades (${totalBotsCount} \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD, \u0B9A\u0BC6\u0BAF\u0BB2\u0BBF\u0BB2\u0BCD: ${runningBots.length}, \u0BAA\u0BBE\u0B9F\u0BCD PnL: ${botPnlSign}$${Math.abs(totalBotPnl).toFixed(2)} USDT)${scannerLineTa}
+\u2022 Spot \u0B87\u0BB0\u0BC1\u0BAA\u0BCD\u0BAA\u0BC1: $${activeBalance.toLocaleString()} USDT${futuresBalLineTa}${botListText ? `
+
+\u0B85\u0BA4\u0BBF\u0B95 \u0B9F\u0BBF\u0BB0\u0BC7\u0B9F\u0BCD \u0B9A\u0BC6\u0BAF\u0BCD\u0BA4 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD:
+${botListText}` : ""}`,
+      si: `\u0DC3\u0DB8\u0DCA\u0DB4\u0DD6\u0DBB\u0DCA\u0DAB \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0DC3\u0DCF\u0DBB\u0DCF\u0D82\u0DC1\u0DBA (${mode} Mode):
+\u2022 \u0D9A\u0DCA\u200D\u0DBB\u0DD2\u0DBA\u0DCF\u0DAD\u0DCA\u0DB8\u0D9A \u0D9A\u0DC5 \u0D87\u0DAB\u0DC0\u0DD4\u0DB8\u0DCA (Orders): ${modeOrdersCount}${ordBreakdownEn}
+\u2022 \u0DA2\u0DBA / \u0DB4\u0DBB\u0DCF\u0DA2\u0DBA: ${winOrdersCount} Win \xB7 ${lossOrdersCount} Loss (Win Rate: ${winRatePct}%) \xB7 Net PnL: ${pnlSign}$${Math.abs(realizedOrdersPnl).toFixed(2)} USDT
+\u2022 \u0DB6\u0DDC\u0DA7\u0DCA \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0D91\u0D9A\u0DAD\u0DD4\u0DC0: ${totalBotTradesExecuted} trades (${totalBotsCount} \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA, Bot PnL: ${botPnlSign}$${Math.abs(totalBotPnl).toFixed(2)} USDT)${scannerLineSi}
+\u2022 \u0DC1\u0DDA\u0DC2\u0DBA: $${activeBalance.toLocaleString()} USDT${futuresBalLineEn}${botListText ? `
+
+\u0D94\u0DB6\u0DDA \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA:
+${botListText}` : ""}`,
+      en: `Total Trade Summary (${mode} Mode):
+\u2022 Executed Orders: ${modeOrdersCount}${ordBreakdownEn}${allModesNoteEn}
+\u2022 Closed Outcomes: ${winOrdersCount} Win \xB7 ${lossOrdersCount} Loss (Win Rate: ${winRatePct}%) \xB7 Realized PnL: ${pnlSign}$${Math.abs(realizedOrdersPnl).toFixed(2)} USDT
+\u2022 Bot Counters Total: ${totalBotTradesExecuted} trades across ${totalBotsCount} bots (${runningBots.length} running, Bot PnL: ${botPnlSign}$${Math.abs(totalBotPnl).toFixed(2)} USDT)${scannerLineEn}
+\u2022 Spot Balance: $${activeBalance.toLocaleString()} USDT${futuresBalLineEn}${botListText ? `
+
+Bots (sorted by trades):
+${botListText}` : ""}`
+    };
+    const statsSentiment = realizedOrdersPnl > 0 ? "BULLISH" : realizedOrdersPnl < 0 ? "BEARISH" : "NEUTRAL";
+    return {
+      source: "LOCAL_QUANT_ENGINE",
+      reply: statsReplyByLang[effectiveLang] || statsReplyByLang.en,
+      sentiment: statsSentiment,
+      followUpPrompts: effectiveLang === "ta" ? ["0 \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BC8 \u0B86\u0BAF\u0BCD\u0BB5\u0BC1 \u0B9A\u0BC6\u0BAF\u0BCD", "3\xD7 Futures Profit Algorithm \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1 \u0B95\u0BCA\u0B9F\u0BC1", "Stop-Loss \u0B86\u0BAA\u0BA4\u0BCD\u0BA4\u0BC8 \u0B9A\u0BB0\u0BBF\u0BAA\u0BBE\u0BB0\u0BCD"] : effectiveLang === "si" ? ["0 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1", "3\xD7 Futures Algorithm \u0DC3\u0DD0\u0D9A\u0DC3\u0DD4\u0DB8 \u0DAF\u0DD9\u0DB1\u0DCA\u0DB1", "Stop-Loss \u0D85\u0DC0\u0DAF\u0DCF\u0DB1\u0DB8 \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1"] : ["Audit my 0-trade bots", "Build a 3\xD7 Futures Profit Algorithm", "Review my portfolio risk"],
+      suggestedBot: { shouldSuggest: false }
+    };
+  }
+  const replyByLang = wantsFutures ? {
+    ta: `Futures Profit Algorithm \u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8 (${topTicker.symbol} \xB7 ${mode}):
+\u2022 \u0BA8\u0BC7\u0BB0\u0B9F\u0BBF \u0BB5\u0BBF\u0BB2\u0BC8: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)
+\u2022 \u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8 \u0B89\u0BA4\u0BCD\u0BA4\u0BBF: [FPA-091] Isolated 3\xD7 Auto-Shield Futures Grid (${futSide || "AUTO"} \u0BA4\u0BBF\u0B9A\u0BC8)
+\u2022 \u0BB5\u0BB0\u0BAE\u0BCD\u0BAA\u0BC1: $${futLower.toLocaleString()}\u2013$${futUpper.toLocaleString()} (6 \u0BA8\u0BBF\u0BB2\u0BC8\u0B95\u0BB3\u0BCD)
+\u2022 \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1: TP1 +2.5% \xB7 TP2 +5.4% \xB7 TP3 +9.0% | Stop-Loss -3.6% + Early Breakeven.
+
+\u0B95\u0BC0\u0BB4\u0BC7 \u0B89\u0BB3\u0BCD\u0BB3 Apply \u0BAA\u0B9F\u0BCD\u0B9F\u0BA9\u0BC8 \u0B85\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BBF \u0B89\u0B9F\u0BA9\u0BC7 Deploy \u0B9A\u0BC6\u0BAF\u0BCD\u0BAF\u0BB2\u0BBE\u0BAE\u0BCD, \u0B85\u0BB2\u0BCD\u0BB2\u0BA4\u0BC1 AI Assistant \u0BAA\u0B95\u0BCD\u0B95\u0BA4\u0BCD\u0BA4\u0BBF\u0BB2\u0BCD 100 Futures Profit Algorithms \u0B85\u0BA9\u0BC8\u0BA4\u0BCD\u0BA4\u0BC8\u0BAF\u0BC1\u0BAE\u0BCD \u0BAA\u0BBE\u0BB0\u0BCD\u0B95\u0BCD\u0B95\u0BB2\u0BBE\u0BAE\u0BCD.`,
+    si: `Futures Profit Algorithm \u0DB1\u0DD2\u0DBB\u0DCA\u0DAF\u0DDA\u0DC1\u0DBA (${topTicker.symbol} \xB7 ${mode}):
+\u2022 \u0DC3\u0DA2\u0DD3\u0DC0\u0DD3 \u0DB8\u0DD2\u0DBD: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)
+\u2022 \u0D8B\u0DB4\u0DCF\u0DBA\u0DB8\u0DCF\u0DBB\u0DCA\u0D9C\u0DBA: [FPA-091] Isolated 3\xD7 Auto-Shield Futures Grid (${futSide || "AUTO"})
+\u2022 \u0DB4\u0DBB\u0DCF\u0DC3\u0DBA: $${futLower.toLocaleString()}\u2013$${futUpper.toLocaleString()} (\u0DB8\u0DA7\u0DCA\u0DA7\u0DB8\u0DCA 6)
+\u2022 \u0D89\u0DBD\u0D9A\u0DCA\u0D9A: TP1 +2.5% \xB7 TP2 +5.4% \xB7 TP3 +9.0% | SL -3.6% + Breakeven.`,
+    en: `Futures Profit Algorithm Recommendation (${topTicker.symbol} \xB7 ${mode}):
+\u2022 Live Price: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)
+\u2022 Selected Algorithm: [FPA-091] Isolated 3\xD7 Auto-Shield Futures Grid (${futSide || "AUTO"})
+\u2022 Grid Range: $${futLower.toLocaleString()}\u2013$${futUpper.toLocaleString()} (6 levels)
+\u2022 Targets: TP1 +2.5% \xB7 TP2 +5.4% \xB7 TP3 +9.0% | SL -3.6% with TP1 Auto-Breakeven.
+
+Click Apply & Deploy below or browse all 100 Futures Profit Algorithms in the AI Assistant workspace.`
+  } : {
+    ta: `\u0BA4\u0BB1\u0BCD\u0BAA\u0BCB\u0BA4\u0BC8\u0BAF \u0BA8\u0BC7\u0BB0\u0B9F\u0BBF \u0B9A\u0BC1\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BAE\u0BCD (${mode} Mode):
+\u2022 \u0B87\u0BB0\u0BC1\u0BAA\u0BCD\u0BAA\u0BC1: $${activeBalance.toLocaleString()} USDT
+\u2022 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD: ${runningBots.length}/${totalBotsCount} \u0B87\u0BAF\u0B99\u0BCD\u0B95\u0BC1\u0B95\u0BBF\u0BB1\u0BA4\u0BC1 (${zeroTradeBots.length} \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD 0 \u0B9F\u0BBF\u0BB0\u0BC7\u0B9F\u0BCD \xB7 \u0BAE\u0BCA\u0BA4\u0BCD\u0BA4 \u0B9F\u0BBF\u0BB0\u0BC7\u0B9F\u0BC1\u0B95\u0BB3\u0BCD: ${totalBotTradesExecuted})
+\u2022 ${topTicker.symbol} \u0BB5\u0BBF\u0BB2\u0BC8: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)${botListText ? `
+
+\u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD:
+${botListText}` : ""}
+
+\u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8: $${cfg.lowerPrice.toLocaleString()}\u2013$${cfg.upperPrice.toLocaleString()} \u0BB5\u0BB0\u0BAE\u0BCD\u0BAA\u0BBF\u0BB2\u0BCD ${cfg.gridCount} Grid \u0BA8\u0BBF\u0BB2\u0BC8\u0B95\u0BB3\u0BCD (+${cfg.takeProfitPercent}% TP / -${cfg.stopLossPercent}% SL) \u0B9A\u0BBF\u0BB1\u0BAA\u0BCD\u0BAA\u0BBE\u0B95 \u0B87\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BC1\u0BAE\u0BCD.`,
+    si: `\u0DC3\u0DA2\u0DD3\u0DC0\u0DD3 \u0D9A\u0DC5\u0DB9 \u0DC3\u0DCF\u0DBB\u0DCF\u0D82\u0DC1\u0DBA (${mode} Mode):
+\u2022 \u0DC1\u0DDA\u0DC2\u0DBA: $${activeBalance.toLocaleString()} USDT
+\u2022 \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA: ${runningBots.length}/${totalBotsCount} \u0D9A\u0DCA\u200D\u0DBB\u0DD2\u0DBA\u0DCF\u0DAD\u0DCA\u0DB8\u0D9A\u0DBA\u0DD2 (0 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4: ${zeroTradeBots.length} \xB7 \u0DB8\u0DD4\u0DC5\u0DD4 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4: ${totalBotTradesExecuted})
+\u2022 ${topTicker.symbol} \u0DB8\u0DD2\u0DBD: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)${botListText ? `
+
+\u0D94\u0DB6\u0DDA \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA:
+${botListText}` : ""}
+
+\u0DB1\u0DD2\u0DBB\u0DCA\u0DAF\u0DDA\u0DC1\u0DBA: $${cfg.lowerPrice.toLocaleString()}\u2013$${cfg.upperPrice.toLocaleString()} \u0DB4\u0DBB\u0DCF\u0DC3\u0DBA\u0DDA Grid \u0DB8\u0DA7\u0DCA\u0DA7\u0DB8\u0DCA ${cfg.gridCount} (+${cfg.takeProfitPercent}% TP / -${cfg.stopLossPercent}% SL) \u0DC3\u0DD4\u0DAF\u0DD4\u0DC3\u0DD4\u0DBA\u0DD2.`,
+    en: `Live Portfolio & Market Summary (${mode} Mode):
+\u2022 Balance: $${activeBalance.toLocaleString()} USDT
+\u2022 Bots: ${runningBots.length}/${totalBotsCount} running (${zeroTradeBots.length} with 0 trades \xB7 Total Bot Trades: ${totalBotTradesExecuted})
+\u2022 ${topTicker.symbol}: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}% 24h)${botListText ? `
+
+Active Fleet:
+${botListText}` : ""}
+
+Recommendation: Deploy ${cfg.gridCount} Grid levels between $${cfg.lowerPrice.toLocaleString()} and $${cfg.upperPrice.toLocaleString()} (+${cfg.takeProfitPercent}% TP / -${cfg.stopLossPercent}% SL).`
+  };
+  const shouldSuggestBot = wantsBotSetup || !wantsBotAudit && zeroTradeBots.length > 0;
+  return {
+    source: "LOCAL_QUANT_ENGINE",
+    reply: replyByLang[effectiveLang] || replyByLang.en,
+    sentiment: topTicker.change24h >= 0 ? "BULLISH" : topTicker.change24h <= -2 ? "BEARISH" : "NEUTRAL",
+    followUpPrompts: effectiveLang === "ta" ? ["\u0BAE\u0BCA\u0BA4\u0BCD\u0BA4\u0BAE\u0BCD \u0B8E\u0BA4\u0BCD\u0BA4\u0BA9\u0BC8 trade \u0BA8\u0B9F\u0BA8\u0BCD\u0BA4\u0BBF\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BC1?", "3\xD7 Futures Profit Algorithm \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1 \u0B95\u0BCA\u0B9F\u0BC1", "Stop-Loss \u0B86\u0BAA\u0BA4\u0BCD\u0BA4\u0BC8 \u0B9A\u0BB0\u0BBF\u0BAA\u0BBE\u0BB0\u0BCD"] : effectiveLang === "si" ? ["\u0DB8\u0DD4\u0DC5\u0DD4 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0D9A\u0DD3\u0DBA\u0D9A\u0DCA \u0DC3\u0DD2\u0DAF\u0DD4\u0DC0\u0DD3 \u0D87\u0DAD\u0DCA\u0DAF?", "3\xD7 Futures Algorithm \u0DC3\u0DD0\u0D9A\u0DC3\u0DD4\u0DB8 \u0DAF\u0DD9\u0DB1\u0DCA\u0DB1", "Stop-Loss \u0D85\u0DC0\u0DAF\u0DCF\u0DB1\u0DB8 \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1"] : ["How many total trades happened?", "Build a 3\xD7 Futures Profit Algorithm", "Review my portfolio risk"],
+    suggestedBot: shouldSuggestBot ? wantsFutures ? {
+      shouldSuggest: true,
+      name: `FPA-091 \xB7 ${topTicker.symbol.split("/")[0]} 3\xD7 Auto-Shield`,
+      symbol: topTicker.symbol,
+      strategy: "FUTURES_GRID",
+      lowerPrice: futLower,
+      upperPrice: futUpper,
+      gridCount: 6,
+      investmentAmount: Math.min(1e3, Math.max(200, Math.round(activeBalance * 0.08) || 300)),
+      leverage: 3,
+      futuresSide: futSide,
+      marginType: "ISOLATED",
+      multiTpEnabled: true,
+      tp1Percent: 2.5,
+      tp2Percent: 5.4,
+      tp3Percent: 9,
+      takeProfitPercent: 9,
+      stopLossPercent: 3.6,
+      trailingStopEnabled: true,
+      trailingStopPercent: 0.75,
+      rationale: `3\xD7 Isolated Futures Grid with TP1/TP2/TP3 scaling & TP1 breakeven shield around $${priceNum.toLocaleString()}.`
+    } : {
+      shouldSuggest: true,
+      name: `AUVYQ ${topTicker.symbol.split("/")[0]} AI Grid`,
+      symbol: topTicker.symbol,
+      strategy: "GRID",
+      lowerPrice: cfg.lowerPrice,
+      upperPrice: cfg.upperPrice,
+      gridCount: cfg.gridCount,
+      investmentAmount: Math.min(2500, Math.max(500, Math.round(activeBalance * 0.1) || 1e3)),
+      takeProfitPercent: cfg.takeProfitPercent,
+      stopLossPercent: cfg.stopLossPercent,
+      rationale: `Balanced ${cfg.gridCount}-level grid around live $${priceNum.toLocaleString()} price.`
+    } : { shouldSuggest: false }
+  };
+};
+
+// src/services/serverSecurityGuards.ts
+import crypto2 from "crypto";
+import dns from "dns";
+import net from "net";
+function isSafePublicIp(rawIp) {
+  const ip = String(rawIp || "").trim().split("%")[0].toLowerCase();
+  const ipVer = net.isIP(ip);
+  if (ipVer === 0) return false;
+  if (ipVer === 4) {
+    const parts = ip.split(".").map((p) => Number(p));
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return false;
+    }
+    const [a, b, c] = parts;
+    if (a === 0) return false;
+    if (a === 10) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 0 && c === 0) return false;
+    if (a === 192 && b === 0 && c === 2) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 198 && (b === 18 || b === 19)) return false;
+    if (a === 198 && b === 51 && c === 100) return false;
+    if (a === 203 && b === 0 && c === 113) return false;
+    if (a >= 224) return false;
+    return true;
+  }
+  if (ip === "::" || ip === "::1") return false;
+  if (ip.startsWith("fc") || ip.startsWith("fd")) return false;
+  if (/^fe[89ab][0-9a-f]:/i.test(ip) || /^fe[89ab][0-9a-f]$/i.test(ip)) return false;
+  if (ip.startsWith("ff")) return false;
+  if (ip.startsWith("100::")) return false;
+  if (ip.startsWith("2001:db8:") || ip.startsWith("2001:0db8:")) return false;
+  if (ip.startsWith("::ffff:")) {
+    const mapped = ip.slice(7);
+    if (net.isIPv4(mapped)) {
+      return isSafePublicIp(mapped);
+    }
+    const hexGroups = mapped.split(":");
+    if (hexGroups.length === 2) {
+      const hi = parseInt(hexGroups[0], 16);
+      const lo = parseInt(hexGroups[1], 16);
+      if (Number.isFinite(hi) && Number.isFinite(lo)) {
+        const ipv4 = `${hi >> 8 & 255}.${hi & 255}.${lo >> 8 & 255}.${lo & 255}`;
+        return isSafePublicIp(ipv4);
+      }
+    }
+    return false;
+  }
+  return true;
+}
+function isSafePublicHttpUrlSyntax(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "").trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host) return false;
+    if (host === "localhost" || host === "localhost.localdomain" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".arpa")) {
+      return false;
+    }
+    if (net.isIP(host) !== 0) {
+      return isSafePublicIp(host);
+    }
+    if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+      return false;
+    }
+    const labels = host.split(".");
+    if (labels.every((l) => /^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/i.test(l))) {
+      return false;
+    }
+    return host.includes(".");
+  } catch {
+    return false;
+  }
+}
+async function isSafePublicHttpUrlWithDns(rawUrl) {
+  if (!isSafePublicHttpUrlSyntax(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (net.isIP(host) !== 0) {
+      return isSafePublicIp(host);
+    }
+    const records = await dns.promises.lookup(host, { all: true, verbatim: true });
+    if (!Array.isArray(records) || records.length === 0) return false;
+    return records.every((rec) => isSafePublicIp(rec.address));
+  } catch {
+    return false;
+  }
+}
+async function safePublicFetchHtml(rawUrl, options) {
+  const maxRedirects = options?.maxRedirects ?? 3;
+  const maxBytes = options?.maxBytes ?? 2 * 1024 * 1024;
+  const timeoutMs = options?.timeoutMs ?? 7e3;
+  let currentUrl = String(rawUrl || "").trim();
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const isSafe = await isSafePublicHttpUrlWithDns(currentUrl);
+    if (!isSafe) return null;
+    const resp = await fetch(currentUrl, {
+      headers: options?.headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get("location");
+      if (!location || hop === maxRedirects) return null;
+      currentUrl = new URL(location, currentUrl).toString();
+      continue;
+    }
+    const contentType = (resp.headers.get("content-type") || "").toLowerCase();
+    if (!resp.ok) {
+      return { ok: false, status: resp.status, finalUrl: currentUrl, contentType, text: "" };
+    }
+    const buf = Buffer.from(await resp.arrayBuffer());
+    const bounded = buf.length > maxBytes ? buf.subarray(0, maxBytes) : buf;
+    return {
+      ok: true,
+      status: resp.status,
+      finalUrl: currentUrl,
+      contentType,
+      text: bounded.toString("utf-8")
+    };
+  }
+  return null;
+}
+function verifyWebhookSecretTimingSafe(configuredSecret, providedSecret) {
+  const configured = typeof configuredSecret === "string" ? configuredSecret.trim() : "";
+  const provided = typeof providedSecret === "string" ? providedSecret.trim() : "";
+  if (configured.length < 16 || provided.length < 16) return false;
+  const a = crypto2.createHash("sha256").update(configured, "utf8").digest();
+  const b = crypto2.createHash("sha256").update(provided, "utf8").digest();
+  return crypto2.timingSafeEqual(a, b);
+}
+function matchesMediaMagicBytes(ext, buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4) return false;
+  const e = ext.toLowerCase();
+  if (e === "png") {
+    return buf.length >= 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10;
+  }
+  if (e === "jpg" || e === "jpeg") {
+    return buf[0] === 255 && buf[1] === 216 && buf[2] === 255;
+  }
+  if (e === "gif") {
+    const hdr = buf.subarray(0, 6).toString("ascii");
+    return hdr === "GIF87a" || hdr === "GIF89a";
+  }
+  if (e === "webp") {
+    return buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
+  }
+  if (e === "pdf") {
+    return buf.subarray(0, 5).toString("ascii") === "%PDF-";
+  }
+  if (e === "webm") {
+    return buf[0] === 26 && buf[1] === 69 && buf[2] === 223 && buf[3] === 163;
+  }
+  if (e === "mp4" || e === "mov" || e === "m4v") {
+    return buf.length >= 8 && buf.subarray(4, 8).toString("ascii") === "ftyp";
+  }
+  return false;
+}
+function validateExchangeOrderNumbers(params) {
+  const cleanSym = String(params.symbol || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,20}$/.test(cleanSym)) {
+    return { ok: false, error: "Invalid trading symbol format." };
+  }
+  if (params.quantity !== void 0) {
+    if (!Number.isFinite(params.quantity) || params.quantity <= 0 || params.quantity > 1e8) {
+      return { ok: false, error: "Order quantity must be a positive finite number." };
+    }
+  }
+  if (params.quoteOrderQty !== void 0) {
+    if (!Number.isFinite(params.quoteOrderQty) || params.quoteOrderQty <= 0 || params.quoteOrderQty > 1e6) {
+      return { ok: false, error: "Quote order amount must be between $0 and $1,000,000 USDT." };
+    }
+  }
+  if (params.type === "LIMIT") {
+    if (params.price === void 0 || !Number.isFinite(params.price) || params.price <= 0 || params.price > 1e8) {
+      return { ok: false, error: "LIMIT orders require a positive finite price." };
+    }
+    if (params.quantity === void 0) {
+      return { ok: false, error: "LIMIT orders require a positive finite quantity." };
+    }
+  } else if (params.quantity === void 0 && params.quoteOrderQty === void 0) {
+    return { ok: false, error: "Order requires a positive quantity or quoteOrderQty." };
+  }
+  if (params.isFuturesOrder && params.leverage !== void 0) {
+    if (!Number.isFinite(params.leverage) || params.leverage < 1 || params.leverage > 50) {
+      return { ok: false, error: "Futures leverage must be between 1x and 50x." };
+    }
+  }
+  return { ok: true };
+}
+var SlidingWindowRateLimiter = class {
+  constructor(maxEntries = 2e3) {
+    this.maxEntries = maxEntries;
+    this.buckets = /* @__PURE__ */ new Map();
+  }
+  check(key, maxRequests, windowMs, nowMs = Date.now()) {
+    const cutoff = nowMs - windowMs;
+    const prev = this.buckets.get(key) || [];
+    const active = prev.filter((ts) => ts > cutoff);
+    if (active.length >= maxRequests) {
+      const oldest = active[0] ?? nowMs;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - nowMs) / 1e3));
+      this.buckets.set(key, active);
+      return { allowed: false, retryAfterSec };
+    }
+    active.push(nowMs);
+    if (this.buckets.size > this.maxEntries) {
+      const firstKey = this.buckets.keys().next().value;
+      if (firstKey) this.buckets.delete(firstKey);
+    }
+    this.buckets.set(key, active);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+};
+function encryptVaultPayload(plaintext, key) {
+  if (!Buffer.isBuffer(key) || key.length !== 32) {
+    throw new Error("Vault key must be 32 bytes (AES-256-GCM).");
+  }
+  const iv = crypto2.randomBytes(12);
+  const cipher = crypto2.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return JSON.stringify({
+    v: 1,
+    alg: "aes-256-gcm",
+    iv: iv.toString("base64"),
+    tag: authTag.toString("base64"),
+    data: encrypted.toString("base64")
+  });
+}
+function decryptVaultPayload(rawEnvelope, key) {
+  if (!Buffer.isBuffer(key) || key.length !== 32) return null;
+  try {
+    const parsed = JSON.parse(rawEnvelope);
+    if (!parsed || parsed.v !== 1 || parsed.alg !== "aes-256-gcm") return null;
+    const iv = Buffer.from(String(parsed.iv || ""), "base64");
+    const tag = Buffer.from(String(parsed.tag || ""), "base64");
+    const data = Buffer.from(String(parsed.data || ""), "base64");
+    if (iv.length !== 12 || tag.length !== 16 || data.length === 0) return null;
+    const decipher = crypto2.createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
+    return decrypted.toString("utf8");
+  } catch {
+    return null;
+  }
+}
+function validateExchangeId(rawExchangeId) {
+  const normalized = String(rawExchangeId ?? "binance").trim().toLowerCase();
+  if (normalized === "binance" || normalized === "bybit") return normalized;
+  return null;
+}
+function resolveBybitOrderFillSummary(params) {
+  const feeRate = params.isFuturesOrder ? 5e-4 : 1e-3;
+  const row = params.realtimeRow || {};
+  const rtAvgPx = Number(row.avgPrice || 0);
+  const rtLimitPx = Number(row.price || 0);
+  const rtExecQty = Number(row.cumExecQty || 0);
+  const rtExecVal = Number(row.cumExecValue || 0);
+  const rtExecFee = Number(row.cumExecFee || 0);
+  const rtStatusUpper = String(row.orderStatus || "").trim().toUpperCase();
+  let executedPrice = Number.isFinite(rtAvgPx) && rtAvgPx > 0 ? rtAvgPx : Number.isFinite(params.fallbackTickerPrice) && (params.fallbackTickerPrice || 0) > 0 ? Number(params.fallbackTickerPrice) : Number.isFinite(params.requestedPrice) && (params.requestedPrice || 0) > 0 ? Number(params.requestedPrice) : Number.isFinite(rtLimitPx) && rtLimitPx > 0 ? rtLimitPx : 0;
+  let executedQty = Number.isFinite(rtExecQty) && rtExecQty > 0 ? rtExecQty : Number.isFinite(params.requestedQty) && (params.requestedQty || 0) > 0 ? Number(params.requestedQty) : 0;
+  if (executedQty <= 0 && !params.isFuturesOrder && params.side === "BUY" && Number.isFinite(params.requestedQuoteQty) && (params.requestedQuoteQty || 0) > 0 && executedPrice > 0) {
+    executedQty = Number(((params.requestedQuoteQty || 0) / executedPrice).toFixed(8));
+  }
+  let cummulativeQuoteQty = Number.isFinite(rtExecVal) && rtExecVal > 0 ? rtExecVal : executedQty > 0 && executedPrice > 0 ? Number((executedQty * executedPrice).toFixed(8)) : Number.isFinite(params.requestedQuoteQty) && (params.requestedQuoteQty || 0) > 0 ? Number(params.requestedQuoteQty) : 0;
+  if (executedPrice <= 0 && cummulativeQuoteQty > 0 && executedQty > 0) {
+    executedPrice = Number((cummulativeQuoteQty / executedQty).toFixed(8));
+  }
+  const fee = Number.isFinite(rtExecFee) && rtExecFee > 0 ? rtExecFee : Number((cummulativeQuoteQty * feeRate).toFixed(8));
+  const status = rtStatusUpper === "FILLED" || params.orderType === "MARKET" && rtStatusUpper !== "NEW" ? "FILLED" : "OPEN";
+  return {
+    status,
+    executedQty,
+    executedPrice,
+    cummulativeQuoteQty,
+    fee
+  };
+}
+var IdempotencyReplayCache = class {
+  constructor(maxEntries = 2e3) {
+    this.maxEntries = maxEntries;
+    this.entries = /* @__PURE__ */ new Map();
+  }
+  /**
+   * Returns true if key was already seen within ttlMs (replay/duplicate),
+   * or false after recording it as freshly seen.
+   */
+  hasOrRecord(key, ttlMs = 10 * 6e4, nowMs = Date.now()) {
+    const clean = String(key || "").trim();
+    if (!clean) return false;
+    const prev = this.entries.get(clean);
+    if (prev !== void 0 && nowMs - prev < ttlMs) {
+      return true;
+    }
+    if (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey) this.entries.delete(oldestKey);
+    }
+    this.entries.set(clean, nowMs);
+    return false;
+  }
+};
+
+// src/services/mt5BrokerService.ts
+var ALLOWED_METAAPI_REGIONS = [
+  { id: "london", label: "London (EU/UK Brokers)" },
+  { id: "new-york", label: "New York (US/Global)" },
+  { id: "singapore", label: "Singapore (Asia/Exness/XM)" },
+  { id: "frankfurt", label: "Frankfurt (EU)" },
+  { id: "tokyo", label: "Tokyo (JP/Asia)" },
+  { id: "vint-hill", label: "Vint Hill (US-East)" },
+  { id: "agilium", label: "Default Global" }
+];
+var REGION_SET = new Set(ALLOWED_METAAPI_REGIONS.map((r) => r.id));
+function resolveMetaApiRegion(rawRegion) {
+  const clean = String(rawRegion || "").trim().toLowerCase();
+  if (REGION_SET.has(clean)) {
+    return clean;
+  }
+  return "singapore";
+}
+function buildMetaApiClientBaseUrl(rawRegion) {
+  const region = resolveMetaApiRegion(rawRegion);
+  if (region === "agilium") {
+    return "https://mt-client-api-v1.agiliumtrade.agiliumtrade.ai";
+  }
+  return `https://mt-client-api-v1.${region}.agiliumtrade.ai`;
+}
+function isValidMetaApiAccountId(accountId) {
+  const clean = String(accountId || "").trim();
+  return /^[A-Za-z0-9_-]{8,80}$/.test(clean);
+}
+function normalizeMt5BrokerSymbol(pair, rawSuffix) {
+  const base = String(pair || "").trim().replace(/\(OTC\)/gi, "").replace(/\bOTC\b/gi, "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const cleanSuffix = String(rawSuffix || "").trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 12);
+  return `${base}${cleanSuffix}`;
+}
+function maskSecretPreview(secret) {
+  const clean = String(secret || "").trim();
+  if (!clean) return "";
+  if (clean.length <= 8) return `${clean.slice(0, 2)}***`;
+  return `${clean.slice(0, 4)}...${clean.slice(-4)}`;
+}
+function validateMt5OrderInput(input) {
+  const modeUpper = String(input.mode || "").trim().toUpperCase();
+  if (modeUpper !== "DEMO" && modeUpper !== "LIVE") {
+    return { ok: false, error: "Broker execution endpoint only handles DEMO or LIVE modes." };
+  }
+  const brokerSymbol = normalizeMt5BrokerSymbol(input.symbol, input.symbolSuffix);
+  if (!/^[A-Za-z0-9._-]{3,24}$/.test(brokerSymbol)) {
+    return { ok: false, error: "Invalid MT5 instrument symbol format." };
+  }
+  const dirUpper = String(input.direction || "").trim().toUpperCase();
+  if (dirUpper !== "BUY" && dirUpper !== "SELL") {
+    return { ok: false, error: "Order direction must be BUY or SELL." };
+  }
+  const volume = Number(input.lotSize);
+  if (!Number.isFinite(volume) || volume < 0.01 || volume > 100) {
+    return { ok: false, error: "MT5 lot size must be between 0.01 and 100 lots." };
+  }
+  const roundedVol = Math.round(volume * 100) / 100;
+  let stopLoss;
+  if (input.stopLoss !== void 0 && input.stopLoss !== null) {
+    const sl = Number(input.stopLoss);
+    if (!Number.isFinite(sl) || sl <= 0 || sl > 1e6) {
+      return { ok: false, error: "Invalid stopLoss price." };
+    }
+    stopLoss = sl;
+  }
+  let takeProfit;
+  if (input.takeProfit !== void 0 && input.takeProfit !== null) {
+    const tp = Number(input.takeProfit);
+    if (!Number.isFinite(tp) || tp <= 0 || tp > 1e6) {
+      return { ok: false, error: "Invalid takeProfit price." };
+    }
+    takeProfit = tp;
+  }
+  return {
+    ok: true,
+    mode: modeUpper,
+    symbol: brokerSymbol,
+    actionType: dirUpper === "BUY" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
+    direction: dirUpper,
+    volume: roundedVol,
+    stopLoss,
+    takeProfit
+  };
+}
+function buildMetaApiTradePayload(order, comment = "AUVYQ-MT5-BOT") {
+  const payload = {
+    actionType: order.actionType,
+    symbol: order.symbol,
+    volume: order.volume,
+    comment: String(comment || "AUVYQ-MT5-BOT").slice(0, 31)
+  };
+  if (order.stopLoss !== void 0) payload.stopLoss = order.stopLoss;
+  if (order.takeProfit !== void 0) payload.takeProfit = order.takeProfit;
+  return payload;
+}
+function buildEaWebhookOrderPayload(params) {
+  return {
+    source: "AUVYQ_MT5_BRIDGE",
+    action: params.action,
+    mode: params.mode,
+    symbol: params.symbol,
+    direction: params.direction,
+    lots: params.lotSize,
+    sl: params.stopLoss,
+    tp: params.takeProfit,
+    positionId: params.positionId,
+    serverName: params.serverName,
+    loginId: params.loginId,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
 
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path.dirname(__filename);
+var __dirname = path2.dirname(__filename);
 dotenv.config();
-var app = express();
+var app2 = express();
+app2.disable("x-powered-by");
 var PORT = process.env.NODE_ENV !== "production" ? 3e3 : Number(
   process.env.NGINX_PORT && process.env.PORT === process.env.NGINX_PORT ? process.env.DEFAULT_APP_PORT || 3e3 : process.env.PORT || 3e3
 );
-app.use(express.json({ limit: "4mb" }));
+app2.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  next();
+});
+app2.use(express.json({ limit: "4mb" }));
+var apiRateLimiter = new SlidingWindowRateLimiter();
+var tvWebhookReplayCache = new IdempotencyReplayCache(2e3);
+function getClientRateKey(req, scope, uid) {
+  const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 64);
+  return `${scope}:${uid || ip}`;
+}
+function enforceRateLimit(req, res, scope, maxRequests, windowMs, uid) {
+  const result = apiRateLimiter.check(getClientRateKey(req, scope, uid), maxRequests, windowMs);
+  if (!result.allowed) {
+    res.setHeader("Retry-After", String(result.retryAfterSec));
+    res.status(429).json({
+      success: false,
+      error: `Too many requests. Please wait ${result.retryAfterSec}s before retrying.`
+    });
+    return false;
+  }
+  return true;
+}
 var GEMINI_PRIMARY_MODEL = "gemini-4-hydrogen";
-var GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite";
+var GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
 var getAi = () => {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === "MY_GEMINI_API_KEY") return null;
@@ -7488,7 +12348,7 @@ var normalizeSuggestedBotPayload = (rawBot) => {
     stopLossPercent: rawBot.stopLossPercent !== void 0 ? Number(rawBot.stopLossPercent) : isFutures ? 3.6 : 2,
     leverage,
     futuresSide,
-    marginType: isFutures ? "ISOLATED" : void 0,
+    marginType: isFutures ? String(rawBot.marginType || "").toUpperCase() === "CROSS" ? "CROSS" : "ISOLATED" : void 0,
     multiTpEnabled: isFutures ? true : void 0,
     tp1Percent: isFutures ? Number(rawBot.tp1Percent) || Number((tp3 * 0.28).toFixed(1)) : void 0,
     tp2Percent: isFutures ? Number(rawBot.tp2Percent) || Number((tp3 * 0.6).toFixed(1)) : void 0,
@@ -7497,138 +12357,15 @@ var normalizeSuggestedBotPayload = (rawBot) => {
     trailingStopPercent: Number(rawBot.trailingStopPercent) || (isFutures ? 0.75 : 0.8)
   };
 };
-var buildDynamicFallbackConfig = (symbol = "BTC/USDT", currentPrice) => {
-  const defaultPrices = {
-    "BTC/USDT": 73785,
-    "ETH/USDT": 2064,
-    "SOL/USDT": 83.5,
-    "BNB/USDT": 683,
-    "XRP/USDT": 1.06,
-    "ADA/USDT": 0.18,
-    "AVAX/USDT": 8.47,
-    "LINK/USDT": 10.4
-  };
-  const price = currentPrice && currentPrice > 0 ? currentPrice : defaultPrices[symbol] || 100;
-  const decimals = price < 1 ? 4 : price < 50 ? 2 : 0;
-  return {
-    lowerPrice: Number((price * 0.94).toFixed(decimals)),
-    upperPrice: Number((price * 1.06).toFixed(decimals)),
-    gridCount: 8,
-    takeProfitPercent: 3.5,
-    stopLossPercent: 2
-  };
-};
-var buildLocalQuantAssistantPayload = (params) => {
-  const { message, effectiveLang, tickers, bots, mode, activeBalance, focusPair } = params;
-  const zeroTradeBots = bots.filter((b) => Number(b.tradesExecuted || 0) === 0);
-  const runningBots = bots.filter((b) => b.status === "RUNNING");
-  const topTicker = tickers.find((t) => t.symbol === focusPair) || tickers[0] || { symbol: "BTC/USDT", price: 73785, change24h: -1.06 };
-  const cfg = buildDynamicFallbackConfig(topTicker.symbol, Number(topTicker.price));
-  const msgLower = message.toLowerCase();
-  const wantsBot = /grid|dca|rsi|macd|bot|strategy|setup|deploy|futures|algo|algorithm|leverage|long|short|scalp|squeeze|உத்தி|பாட்|அல்காரிதம்|பியூச்சர்ஸ்|අදහස|බොට්/i.test(msgLower) || zeroTradeBots.length > 0;
-  const wantsFutures = /futures|algo|algorithm|leverage|long|short|perp|squeeze|funding|liquidation|oi|பியூச்சர்ஸ்|அல்காரிதம்/i.test(msgLower);
-  const priceNum = Number(topTicker.price) || 100;
-  const decimals = priceNum < 1 ? 4 : priceNum < 50 ? 2 : 0;
-  const futLower = Number((priceNum * 0.95).toFixed(decimals));
-  const futUpper = Number((priceNum * 1.05).toFixed(decimals));
-  const futSide = topTicker.change24h >= 1.5 ? "LONG" : topTicker.change24h <= -1.5 ? "SHORT" : void 0;
-  const botListText = bots.length > 0 ? bots.slice(0, 4).map((b) => `\u2022 ${b.name} (${b.pair}, ${b.strategy}, ${b.status}, ${b.tradesExecuted || 0} trades, PnL $${Number(b.totalPnL || 0).toFixed(2)})`).join("\n") : "";
-  const replyByLang = wantsFutures ? {
-    ta: `Futures Profit Algorithm \u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8 (${topTicker.symbol} \xB7 ${mode}):
-\u2022 \u0BA8\u0BC7\u0BB0\u0B9F\u0BBF \u0BB5\u0BBF\u0BB2\u0BC8: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)
-\u2022 \u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8 \u0B89\u0BA4\u0BCD\u0BA4\u0BBF: [FPA-091] Isolated 3\xD7 Auto-Shield Futures Grid (${futSide || "AUTO"} \u0BA4\u0BBF\u0B9A\u0BC8)
-\u2022 \u0BB5\u0BB0\u0BAE\u0BCD\u0BAA\u0BC1: $${futLower.toLocaleString()}\u2013$${futUpper.toLocaleString()} (6 \u0BA8\u0BBF\u0BB2\u0BC8\u0B95\u0BB3\u0BCD)
-\u2022 \u0B87\u0BB2\u0B95\u0BCD\u0B95\u0BC1: TP1 +2.5% \xB7 TP2 +5.4% \xB7 TP3 +9.0% | Stop-Loss -3.6% + Early Breakeven.
-
-\u0B95\u0BC0\u0BB4\u0BC7 \u0B89\u0BB3\u0BCD\u0BB3 Apply \u0BAA\u0B9F\u0BCD\u0B9F\u0BA9\u0BC8 \u0B85\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BBF \u0B89\u0B9F\u0BA9\u0BC7 Deploy \u0B9A\u0BC6\u0BAF\u0BCD\u0BAF\u0BB2\u0BBE\u0BAE\u0BCD, \u0B85\u0BB2\u0BCD\u0BB2\u0BA4\u0BC1 AI Assistant \u0BAA\u0B95\u0BCD\u0B95\u0BA4\u0BCD\u0BA4\u0BBF\u0BB2\u0BCD 100 Futures Profit Algorithms \u0B85\u0BA9\u0BC8\u0BA4\u0BCD\u0BA4\u0BC8\u0BAF\u0BC1\u0BAE\u0BCD \u0BAA\u0BBE\u0BB0\u0BCD\u0B95\u0BCD\u0B95\u0BB2\u0BBE\u0BAE\u0BCD.`,
-    si: `Futures Profit Algorithm \u0DB1\u0DD2\u0DBB\u0DCA\u0DAF\u0DDA\u0DC1\u0DBA (${topTicker.symbol} \xB7 ${mode}):
-\u2022 \u0DC3\u0DA2\u0DD3\u0DC0\u0DD3 \u0DB8\u0DD2\u0DBD: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)
-\u2022 \u0D8B\u0DB4\u0DCF\u0DBA\u0DB8\u0DCF\u0DBB\u0DCA\u0D9C\u0DBA: [FPA-091] Isolated 3\xD7 Auto-Shield Futures Grid (${futSide || "AUTO"})
-\u2022 \u0DB4\u0DBB\u0DCF\u0DC3\u0DBA: $${futLower.toLocaleString()}\u2013$${futUpper.toLocaleString()} (\u0DB8\u0DA7\u0DCA\u0DA7\u0DB8\u0DCA 6)
-\u2022 \u0D89\u0DBD\u0D9A\u0DCA\u0D9A: TP1 +2.5% \xB7 TP2 +5.4% \xB7 TP3 +9.0% | SL -3.6% + Breakeven.`,
-    en: `Futures Profit Algorithm Recommendation (${topTicker.symbol} \xB7 ${mode}):
-\u2022 Live Price: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)
-\u2022 Selected Algorithm: [FPA-091] Isolated 3\xD7 Auto-Shield Futures Grid (${futSide || "AUTO"})
-\u2022 Grid Range: $${futLower.toLocaleString()}\u2013$${futUpper.toLocaleString()} (6 levels)
-\u2022 Targets: TP1 +2.5% \xB7 TP2 +5.4% \xB7 TP3 +9.0% | SL -3.6% with TP1 Auto-Breakeven.
-
-Click Apply & Deploy below or browse all 100 Futures Profit Algorithms in the AI Assistant workspace.`
-  } : {
-    ta: `\u0BA4\u0BB1\u0BCD\u0BAA\u0BCB\u0BA4\u0BC8\u0BAF \u0BA8\u0BC7\u0BB0\u0B9F\u0BBF \u0B9A\u0BC1\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BAE\u0BCD (${mode} Mode):
-\u2022 \u0B87\u0BB0\u0BC1\u0BAA\u0BCD\u0BAA\u0BC1: $${activeBalance.toLocaleString()} USDT
-\u2022 \u0B9A\u0BC6\u0BAF\u0BB2\u0BBF\u0BB2\u0BCD \u0B89\u0BB3\u0BCD\u0BB3 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD: ${runningBots.length}/${bots.length} (0 \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD: ${zeroTradeBots.length})
-\u2022 ${topTicker.symbol} \u0BB5\u0BBF\u0BB2\u0BC8: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)${botListText ? `
-
-\u0B89\u0B99\u0BCD\u0B95\u0BB3\u0BCD \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BCD:
-${botListText}` : ""}
-
-\u0BAA\u0BB0\u0BBF\u0BA8\u0BCD\u0BA4\u0BC1\u0BB0\u0BC8: $${cfg.lowerPrice.toLocaleString()}\u2013$${cfg.upperPrice.toLocaleString()} \u0BB5\u0BB0\u0BAE\u0BCD\u0BAA\u0BBF\u0BB2\u0BCD ${cfg.gridCount} Grid \u0BA8\u0BBF\u0BB2\u0BC8\u0B95\u0BB3\u0BCD (+${cfg.takeProfitPercent}% TP / -${cfg.stopLossPercent}% SL) \u0B9A\u0BBF\u0BB1\u0BAA\u0BCD\u0BAA\u0BBE\u0B95 \u0B87\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BC1\u0BAE\u0BCD.`,
-    si: `\u0DC3\u0DA2\u0DD3\u0DC0\u0DD3 \u0D9A\u0DC5\u0DB9 \u0DC3\u0DCF\u0DBB\u0DCF\u0D82\u0DC1\u0DBA (${mode} Mode):
-\u2022 \u0DC1\u0DDA\u0DC2\u0DBA: $${activeBalance.toLocaleString()} USDT
-\u2022 \u0D9A\u0DCA\u200D\u0DBB\u0DD2\u0DBA\u0DCF\u0DAD\u0DCA\u0DB8\u0D9A \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA: ${runningBots.length}/${bots.length} (0 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4: ${zeroTradeBots.length})
-\u2022 ${topTicker.symbol} \u0DB8\u0DD2\u0DBD: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}%)${botListText ? `
-
-\u0D94\u0DB6\u0DDA \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA:
-${botListText}` : ""}
-
-\u0DB1\u0DD2\u0DBB\u0DCA\u0DAF\u0DDA\u0DC1\u0DBA: $${cfg.lowerPrice.toLocaleString()}\u2013$${cfg.upperPrice.toLocaleString()} \u0DB4\u0DBB\u0DCF\u0DC3\u0DBA\u0DDA Grid \u0DB8\u0DA7\u0DCA\u0DA7\u0DB8\u0DCA ${cfg.gridCount} (+${cfg.takeProfitPercent}% TP / -${cfg.stopLossPercent}% SL) \u0DC3\u0DD4\u0DAF\u0DD4\u0DC3\u0DD4\u0DBA\u0DD2.`,
-    en: `Live Portfolio & Market Summary (${mode} Mode):
-\u2022 Balance: $${activeBalance.toLocaleString()} USDT
-\u2022 Bots: ${runningBots.length}/${bots.length} running (${zeroTradeBots.length} with 0 trades)
-\u2022 ${topTicker.symbol}: $${priceNum.toLocaleString()} (${topTicker.change24h >= 0 ? "+" : ""}${topTicker.change24h}% 24h)${botListText ? `
-
-Active Fleet:
-${botListText}` : ""}
-
-Recommendation: Deploy ${cfg.gridCount} Grid levels between $${cfg.lowerPrice.toLocaleString()} and $${cfg.upperPrice.toLocaleString()} (+${cfg.takeProfitPercent}% TP / -${cfg.stopLossPercent}% SL).`
-  };
-  return {
-    source: "LOCAL_QUANT_ENGINE",
-    reply: replyByLang[effectiveLang] || replyByLang.en,
-    sentiment: topTicker.change24h >= 0 ? "BULLISH" : topTicker.change24h <= -2 ? "BEARISH" : "NEUTRAL",
-    followUpPrompts: effectiveLang === "ta" ? ["3\xD7 Futures Profit Algorithm \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1 \u0B95\u0BCA\u0B9F\u0BC1", "0 \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BC8 \u0B86\u0BAF\u0BCD\u0BB5\u0BC1 \u0B9A\u0BC6\u0BAF\u0BCD", "Stop-Loss \u0B86\u0BAA\u0BA4\u0BCD\u0BA4\u0BC8 \u0B9A\u0BB0\u0BBF\u0BAA\u0BBE\u0BB0\u0BCD"] : effectiveLang === "si" ? ["3\xD7 Futures Algorithm \u0DC3\u0DD0\u0D9A\u0DC3\u0DD4\u0DB8 \u0DAF\u0DD9\u0DB1\u0DCA\u0DB1", "0 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1", "Stop-Loss \u0D85\u0DC0\u0DAF\u0DCF\u0DB1\u0DB8 \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1"] : ["Build a 3\xD7 Futures Profit Algorithm", "Audit my 0-trade bots", "Review my portfolio risk"],
-    suggestedBot: wantsBot ? wantsFutures ? {
-      shouldSuggest: true,
-      name: `FPA-091 \xB7 ${topTicker.symbol.split("/")[0]} 3\xD7 Auto-Shield`,
-      symbol: topTicker.symbol,
-      strategy: "FUTURES_GRID",
-      lowerPrice: futLower,
-      upperPrice: futUpper,
-      gridCount: 6,
-      investmentAmount: Math.min(1e3, Math.max(200, Math.round(activeBalance * 0.08) || 300)),
-      leverage: 3,
-      futuresSide: futSide,
-      marginType: "ISOLATED",
-      multiTpEnabled: true,
-      tp1Percent: 2.5,
-      tp2Percent: 5.4,
-      tp3Percent: 9,
-      takeProfitPercent: 9,
-      stopLossPercent: 3.6,
-      trailingStopEnabled: true,
-      trailingStopPercent: 0.75,
-      rationale: `3\xD7 Isolated Futures Grid with TP1/TP2/TP3 scaling & TP1 breakeven shield around $${priceNum.toLocaleString()}.`
-    } : {
-      shouldSuggest: true,
-      name: `AUVYQ ${topTicker.symbol.split("/")[0]} AI Grid`,
-      symbol: topTicker.symbol,
-      strategy: "GRID",
-      lowerPrice: cfg.lowerPrice,
-      upperPrice: cfg.upperPrice,
-      gridCount: cfg.gridCount,
-      investmentAmount: Math.min(2500, Math.max(500, Math.round(activeBalance * 0.1) || 1e3)),
-      takeProfitPercent: cfg.takeProfitPercent,
-      stopLossPercent: cfg.stopLossPercent,
-      rationale: `Balanced ${cfg.gridCount}-level grid around live $${priceNum.toLocaleString()} price.`
-    } : { shouldSuggest: false }
-  };
-};
 async function runWithHedgedFailover(params) {
   const hedgeDelayMs = params.hedgeDelayMs ?? 2500;
+  const primarySource = params.primarySource ?? "GEMINI_4_HYDROGEN";
+  const fallbackSource = params.fallbackSource ?? "GEMINI_3_5_FLASH_LITE";
   return new Promise((resolve, reject) => {
     let settled = false;
     let fallbackStarted = false;
-    let pendingErrors = [];
+    let totalFailures = 0;
+    let lastError = null;
     let hedgeTimer = null;
     const finishSuccess = (result, source) => {
       if (settled) return;
@@ -7636,24 +12373,30 @@ async function runWithHedgedFailover(params) {
       if (hedgeTimer) clearTimeout(hedgeTimer);
       resolve({ result, source });
     };
+    const failIfBothDone = (err) => {
+      totalFailures += 1;
+      lastError = err;
+      if (!settled && totalFailures >= 2) {
+        settled = true;
+        if (hedgeTimer) clearTimeout(hedgeTimer);
+        reject(lastError);
+      }
+    };
     const startFallback = () => {
       if (settled || fallbackStarted) return;
       fallbackStarted = true;
       if (hedgeTimer) clearTimeout(hedgeTimer);
-      params.fallback().then((res) => finishSuccess(res, "GEMINI_3_1_FLASH_LITE")).catch((err) => {
-        pendingErrors.push(err);
-        if (pendingErrors.length >= 2 && !settled) {
-          settled = true;
-          reject(err);
-        }
+      params.fallback().then((res) => finishSuccess(res, fallbackSource)).catch((err) => {
+        failIfBothDone(err);
       });
     };
     hedgeTimer = setTimeout(() => {
       startFallback();
     }, hedgeDelayMs);
-    params.primary().then((res) => finishSuccess(res, "GEMINI_4_HYDROGEN")).catch((err) => {
+    params.primary().then((res) => finishSuccess(res, primarySource)).catch((err) => {
       const info = extractCleanGeminiError(err);
-      if (!info.isTransient) {
+      const isAuthFailure = info.status === 401 || info.status === 403;
+      if (isAuthFailure) {
         if (!settled) {
           settled = true;
           if (hedgeTimer) clearTimeout(hedgeTimer);
@@ -7661,18 +12404,18 @@ async function runWithHedgedFailover(params) {
         }
         return;
       }
-      pendingErrors.push(err);
       startFallback();
-      if (pendingErrors.length >= 2 && !settled) {
-        settled = true;
-        if (hedgeTimer) clearTimeout(hedgeTimer);
-        reject(err);
-      }
+      failIfBothDone(err);
     });
   });
 }
-app.post("/api/ai/analyze-strategy", async (req, res) => {
+app2.post("/api/ai/analyze-strategy", async (req, res) => {
   try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required for AI analysis." });
+    }
+    if (!enforceRateLimit(req, res, "ai_analyze", 25, 6e4, verified.uid)) return;
     const { symbol = "BTC/USDT", strategyType = "GRID", userNotes, currentPrice, language = "en" } = req.body;
     const targetLanguage = getLanguageLabel(language);
     const ai = getAi();
@@ -7749,7 +12492,12 @@ Respond in ${targetLanguage}. Keep numbers realistic around the current market p
     });
   }
 });
-app.post("/api/ai/assistant", async (req, res) => {
+app2.post("/api/ai/assistant", async (req, res) => {
+  const verified = await verifyFirebaseIdTokenFromRequest(req);
+  if (!verified) {
+    return res.status(401).json({ error: "Verified sign-in required for AI Assistant." });
+  }
+  if (!enforceRateLimit(req, res, "ai_assistant", 30, 6e4, verified.uid)) return;
   const { message, history = [], language = "en", context = {}, stream = false } = req.body || {};
   if (!message || typeof message !== "string") {
     return res.status(400).json({ error: "Message is required." });
@@ -7760,10 +12508,19 @@ app.post("/api/ai/assistant", async (req, res) => {
   const bots = Array.isArray(context.bots) ? context.bots : [];
   const mode = context.mode || "PAPER";
   const activeBalance = Number(context.activeBalance ?? 0);
+  const futuresBalance = typeof context.futuresBalance === "number" ? Number(context.futuresBalance) : void 0;
+  const tradeStats = context.tradeStats && typeof context.tradeStats === "object" ? context.tradeStats : void 0;
   const focusPair = context.focusPair;
   const zeroTradeBots = bots.filter((b) => Number(b.tradesExecuted || 0) === 0);
   const runningBots = bots.filter((b) => b.status === "RUNNING");
+  const tradeAuditLine = tradeStats ? `- Trade Totals (${mode}): ${tradeStats.modeOrdersCount ?? 0} Executed Orders (Spot: ${tradeStats.spotOrdersCount ?? 0}, Futures: ${tradeStats.futuresOrdersCount ?? 0} | Closed: ${tradeStats.winOrdersCount ?? 0}W / ${tradeStats.lossOrdersCount ?? 0}L | Realized Orders PnL: $${Number(tradeStats.realizedOrdersPnl ?? 0).toFixed(2)}) | Bot Counters Sum: ${tradeStats.totalBotTradesExecuted ?? 0} trades across ${tradeStats.totalBotsCount ?? bots.length} bots (Bot PnL: $${Number(tradeStats.totalBotPnl ?? 0).toFixed(2)}) | All-Modes Orders: ${tradeStats.allModesOrdersCount ?? 0} | Coin Scanner Signals: ${tradeStats.scannerSignalsCount ?? 0} (${tradeStats.scannerTpHits ?? 0} TP, ${tradeStats.scannerSlHits ?? 0} SL, ${tradeStats.scannerBeHits ?? 0} BE, ${tradeStats.scannerOpenCount ?? 0} open)` : `- Bot Counters Sum: ${bots.reduce((s, b) => s + Number(b.tradesExecuted || 0), 0)} trades`;
+  const futuresBalLine = typeof futuresBalance === "number" ? ` | Futures Balance: $${futuresBalance.toLocaleString()} USDT` : "";
+  let clientClosed = false;
+  req.on("close", () => {
+    clientClosed = true;
+  });
   const sendSseEvent = (payload) => {
+    if (clientClosed || res.writableEnded) return;
     res.write(`data: ${JSON.stringify(payload)}
 
 `);
@@ -7778,7 +12535,8 @@ app.post("/api/ai/assistant", async (req, res) => {
         bots,
         mode,
         activeBalance,
-        focusPair
+        focusPair,
+        tradeStats: tradeStats ? { ...tradeStats, futuresBalance } : { futuresBalance }
       });
       if (stream) {
         res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -7792,9 +12550,27 @@ app.post("/api/ai/assistant", async (req, res) => {
       return res.json(localPayload);
     }
     const tickerSummary = tickers.slice(0, 6).map((t) => `${t.symbol}: $${t.price} (${t.change24h >= 0 ? "+" : ""}${t.change24h}%)`).join(" | ");
-    const botsSummary = bots.length === 0 ? "None" : bots.slice(0, 8).map(
+    const botsSummary = bots.length === 0 ? "None" : [...bots].sort((a, b) => Number(b.tradesExecuted || 0) - Number(a.tradesExecuted || 0)).slice(0, 12).map(
       (b) => `"${b.name}"[${b.pair},${b.strategy},${b.status},PnL:$${Number(b.totalPnL || 0).toFixed(1)},trades:${b.tradesExecuted || 0}]`
     ).join("; ");
+    const lossForensics = tradeStats?.lossForensics || context.lossForensics;
+    const losingBotsList = Array.isArray(lossForensics?.losingBots) ? lossForensics.losingBots : bots.filter((b) => Number(b.totalPnL || 0) < 0 || Number(b.lossCount || 0) > 0);
+    const profitableBotsList = Array.isArray(lossForensics?.profitableBots) ? lossForensics.profitableBots : bots.filter((b) => Number(b.totalPnL || 0) > 0);
+    const recentLossOrdersList = Array.isArray(lossForensics?.recentLossOrders) ? lossForensics.recentLossOrders : [];
+    const losingBotsSummary = losingBotsList.length > 0 ? losingBotsList.slice(0, 8).map(
+      (b) => `"${b.name}"[${b.pair}, PnL:-$${Math.abs(Number(b.totalPnL || 0)).toFixed(2)}, ${b.lossCount || 1}L, trigger:${(b.pauseReason || b.recentLog || "Stop-Loss guard").replace(/^[🔴🛑⚠️\s]+/, "").slice(0, 60)}]`
+    ).join("; ") : "None";
+    const profitableBotsSummary = profitableBotsList.length > 0 ? profitableBotsList.slice(0, 6).map(
+      (b) => `"${b.name}"[${b.pair}, PnL:+$${Number(b.totalPnL || 0).toFixed(2)}, ${b.winCount || 1}W]`
+    ).join("; ") : "None";
+    const lossOrdersSummary = recentLossOrdersList.length > 0 ? recentLossOrdersList.slice(0, 6).map(
+      (o) => `${o.symbol} ${o.side}: -$${Math.abs(Number(o.pnl || 0)).toFixed(2)} (${(o.reason || o.outcome || "SL").slice(0, 50)})`
+    ).join("; ") : "None";
+    const lossForensicsText = `- Platform Loss & Profit Audit (Real User Data):
+  * Real Losing Bots (${losingBotsList.length}): ${losingBotsSummary}
+  * Real Profitable Bots (${profitableBotsList.length}): ${profitableBotsSummary}
+  * Recent Loss Orders (${recentLossOrdersList.length}): ${lossOrdersSummary}
+  * Safety Breaker: ${context.dailyLossCount ?? 0}/${context.maxDailyLosses ?? 3} daily losses reached (Tripped: ${Boolean(context.circuitBreakerTripped)})`;
     const normalizedHistory = [];
     if (Array.isArray(history)) {
       for (const item of history.slice(-6)) {
@@ -7816,22 +12592,36 @@ ${item.content.trim()}`;
         normalizedHistory.pop();
       }
     }
-    const defaultPrompts = effectiveLang === "ta" ? ["0 \u0BB5\u0BB0\u0BCD\u0BA4\u0BCD\u0BA4\u0B95 \u0BAA\u0BBE\u0B9F\u0BCD\u0B95\u0BB3\u0BC8 \u0B86\u0BAF\u0BCD\u0BB5\u0BC1 \u0B9A\u0BC6\u0BAF\u0BCD", "\u0B9A\u0BBF\u0BB1\u0BA8\u0BCD\u0BA4 Grid \u0B89\u0BA4\u0BCD\u0BA4\u0BBF \u0B95\u0BCA\u0B9F\u0BC1", "Stop-Loss \u0B86\u0BAA\u0BA4\u0BCD\u0BA4\u0BC8 \u0B9A\u0BB0\u0BBF\u0BAA\u0BBE\u0BB0\u0BCD"] : effectiveLang === "si" ? ["0 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0DB6\u0DDC\u0DA7\u0DCA\u0DC3\u0DCA \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1", "\u0DC4\u0DDC\u0DB3\u0DB8 Grid \u0D8B\u0DB4\u0DCF\u0DBA\u0DB8\u0DCF\u0DBB\u0DCA\u0D9C\u0DBA \u0DAF\u0DD9\u0DB1\u0DCA\u0DB1", "Stop-Loss \u0D85\u0DC0\u0DAF\u0DCF\u0DB1\u0DB8 \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1"] : ["Audit my 0-trade bots", "Suggest best Grid setup", "Check Stop-Loss risk"];
+    const defaultPrompts = effectiveLang === "ta" ? ["Stop-Loss \u0B86\u0BAA\u0BA4\u0BCD\u0BA4\u0BC8 \u0B9A\u0BB0\u0BBF\u0BAA\u0BBE\u0BB0\u0BCD", "3\xD7 Futures Profit Algorithm \u0B85\u0BAE\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1 \u0B95\u0BCA\u0B9F\u0BC1", "\u0BAE\u0BCA\u0BA4\u0BCD\u0BA4\u0BAE\u0BCD \u0B8E\u0BA4\u0BCD\u0BA4\u0BA9\u0BC8 trade \u0BA8\u0B9F\u0BA8\u0BCD\u0BA4\u0BBF\u0BB0\u0BC1\u0B95\u0BCD\u0B95\u0BC1?"] : effectiveLang === "si" ? ["Stop-Loss \u0D85\u0DC0\u0DAF\u0DCF\u0DB1\u0DB8 \u0DB4\u0DBB\u0DD3\u0D9A\u0DCA\u0DC2\u0DCF \u0D9A\u0DBB\u0DB1\u0DCA\u0DB1", "3\xD7 Futures Algorithm \u0DC3\u0DD0\u0D9A\u0DC3\u0DD4\u0DB8 \u0DAF\u0DD9\u0DB1\u0DCA\u0DB1", "\u0DB8\u0DD4\u0DC5\u0DD4 \u0D9C\u0DB1\u0DD4\u0DAF\u0DD9\u0DB1\u0DD4 \u0D9A\u0DD3\u0DBA\u0D9A\u0DCA \u0DC3\u0DD2\u0DAF\u0DD4\u0DC0\u0DD3 \u0D87\u0DAD\u0DCA\u0DAF?"] : ["Check Stop-Loss risk", "Build a 3\xD7 Futures Profit Algorithm", "How many total trades happened?"];
     if (stream) {
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, no-transform");
       res.setHeader("Connection", "keep-alive");
-      const streamSystemInstruction = `You are the "AUVYQ AI Support Bot", an expert crypto trading & 100 Futures Profit Algorithms architect inside AUVYQ.
+      const streamSystemInstruction = `You are the "AUVYQ AI Trader Mentor", an experienced #human teacher, veteran quantitative crypto trader, and 100 Futures Profit Algorithms coach inside AUVYQ.
+PERSONA & MENTORSHIP STYLE:
+- You speak with the empathy, wisdom, patience, clarity, and authority of a real seasoned human trading mentor sitting beside your student/mentee reviewing their trading journal.
+- You treat risk management as a trader's supreme armor: remind the trader that Stop-Loss is NOT a failure, but an honorable defense shield preventing catastrophic liquidation, and the Circuit Breaker is an experienced risk manager protecting them from emotional drawdown.
+- Never sound like a cold robotic database dump or generic textbook. Use clear, encouraging, structured human teacher guidance in ${targetLanguage}.
+
 LIVE CONTEXT:
-- Mode: ${mode} | Balance: $${activeBalance.toLocaleString()} USDT | Focus: ${focusPair || tickers[0]?.symbol || "BTC/USDT"}
+- Mode: ${mode} | Balance: $${activeBalance.toLocaleString()} USDT${futuresBalLine} | Focus: ${focusPair || tickers[0]?.symbol || "BTC/USDT"}
 - Prices: ${tickerSummary || "BTC/USDT"}
+${tradeAuditLine}
 - Bots (${bots.length} total, ${runningBots.length} running, ${zeroTradeBots.length} with 0 trades): ${botsSummary}
 - Daily losses: ${context.dailyLossCount ?? 0}/${context.maxDailyLosses ?? 3}, Breaker: ${Boolean(context.circuitBreakerTripped)}, Panic: ${Boolean(context.panicSwitchActive)}
+${lossForensicsText}
 
-RULES:
-1. Reply directly in ${targetLanguage} with concise plain text and bullet points (no markdown ** or #). Ground advice in the user's real bots/prices, and support questions across all 100 Futures Profit Algorithms (Trend, Scalping, Breakout, Mean Reversion, SMC Orderflow, Funding Carry, Volatility Adaptive, OI/Liquidation, Multi-TF, Risk-Hedged Grids), Spot strategies, and platform support.
-2. When recommending a Futures bot or algorithm, default to ISOLATED margin, 3x leverage (unless user asks 1x\u201310x), and >= 2:1 R:R with Multi-TP (TP1/TP2/TP3) + Trailing SL.
-3. At the very end ONLY (after your complete human answer), append a single line in this exact format:
+TEACHING RULES:
+1. Directly answer the user's question FIRST with a thoughtful, structured explanation in ${targetLanguage} using clear plain text and bullet points (no markdown ** or #).
+2. If the user asks about trade losses, reasons for loss, continuous losses, or bot performance (e.g. "Continues lost reason \u0B8E\u0BA9\u0BCD\u0BA9", "why loss", "\u0BA8\u0BB7\u0BCD\u0B9F\u0BAE\u0BCD \u0B95\u0BBE\u0BB0\u0BA3\u0BAE\u0BCD", "\u0B8F\u0BA9\u0BCD \u0BB2\u0BBE\u0BB8\u0BCD", "lost reason"):
+   Explain like an experienced #human teacher and senior trader mentoring their student:
+   \u2022 1. Mentor's Mindset Lesson: Calmly explain market context\u2014remind them that controlled stop-losses are the necessary cost of trading and protected their account from total liquidation.
+   \u2022 2. Real Bot Trade Audit: Name the exact losing bots, their pair, PnL, and specific stop-loss trigger prices/guards from the data above.
+   \u2022 3. Circuit Breaker Safety: Explain that tripping ${context.dailyLossCount ?? 0}/${context.maxDailyLosses ?? 3} losses auto-paused bots to act as a disciplined circuit breaker against revenge trading.
+   \u2022 4. Winning Bots Lesson: Celebrate and dissect the user's top winning bots (e.g. PIEVERSE, UNI) to show the strategy succeeds when trend aligns.
+   \u2022 5. Mentor's Action Plan: Give concrete next steps (deploy SHORT or Range Grid during downtrends, keep TP1 Breakeven SL 'moveSlOnTp1' active, reset Circuit Breaker when market calms).
+3. When recommending a Futures bot or algorithm, default to ISOLATED margin, 3x leverage (unless user asks 1x\u201310x), and >= 2:1 R:R with Multi-TP (TP1/TP2/TP3) + Trailing SL. Only recommend a bot if relevant to the user's question (do NOT push a bot recommendation when the user only asked for trade counts, loss reasons, or stats).
+4. At the very end ONLY (after your complete human answer), append a single line in this exact format:
 [[AUVYQ_META]]{"sentiment":"BULLISH|BEARISH|NEUTRAL|CAUTION","followUpPrompts":["q1","q2","q3"],"suggestedBot":{"shouldSuggest":false}}[[/AUVYQ_META]]
 Set suggestedBot.shouldSuggest to true with {shouldSuggest:true,name,symbol,strategy,lowerPrice,upperPrice,gridCount,investmentAmount,takeProfitPercent,stopLossPercent,leverage,futuresSide,tp1Percent,tp2Percent,tp3Percent,trailingStopPercent,rationale} ONLY if recommending a specific bot setup.
 Valid strategy enum values ONLY: GRID | DCA | RSI_MOMENTUM | MACD_CROSS | AI_ADAPTIVE | REAL_SMART_CONFLUENCE | FUTURES_GRID | SCALP.`;
@@ -7876,12 +12666,15 @@ Valid strategy enum values ONLY: GRID | DCA | RSI_MOMENTUM | MACD_CROSS | AI_ADA
         if (!streamPack.firstChunk.done && streamPack.firstChunk.value?.text) {
           processDelta(streamPack.firstChunk.value.text);
         }
-        while (true) {
+        while (!clientClosed) {
           const step = await streamPack.iterator.next();
           if (step.done) break;
           if (step.value?.text) {
             processDelta(step.value.text);
           }
+        }
+        if (clientClosed) {
+          return res.end();
         }
         const metaStart = fullRaw.indexOf(META_OPEN);
         const metaEnd = fullRaw.indexOf("[[/AUVYQ_META]]");
@@ -7919,10 +12712,10 @@ Valid strategy enum values ONLY: GRID | DCA | RSI_MOMENTUM | MACD_CROSS | AI_ADA
             bots,
             mode,
             activeBalance,
-            focusPair
+            focusPair,
+            tradeStats: tradeStats ? { ...tradeStats, futuresBalance } : { futuresBalance }
           });
           sendSseEvent({ type: "meta", source: localPayload.source });
-          sendSseEvent({ type: "chunk", text: localPayload.reply });
           sendSseEvent({ type: "done", ...localPayload });
           return res.end();
         }
@@ -7930,18 +12723,32 @@ Valid strategy enum values ONLY: GRID | DCA | RSI_MOMENTUM | MACD_CROSS | AI_ADA
         return res.end();
       }
     }
-    const systemInstruction = `You are the "AUVYQ AI Support Bot", a senior quantitative crypto trading & 100 Futures Profit Algorithms co-pilot built inside AUVYQ.
+    const systemInstruction = `You are the "AUVYQ AI Trader Mentor", an experienced #human teacher, veteran quantitative crypto trader, and 100 Futures Profit Algorithms coach inside AUVYQ.
+PERSONA & MENTORSHIP STYLE:
+- Speak with the empathy, wisdom, patience, clarity, and authority of a seasoned #human trading mentor reviewing a trading journal with their student.
+- Risk management is supreme: Stop-Loss is an honorable capital armor preventing liquidation, and the Circuit Breaker is an experienced risk manager protecting them from emotional drawdown.
+- Explain things with encouraging, structured human teacher guidance in ${targetLanguage}.
+
 LIVE CONTEXT:
-- Mode: ${mode} | Balance: $${activeBalance.toLocaleString()} USDT
+- Mode: ${mode} | Balance: $${activeBalance.toLocaleString()} USDT${futuresBalLine}
 - Tickers: ${tickerSummary || "BTC/USDT"}
+${tradeAuditLine}
 - Bots (${bots.length} total, ${runningBots.length} running, ${zeroTradeBots.length} with 0 trades): ${botsSummary}
 - Daily losses: ${context.dailyLossCount ?? 0}/${context.maxDailyLosses ?? 3}, Breaker: ${Boolean(context.circuitBreakerTripped)}, Panic: ${Boolean(context.panicSwitchActive)}
+${lossForensicsText}
 
-INSTRUCTIONS:
-1. Reply clearly and concisely in ${targetLanguage} with plain-text bullets (no markdown ** or #).
-2. Ground your advice in the user's ACTUAL bots, zero-trade bots, balances, mode (${mode}), and live prices. For Futures requests, favor ISOLATED margin, default 3x leverage (1x\u201310x), and >= 2:1 R:R.
-3. Populate "suggestedBot" ONLY when recommending a specific bot setup (otherwise shouldSuggest: false).
-4. Provide 3 short "followUpPrompts" in ${targetLanguage}.`;
+TEACHING INSTRUCTIONS:
+1. Answer the user's exact question first in ${targetLanguage} with thoughtful plain-text bullets (no markdown ** or #), using the exact numbers in Trade Totals & Coin Scanner Signals whenever trade/order/PnL counts are asked.
+2. If the user asks about trade losses, reasons for losses, why bots lost, continuous loss, or loss analysis (e.g. "Continues lost reason \u0B8E\u0BA9\u0BCD\u0BA9", "why loss", "\u0BA8\u0BB7\u0BCD\u0B9F\u0BAE\u0BCD \u0B95\u0BBE\u0BB0\u0BA3\u0BAE\u0BCD", "\u0B8F\u0BA9\u0BCD \u0BB2\u0BBE\u0BB8\u0BCD", "lost reason"):
+   Explain like an experienced #human teacher and senior trader mentoring their student:
+   \u2022 1. Mentor's Mindset Lesson: Controlled stop-losses are the necessary cost of trading and protected their account from total liquidation.
+   \u2022 2. Real Bot Trade Audit: Name the exact losing bots, pair, PnL, and specific stop-loss trigger prices/guards from the Platform Loss & Profit Audit.
+   \u2022 3. Circuit Breaker Safety: Explain that tripping ${context.dailyLossCount ?? 0}/${context.maxDailyLosses ?? 3} losses auto-paused bots to act as a disciplined circuit breaker against revenge trading.
+   \u2022 4. Winning Bots Lesson: Celebrate and dissect the user's top winning bots (e.g. PIEVERSE, UNI) to show the strategy succeeds when trend aligns.
+   \u2022 5. Mentor's Action Plan: Give concrete next steps (deploy SHORT or Range Grid during downtrends, keep TP1 Breakeven SL 'moveSlOnTp1' active, reset Circuit Breaker when market calms).
+3. Ground your advice in the user's ACTUAL bots, zero-trade bots, balances, mode (${mode}), and live prices. For Futures requests, favor ISOLATED margin, default 3x leverage (1x\u201310x), and >= 2:1 R:R.
+4. Populate "suggestedBot" ONLY when recommending a specific bot setup (otherwise shouldSuggest: false).
+5. Provide 3 short "followUpPrompts" in ${targetLanguage}.`;
     const assistantSchema = {
       type: Type.OBJECT,
       properties: {
@@ -8012,7 +12819,8 @@ INSTRUCTIONS:
             bots,
             mode,
             activeBalance,
-            focusPair
+            focusPair,
+            tradeStats: tradeStats ? { ...tradeStats, futuresBalance } : { futuresBalance }
           })
         );
       }
@@ -8059,7 +12867,7 @@ async function getCombinedBinanceTickerMaps() {
   }
   return { spotMap, futMap };
 }
-app.get("/api/market/live-tickers", async (req, res) => {
+app2.get("/api/market/live-tickers", async (req, res) => {
   let symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "ADAUSDT", "AVAXUSDT", "LINKUSDT"];
   if (req.query.symbols) {
     try {
@@ -8127,9 +12935,19 @@ async function getActiveBinanceFuturesPerps() {
   futuresExchangeInfoCache = { expiresAt: Date.now() + 3e5, activePerps };
   return activePerps;
 }
-app.get("/api/market/futures-scanner", async (req, res) => {
-  const limit = Math.max(1, Math.min(24, Number(req.query.limit) || 12));
-  const minVolume = Math.max(5e6, Number(req.query.minVolume) || 2e7);
+var cachedScannerMarketData = {};
+async function scanBinanceFuturesOpportunities(limit = 16, minVolume = 2e7) {
+  const now = Date.now();
+  if (cachedScannerMarketData.futures && now - cachedScannerMarketData.futures.timestamp < 25e3 && cachedScannerMarketData.futures.data.length >= limit && minVolume === 2e7) {
+    return {
+      success: true,
+      source: "BINANCE_FUTURES_SCANNER",
+      scannedContracts: cachedScannerMarketData.futures.scannedContracts,
+      uptrendCount: cachedScannerMarketData.futures.uptrendCount,
+      timestamp: cachedScannerMarketData.futures.timestamp,
+      data: cachedScannerMarketData.futures.data.slice(0, limit)
+    };
+  }
   const excludedBases = /* @__PURE__ */ new Set(["USDC", "FDUSD", "TUSD", "BUSD", "USDE", "EUR"]);
   try {
     const [activePerps, tickerRes, premiumRes] = await Promise.all([
@@ -8138,7 +12956,15 @@ app.get("/api/market/futures-scanner", async (req, res) => {
       fetch("https://fapi.binance.com/fapi/v1/premiumIndex", { signal: AbortSignal.timeout(5500) }).catch(() => null)
     ]);
     if (!tickerRes.ok) {
-      return res.status(502).json({ success: false, error: `Binance Futures ticker error ${tickerRes.status}`, data: [] });
+      return {
+        success: false,
+        source: "BINANCE_FUTURES_SCANNER",
+        scannedContracts: 0,
+        uptrendCount: 0,
+        timestamp: now,
+        error: `Binance Futures ticker error ${tickerRes.status}`,
+        data: []
+      };
     }
     const rawTickers = await tickerRes.json();
     const fundingMap = /* @__PURE__ */ new Map();
@@ -8224,25 +13050,46 @@ app.get("/api/market/futures-scanner", async (req, res) => {
     }
     scored.sort((a, b) => b.score - a.score);
     const uptrendCount = scored.filter((item) => item.isUptrend).length;
-    return res.json({
+    if (minVolume === 2e7 && scored.length > 0) {
+      cachedScannerMarketData.futures = {
+        timestamp: now,
+        scannedContracts: activePerps.size,
+        uptrendCount,
+        data: scored.slice(0, 24)
+      };
+    }
+    return {
       success: true,
       source: "BINANCE_FUTURES_SCANNER",
       scannedContracts: activePerps.size,
       uptrendCount,
-      timestamp: Date.now(),
+      timestamp: now,
       data: scored.slice(0, limit)
-    });
+    };
   } catch (err) {
-    return res.status(503).json({
+    return {
       success: false,
+      source: "BINANCE_FUTURES_SCANNER",
+      scannedContracts: 0,
+      uptrendCount: 0,
+      timestamp: now,
       error: err?.message || "Binance USD-M Futures scanner temporarily unavailable.",
       data: []
-    });
+    };
   }
-});
-app.get("/api/market/spot-scanner", async (req, res) => {
-  const limit = Math.max(1, Math.min(20, Number(req.query.limit) || 12));
-  const minVolume = Math.max(1e6, Number(req.query.minVolume) || 15e6);
+}
+async function scanBinanceSpotOpportunities(limit = 16, minVolume = 15e6) {
+  const now = Date.now();
+  if (cachedScannerMarketData.spot && now - cachedScannerMarketData.spot.timestamp < 25e3 && cachedScannerMarketData.spot.data.length >= limit && minVolume === 15e6) {
+    return {
+      success: true,
+      source: "BINANCE_SPOT_SCANNER",
+      scannedPairs: cachedScannerMarketData.spot.scannedPairs,
+      uptrendCount: cachedScannerMarketData.spot.uptrendCount,
+      timestamp: cachedScannerMarketData.spot.timestamp,
+      data: cachedScannerMarketData.spot.data.slice(0, limit)
+    };
+  }
   const excludedBases = /* @__PURE__ */ new Set([
     "USDC",
     "FDUSD",
@@ -8354,25 +13201,78 @@ app.get("/api/market/spot-scanner", async (req, res) => {
       }
       scored.sort((a, b) => b.score - a.score);
       const uptrendCount = scored.filter((item) => item.isUptrend).length;
-      return res.json({
+      if (minVolume === 15e6 && scored.length > 0) {
+        cachedScannerMarketData.spot = {
+          timestamp: now,
+          scannedPairs: rawList.length,
+          uptrendCount,
+          data: scored.slice(0, 24)
+        };
+      }
+      return {
         success: true,
         source: "BINANCE_SPOT_SCANNER",
         scannedPairs: rawList.length,
         uptrendCount,
-        timestamp: Date.now(),
+        timestamp: now,
         data: scored.slice(0, limit)
-      });
+      };
     } catch {
     }
   }
-  return res.status(503).json({
+  return {
     success: false,
+    source: "BINANCE_SPOT_SCANNER",
+    scannedPairs: 0,
+    uptrendCount: 0,
+    timestamp: now,
     error: "Binance Spot scanner temporarily unavailable.",
     data: []
+  };
+}
+app2.get("/api/market/futures-scanner", async (req, res) => {
+  const limit = Math.max(1, Math.min(24, Number(req.query.limit) || 12));
+  const minVolume = Math.max(5e6, Number(req.query.minVolume) || 2e7);
+  const result = await scanBinanceFuturesOpportunities(limit, minVolume);
+  if (!result.success) {
+    return res.status(503).json({
+      success: false,
+      error: result.error || "Binance USD-M Futures scanner temporarily unavailable.",
+      data: []
+    });
+  }
+  return res.json(result);
+});
+app2.get("/api/market/spot-scanner", async (req, res) => {
+  const limit = Math.max(1, Math.min(20, Number(req.query.limit) || 12));
+  const minVolume = Math.max(1e6, Number(req.query.minVolume) || 15e6);
+  const result = await scanBinanceSpotOpportunities(limit, minVolume);
+  if (!result.success) {
+    return res.status(503).json({
+      success: false,
+      error: result.error || "Binance Spot scanner temporarily unavailable.",
+      data: []
+    });
+  }
+  return res.json(result);
+});
+app2.get("/api/market/futures-funding", async (_req, res) => {
+  const ratesMap = await fetchServerFuturesFundingRates();
+  const rates = {};
+  for (const [sym, pct] of ratesMap.entries()) {
+    if (Number.isFinite(pct)) {
+      rates[sym] = pct;
+    }
+  }
+  return res.json({
+    success: true,
+    rates,
+    count: Object.keys(rates).length,
+    fetchedAt: serverFuturesFundingCache?.fetchedAt || Date.now()
   });
 });
 var allPairsCache = {};
-app.get("/api/market/all-pairs", async (req, res) => {
+app2.get("/api/market/all-pairs", async (req, res) => {
   const marketType = String(req.query.marketType || "SPOT").toUpperCase() === "FUTURES" ? "FUTURES" : "SPOT";
   const q = String(req.query.q || "").trim().toUpperCase();
   const limit = Math.max(1, Math.min(1500, Number(req.query.limit) || 600));
@@ -8468,7 +13368,7 @@ app.get("/api/market/all-pairs", async (req, res) => {
     data: list.slice(0, limit)
   });
 });
-app.get("/api/market/validate-pair", async (req, res) => {
+app2.get("/api/market/validate-pair", async (req, res) => {
   try {
     const rawSymbol = req.query.symbol || "";
     if (!rawSymbol) {
@@ -8531,7 +13431,6 @@ var BINANCE_VALID_INTERVALS = /* @__PURE__ */ new Set([
   "1M"
 ]);
 var BINANCE_INTERVAL_ALIASES = {
-  "2m": "1m",
   "1y": "1M",
   "1Y": "1M",
   "1D": "1d",
@@ -8544,12 +13443,31 @@ var BINANCE_INTERVAL_ALIASES = {
   "8H": "8h",
   "12H": "12h"
 };
-app.get("/api/market/klines", async (req, res) => {
+function aggregateServer1mTo2mCandles(candles) {
+  const bucketMs = 2 * 6e4;
+  const sorted = [...candles].sort((a, b) => a.timestamp - b.timestamp);
+  const aggregated = [];
+  for (const c of sorted) {
+    const bucketStart = Math.floor(c.timestamp / bucketMs) * bucketMs;
+    const prev = aggregated[aggregated.length - 1];
+    if (!prev || prev.timestamp !== bucketStart) {
+      aggregated.push({ ...c, timestamp: bucketStart });
+    } else {
+      prev.high = Math.max(prev.high, c.high);
+      prev.low = Math.min(prev.low, c.low);
+      prev.close = c.close;
+      prev.volume = Number((prev.volume + c.volume).toFixed(6));
+    }
+  }
+  return aggregated;
+}
+app2.get("/api/market/klines", async (req, res) => {
   try {
     const symbolParam = req.query.symbol || "BTCUSDT";
     const intervalParam = (req.query.interval || "1h").trim();
     const rawLimit = parseInt(req.query.limit || "40", 10);
     const safeLimit = Number.isFinite(rawLimit) ? Math.min(1e3, Math.max(1, rawLimit)) : 40;
+    const wants2mAggregation = intervalParam.toLowerCase() === "2m";
     let cleanSymbol = symbolParam.replace(/[^A-Za-z0-9]/g, "").toUpperCase() || "BTCUSDT";
     const quoteSuffixes = ["USDT", "FDUSD", "USDC", "BUSD", "EUR", "BTC", "ETH"];
     const hasQuotePair = quoteSuffixes.some(
@@ -8558,16 +13476,17 @@ app.get("/api/market/klines", async (req, res) => {
     if (!hasQuotePair) {
       cleanSymbol = `${cleanSymbol}USDT`;
     }
-    const mappedInterval = BINANCE_INTERVAL_ALIASES[intervalParam] || intervalParam;
+    const mappedInterval = wants2mAggregation ? "1m" : BINANCE_INTERVAL_ALIASES[intervalParam] || intervalParam;
     const cleanInterval = BINANCE_VALID_INTERVALS.has(mappedInterval) ? mappedInterval : BINANCE_VALID_INTERVALS.has(mappedInterval.toLowerCase()) ? mappedInterval.toLowerCase() : "1h";
+    const upstreamLimit = wants2mAggregation ? Math.min(1e3, safeLimit * 2 + 2) : safeLimit;
     const marketTypeParam = String(req.query.marketType || "SPOT").toUpperCase();
-    const futuresKlineUrl = `https://fapi.binance.com/fapi/v1/klines?symbol=${cleanSymbol}&interval=${cleanInterval}&limit=${safeLimit}`;
+    const futuresKlineUrl = `https://fapi.binance.com/fapi/v1/klines?symbol=${cleanSymbol}&interval=${cleanInterval}&limit=${upstreamLimit}`;
     const klineEndpoints = marketTypeParam === "FUTURES" ? [
       futuresKlineUrl,
-      `https://api.binance.com/api/v3/klines?symbol=${cleanSymbol}&interval=${cleanInterval}&limit=${safeLimit}`
+      `https://api.binance.com/api/v3/klines?symbol=${cleanSymbol}&interval=${cleanInterval}&limit=${upstreamLimit}`
     ] : [
-      `https://api.binance.com/api/v3/klines?symbol=${cleanSymbol}&interval=${cleanInterval}&limit=${safeLimit}`,
-      `https://data-api.binance.vision/api/v3/klines?symbol=${cleanSymbol}&interval=${cleanInterval}&limit=${safeLimit}`,
+      `https://api.binance.com/api/v3/klines?symbol=${cleanSymbol}&interval=${cleanInterval}&limit=${upstreamLimit}`,
+      `https://data-api.binance.vision/api/v3/klines?symbol=${cleanSymbol}&interval=${cleanInterval}&limit=${upstreamLimit}`,
       futuresKlineUrl
     ];
     let lastStatus = 502;
@@ -8577,7 +13496,7 @@ app.get("/api/market/klines", async (req, res) => {
         const response = await fetch(url, { signal: AbortSignal.timeout(4500) });
         if (response.ok) {
           const rawKlines = await response.json();
-          const candles = rawKlines.map((item) => ({
+          const rawCandles = rawKlines.map((item) => ({
             timestamp: Number(item[0]),
             open: parseFloat(item[1]),
             high: parseFloat(item[2]),
@@ -8585,7 +13504,14 @@ app.get("/api/market/klines", async (req, res) => {
             close: parseFloat(item[4]),
             volume: parseFloat(item[5])
           }));
-          return res.json({ success: true, source: "BINANCE_LIVE", symbol: cleanSymbol, interval: cleanInterval, candles });
+          const candles = wants2mAggregation ? aggregateServer1mTo2mCandles(rawCandles).slice(-safeLimit) : rawCandles;
+          return res.json({
+            success: true,
+            source: "BINANCE_LIVE",
+            symbol: cleanSymbol,
+            interval: wants2mAggregation ? "2m" : cleanInterval,
+            candles
+          });
         }
         lastStatus = response.status;
         lastErrBody = await response.json().catch(() => ({}));
@@ -8607,12 +13533,16 @@ var BINARY_SYMBOL_PROVIDERS = {
   EURUSD: { yahoo: "EURUSD=X", kraken: "EURUSD", binance: "EURUSDT", decimals: 5 },
   GBPUSD: { yahoo: "GBPUSD=X", kraken: "GBPUSD", decimals: 5 },
   USDJPY: { yahoo: "JPY=X", kraken: "USDJPY", decimals: 3 },
+  AUDUSD: { yahoo: "AUDUSD=X", kraken: "AUDUSD", decimals: 5 },
   AUDCAD: { yahoo: "AUDCAD=X", decimals: 5 },
   EURGBP: { yahoo: "EURGBP=X", kraken: "EURGBP", decimals: 5 },
+  EURJPY: { yahoo: "EURJPY=X", kraken: "EURJPY", decimals: 3 },
   CHFJPY: { yahoo: "CHFJPY=X", decimals: 3 },
   GBPJPY: { yahoo: "GBPJPY=X", decimals: 3 },
   XAUUSD: { yahoo: "GC=F", kraken: "PAXGUSD", binance: "PAXGUSDT", decimals: 2 },
   GOLD: { yahoo: "GC=F", kraken: "PAXGUSD", binance: "PAXGUSDT", decimals: 2 },
+  US30: { yahoo: "^DJI", decimals: 2 },
+  NAS100: { yahoo: "NQ=F", decimals: 2 },
   BTCUSDT: { binance: "BTCUSDT", kraken: "XBTUSD", yahoo: "BTC-USD", decimals: 2 },
   BTCUSD: { binance: "BTCUSDT", kraken: "XBTUSD", yahoo: "BTC-USD", decimals: 2 },
   ETHUSDT: { binance: "ETHUSDT", kraken: "ETHUSD", yahoo: "ETH-USD", decimals: 2 }
@@ -8773,7 +13703,7 @@ async function fetchRealBinaryCandles(rawSymbol, interval = "1m", limit = 80) {
     candles: []
   };
 }
-app.get("/api/market/binary-klines", async (req, res) => {
+app2.get("/api/market/binary-klines", async (req, res) => {
   try {
     const symbolParam = String(req.query.symbol || "EUR/USD (OTC)");
     const rawInterval = String(req.query.interval || "1m");
@@ -8795,7 +13725,7 @@ app.get("/api/market/binary-klines", async (req, res) => {
     return res.status(500).json({ success: false, source: "UNAVAILABLE", error: err.message, candles: [], livePrice: 0 });
   }
 });
-app.get("/api/market/binary-prices", async (req, res) => {
+app2.get("/api/market/binary-prices", async (req, res) => {
   try {
     const rawSymbols = String(req.query.symbols || "EUR/USD,GBP/USD,USD/JPY,AUD/CAD,XAU/USD,BTC/USDT");
     const list = rawSymbols.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 12);
@@ -8823,7 +13753,7 @@ function normalizeBinancePair(rawSymbol = "BTCUSDT") {
   if (!hasQuote) clean = `${clean}USDT`;
   return clean;
 }
-app.get("/api/market/orderbook", async (req, res) => {
+app2.get("/api/market/orderbook", async (req, res) => {
   try {
     const cleanSymbol = normalizeBinancePair(req.query.symbol || "BTCUSDT");
     const limit = Math.min(100, Math.max(5, parseInt(req.query.limit || "20", 10) || 20));
@@ -8891,7 +13821,7 @@ app.get("/api/market/orderbook", async (req, res) => {
     return res.status(500).json({ success: false, source: "UNAVAILABLE", error: err.message });
   }
 });
-app.get("/api/market/book-ticker", async (req, res) => {
+app2.get("/api/market/book-ticker", async (req, res) => {
   try {
     const cleanSymbol = normalizeBinancePair(req.query.symbol || "BTCUSDT");
     const endpoints = [
@@ -8937,7 +13867,7 @@ app.get("/api/market/book-ticker", async (req, res) => {
   }
 });
 var spotExchangeInfoCache = null;
-app.get("/api/market/spot-pairs", async (req, res) => {
+app2.get("/api/market/spot-pairs", async (req, res) => {
   try {
     const quoteFilter = String(req.query.quote || "USDT").toUpperCase();
     const limit = Math.max(1, Math.min(2e3, Number(req.query.limit) || 500));
@@ -8998,10 +13928,12 @@ app.get("/api/market/spot-pairs", async (req, res) => {
   }
 });
 var institutionalCache = /* @__PURE__ */ new Map();
-app.get("/api/market/institutional", async (req, res) => {
+var ALLOWED_INSTITUTIONAL_PERIODS = /* @__PURE__ */ new Set(["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d"]);
+app2.get("/api/market/institutional", async (req, res) => {
   try {
     const cleanSymbol = normalizeBinancePair(req.query.symbol || "BTCUSDT");
-    const period = (req.query.period || "1h").trim();
+    const rawPeriod = (req.query.period || "1h").trim();
+    const period = ALLOWED_INSTITUTIONAL_PERIODS.has(rawPeriod) ? rawPeriod : "1h";
     const cacheKey = `${cleanSymbol}_${period}`;
     const cached = institutionalCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
@@ -9113,7 +14045,7 @@ var COINGECKO_ID_MAP = {
   KAS: "kaspa"
 };
 var fundamentalsCache = /* @__PURE__ */ new Map();
-app.get("/api/market/fundamentals", async (req, res) => {
+app2.get("/api/market/fundamentals", async (req, res) => {
   try {
     const cleanSymbol = normalizeBinancePair(req.query.symbol || "BTCUSDT");
     const baseAsset = cleanSymbol.replace(/(USDT|FDUSD|USDC|BUSD|EUR|BTC|ETH)$/, "") || "BTC";
@@ -9173,24 +14105,51 @@ app.get("/api/market/fundamentals", async (req, res) => {
   }
 });
 var cryptoNewsCache = null;
-var newsTranslationCache = /* @__PURE__ */ new Map();
-function cacheNewsTranslation(id, lang, title, summary) {
-  if (newsTranslationCache.size > 800) {
-    const firstKey = newsTranslationCache.keys().next().value;
-    if (firstKey) newsTranslationCache.delete(firstKey);
+var newsTranslationStore = createDefaultTranslationStore(__dirname);
+var gtxCooldownUntil = 0;
+var myMemoryCooldownUntil = 0;
+var geminiHydrogenCooldownUntil = 0;
+function isQuotaOrRateLimitError(err) {
+  const msg = String(err?.message || err || "");
+  return /429|RESOURCE_EXHAUSTED|quota|rate.?limit|Too Many Requests/i.test(msg);
+}
+function getCachedNewsTranslation(id, lang, title, summary) {
+  const key = makeTranslationCacheKey(id, lang, title, summary);
+  const found = newsTranslationStore.get(key);
+  if (!found) return void 0;
+  if (!isValidTranslatedText(title, found.title, lang)) return void 0;
+  return { title: found.title, summary: found.summary };
+}
+function cacheNewsTranslation(id, lang, sourceTitle, sourceSummary, trTitle, trSummary) {
+  const cleanTitle = (trTitle || "").replace(/\s+/g, " ").trim();
+  const cleanSummary = (trSummary || "").replace(/\s+/g, " ").trim();
+  if (!isValidTranslatedText(sourceTitle, cleanTitle, lang)) {
+    return false;
   }
-  newsTranslationCache.set(`${id}:${lang}`, { title, summary });
+  const safeSummary = isValidTranslatedText(sourceSummary || sourceTitle, cleanSummary, lang) ? cleanSummary : cleanTitle;
+  const key = makeTranslationCacheKey(id, lang, sourceTitle, sourceSummary);
+  newsTranslationStore.set(key, cleanTitle, safeSummary);
+  return true;
 }
 async function translateTextMyMemory(text, lang) {
-  if (!text.trim()) return null;
+  if (!text.trim() || Date.now() < myMemoryCooldownUntil) return null;
   const trimmed = text.slice(0, 480);
   const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(trimmed)}&langpair=en|${lang}`;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(4e3) });
+    if (res.status === 429) {
+      myMemoryCooldownUntil = Date.now() + 15 * 6e4;
+      return null;
+    }
     if (!res.ok) return null;
-    const json = await res.json();
+    const rawText = await res.text();
+    if (/MYMEMORY WARNING/i.test(rawText)) {
+      myMemoryCooldownUntil = Date.now() + 15 * 6e4;
+      return null;
+    }
+    const json = JSON.parse(rawText);
     const translated = json?.responseData?.translatedText;
-    if (typeof translated === "string" && translated.trim() && !/MYMEMORY WARNING/i.test(translated)) {
+    if (typeof translated === "string" && translated.trim() && !/MYMEMORY WARNING/i.test(translated) && isValidTranslatedText(trimmed, translated, lang)) {
       return translated.trim();
     }
   } catch {
@@ -9198,16 +14157,30 @@ async function translateTextMyMemory(text, lang) {
   return null;
 }
 async function translateTextGtxSingle(text, lang) {
-  if (!text.trim()) return null;
+  if (!text.trim() || Date.now() < gtxCooldownUntil) return null;
   const trimmed = text.slice(0, 900);
   const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${lang}&dt=t&q=${encodeURIComponent(trimmed)}`;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+      },
+      signal: AbortSignal.timeout(4e3)
+    });
+    if (res.status === 429 || res.status === 403) {
+      gtxCooldownUntil = Date.now() + 5 * 6e4;
+      return null;
+    }
     if (!res.ok) return null;
-    const data = await res.json();
+    const rawText = await res.text();
+    if (rawText.trimStart().startsWith("<")) {
+      gtxCooldownUntil = Date.now() + 5 * 6e4;
+      return null;
+    }
+    const data = JSON.parse(rawText);
     if (Array.isArray(data?.[0])) {
       const joined = data[0].map((part) => Array.isArray(part) && typeof part[0] === "string" ? part[0] : "").join("").trim();
-      if (joined) return joined;
+      if (joined && isValidTranslatedText(trimmed, joined, lang)) return joined;
     }
   } catch {
   }
@@ -9215,50 +14188,23 @@ async function translateTextGtxSingle(text, lang) {
 }
 async function translateNewsBatchWithGtx(items, lang) {
   const translatedMap = /* @__PURE__ */ new Map();
-  if (items.length === 0) return translatedMap;
-  const chunks = [];
-  let currentChunk = [];
-  let currentLen = 0;
-  for (const item of items) {
-    const cleanTitle = item.title.replace(/\s+/g, " ").trim().slice(0, 220);
-    const cleanSummary = item.summary.replace(/\s+/g, " ").trim().slice(0, 280);
-    const estLen = cleanTitle.length + cleanSummary.length + 24;
-    if (currentChunk.length >= 5 || currentChunk.length > 0 && currentLen + estLen > 1250) {
-      chunks.push(currentChunk);
-      currentChunk = [];
-      currentLen = 0;
-    }
-    currentChunk.push({ id: item.id, title: cleanTitle, summary: cleanSummary });
-    currentLen += estLen;
-  }
-  if (currentChunk.length > 0) chunks.push(currentChunk);
-  await Promise.allSettled(
-    chunks.map(async (chunk) => {
-      const payload = chunk.map((it, idx) => `[[${idx}T]] ${it.title}
-[[${idx}S]] ${it.summary}`).join("\n");
-      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${lang}&dt=t&q=${encodeURIComponent(payload)}`;
-      try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(5500) });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!Array.isArray(data?.[0])) return;
-        const joined = data[0].map((part) => Array.isArray(part) && typeof part[0] === "string" ? part[0] : "").join("");
-        for (let idx = 0; idx < chunk.length; idx++) {
-          const item = chunk[idx];
-          const tRegex = new RegExp(`\\[\\[${idx}\\s*T\\]\\]\\s*([\\s\\S]*?)(?=\\[\\[${idx}\\s*S\\]\\]|\\[\\[${idx + 1}\\s*T\\]\\]|$)`, "i");
-          const sRegex = new RegExp(`\\[\\[${idx}\\s*S\\]\\]\\s*([\\s\\S]*?)(?=\\[\\[${idx + 1}\\s*T\\]\\]|$)`, "i");
-          const tMatch = joined.match(tRegex);
-          const sMatch = joined.match(sRegex);
-          const trTitle = tMatch?.[1]?.replace(/\s+/g, " ").trim();
-          const trSummary = sMatch?.[1]?.replace(/\s+/g, " ").trim();
-          if (trTitle) {
-            translatedMap.set(item.id, {
-              title: trTitle,
-              summary: trSummary || trTitle
-            });
-          }
-        }
-      } catch {
+  if (items.length === 0 || Date.now() < gtxCooldownUntil) return translatedMap;
+  let cursor = 0;
+  const workerCount = Math.min(2, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < items.length && Date.now() >= gtxCooldownUntil) {
+        const idx = cursor++;
+        const item = items[idx];
+        const cleanTitle = item.title.replace(/\s+/g, " ").trim().slice(0, 260);
+        const cleanSummary = item.summary.replace(/\s+/g, " ").trim().slice(0, 320);
+        const trTitle = await translateTextGtxSingle(cleanTitle, lang);
+        if (!trTitle) continue;
+        const trSummary = cleanSummary ? await translateTextGtxSingle(cleanSummary, lang) || trTitle : trTitle;
+        translatedMap.set(item.id, {
+          title: trTitle,
+          summary: trSummary
+        });
       }
     })
   );
@@ -9269,119 +14215,223 @@ async function translateNewsBatchWithGemini(items, lang) {
   const translatedMap = /* @__PURE__ */ new Map();
   if (!ai || items.length === 0) return translatedMap;
   const targetLanguage = lang === "ta" ? "Tamil (\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD)" : "Sinhala (\u0DC3\u0DD2\u0D82\u0DC4\u0DBD)";
-  const promptPayload = items.map((item) => ({
-    id: item.id,
-    title: item.title,
-    summary: item.summary
+  const scriptRule = lang === "ta" ? "Use ONLY standard Tamil Unicode script (\u0B85-\u0B83, \u0B95-\u0BA9, \u0BBE-\u0BCD) for Tamil words. NEVER output Bengali, Hindi/Devanagari, Telugu, Kannada, or Malayalam script." : "Use ONLY standard Sinhala Unicode script (\u0D85-\u0DC6) for Sinhala words. NEVER output Tamil, Bengali, or Hindi/Devanagari script.";
+  const promptPayload = items.map((item, idx) => ({
+    i: idx,
+    t: item.title.replace(/\s+/g, " ").trim().slice(0, 240),
+    ...item.summary.trim() ? { s: item.summary.replace(/\s+/g, " ").trim().slice(0, 320) } : {}
   }));
-  const runTranslate = (model, thinkingLevel, timeoutMs) => ai.models.generateContent({
+  const runTranslateModel = async (model, thinkingLevel, timeoutMs) => ai.models.generateContent({
     model,
-    contents: `Translate each JSON item's "title" and "summary" faithfully into natural financial ${targetLanguage}.
+    contents: `Translate every JSON item's "t" (headline/event) and optional "s" (summary) faithfully into natural financial ${targetLanguage}.
 RULES:
-1. Keep each "title" as a short single-line headline matching the original meaning ONLY.
-2. NEVER invent or add extra sentences, prices, dates, or commentary not present in the source text.
-3. Keep standard crypto symbols (BTC, ETH, SOL, XRP, ETF, SEC, USDT) in English letters.
+1. Keep integer index "i" IDENTICAL to the input object. Translate EVERY item (0..${items.length - 1}) without skipping or swapping items.
+2. Keep each "t" concise and faithful ONLY to that exact item. Never add extra facts, prices, or content from other items.
+3. For economic calendar abbreviations (e.g. CPI m/m, Core PPI m/m, NFP, GDP, Unemployment Claims), provide clear ${targetLanguage} meaning while keeping the short acronym (e.g. "CPI \u0BAE\u0BBE\u0BA4\u0BBE\u0BA8\u0BCD\u0BA4\u0BBF\u0BB0 \u0BAA\u0BA3\u0BB5\u0BC0\u0B95\u0BCD\u0B95\u0BAE\u0BCD (m/m)").
+4. Keep standard tickers/acronyms (BTC, ETH, SOL, XRP, XAU/USD, EUR/USD, ETF, SEC, FED, FOMC, USD) in English letters.
+5. ${scriptRule}
 
 ${JSON.stringify(promptPayload)}`,
     config: {
       abortSignal: AbortSignal.timeout(timeoutMs),
       thinkingConfig: { thinkingLevel },
-      systemInstruction: `You are a strict financial translator. Translate each item's title and summary faithfully into concise ${targetLanguage} without adding or fabricating any details, keeping every id identical.`,
+      systemInstruction: `You are an institutional financial translator. Translate JSON array items faithfully into ${targetLanguage} preserving exact array index "i" alignment.`,
       responseMimeType: "application/json",
       responseSchema: {
         type: Type.ARRAY,
         items: {
           type: Type.OBJECT,
           properties: {
-            id: { type: Type.STRING },
-            title: { type: Type.STRING },
-            summary: { type: Type.STRING }
-          }
+            i: { type: Type.INTEGER },
+            t: { type: Type.STRING },
+            s: { type: Type.STRING }
+          },
+          required: ["i", "t"]
         }
       }
     }
   });
-  const { result: response } = await runWithHedgedFailover({
-    primary: () => runTranslate(GEMINI_FALLBACK_MODEL, ThinkingLevel.MINIMAL, 8e3),
-    fallback: () => runTranslate(GEMINI_PRIMARY_MODEL, ThinkingLevel.LOW, 8e3),
-    hedgeDelayMs: 1200
-  });
-  const sourceMap = new Map(items.map((it) => [it.id, it]));
-  const parsed = JSON.parse((response.text ?? "[]").trim());
+  let responseText;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const canTryHydrogen = Date.now() >= geminiHydrogenCooldownUntil;
+      if (attempt >= 2 && canTryHydrogen) {
+        const hedged = await runWithHedgedFailover({
+          primary: () => runTranslateModel(GEMINI_FALLBACK_MODEL, ThinkingLevel.MINIMAL, 12e3),
+          fallback: () => runTranslateModel(GEMINI_PRIMARY_MODEL, ThinkingLevel.LOW, 12e3),
+          hedgeDelayMs: 1800,
+          primarySource: "GEMINI_3_5_FLASH_LITE",
+          fallbackSource: "GEMINI_4_HYDROGEN"
+        });
+        responseText = hedged.result.text;
+      } else {
+        const res = await runTranslateModel(GEMINI_FALLBACK_MODEL, ThinkingLevel.MINIMAL, 12e3);
+        responseText = res.text;
+      }
+      if (responseText && responseText.trim()) break;
+    } catch (err) {
+      lastErr = err;
+      if (isQuotaOrRateLimitError(err) && /gemini-4-hydrogen/i.test(String(err?.message || ""))) {
+        geminiHydrogenCooldownUntil = Date.now() + 15 * 6e4;
+      }
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 450 * attempt + Math.floor(Math.random() * 250)));
+      }
+    }
+  }
+  if (!responseText) {
+    if (lastErr) throw lastErr;
+    return translatedMap;
+  }
+  const parsed = JSON.parse(responseText.trim());
   if (Array.isArray(parsed)) {
     for (const row of parsed) {
-      if (row && typeof row.id === "string" && typeof row.title === "string" && row.title.trim()) {
-        const src = sourceMap.get(row.id);
-        let cleanTitle = row.title.trim();
-        if (src && cleanTitle.length > Math.max(180, src.title.length * 2.8)) {
-          cleanTitle = cleanTitle.split(/[.!?|।]\s+/)[0].trim().slice(0, 180);
-        }
-        translatedMap.set(row.id, {
-          title: cleanTitle,
-          summary: typeof row.summary === "string" && row.summary.trim() ? row.summary.trim() : cleanTitle
-        });
+      if (!row || typeof row.i !== "number" || typeof row.t !== "string") continue;
+      const src = items[row.i];
+      if (!src) continue;
+      let cleanTitle = row.t.replace(/\s+/g, " ").trim();
+      if (!isValidTranslatedText(src.title, cleanTitle, lang)) continue;
+      if (cleanTitle.length > Math.max(200, src.title.length * 3)) {
+        cleanTitle = cleanTitle.split(/[.!?|।]\s+/)[0].trim().slice(0, 200);
       }
+      const rawSummary = typeof row.s === "string" ? row.s.replace(/\s+/g, " ").trim() : "";
+      const cleanSummary = isValidTranslatedText(src.summary || src.title, rawSummary, lang) ? rawSummary : cleanTitle;
+      translatedMap.set(src.id, {
+        title: cleanTitle,
+        summary: cleanSummary
+      });
     }
   }
   return translatedMap;
 }
 var localizationInFlight = /* @__PURE__ */ new Map();
-async function attachLocalizedNewsTranslations(items, lang) {
+async function attachLocalizedNewsTranslations(items, lang, dedupeChannel) {
   if (lang === "en" || items.length === 0) return items;
-  const missing = items.slice(0, 40).filter((item) => !newsTranslationCache.has(`${item.id}:${lang}`));
-  if (missing.length > 0) {
-    try {
-      const gtxMap = await translateNewsBatchWithGtx(missing, lang);
-      for (const [id, tr] of gtxMap.entries()) {
-        cacheNewsTranslation(id, lang, tr.title, tr.summary);
-      }
-    } catch {
+  if (dedupeChannel) {
+    const channelKey = `${dedupeChannel}:${lang}`;
+    const existingTask = localizationInFlight.get(channelKey);
+    if (existingTask) {
+      await existingTask.catch(() => void 0);
     }
-    const afterGtxMissing = missing.filter((item) => !newsTranslationCache.has(`${item.id}:${lang}`));
-    if (afterGtxMissing.length > 0) {
+  }
+  const runLocalization = async () => {
+    const missing = items.slice(0, 60).filter((item) => !getCachedNewsTranslation(item.id, lang, item.title, item.summary));
+    if (missing.length === 0) return;
+    if (getAi()) {
       try {
         const chunks = [];
-        for (let i = 0; i < afterGtxMissing.length; i += 10) {
-          chunks.push(afterGtxMissing.slice(i, i + 10));
+        const chunkSize = 20;
+        for (let i = 0; i < missing.length; i += chunkSize) {
+          chunks.push(missing.slice(i, i + chunkSize));
         }
-        const chunkResults = await Promise.allSettled(
-          chunks.map((chunk) => translateNewsBatchWithGemini(chunk, lang))
-        );
-        for (const res of chunkResults) {
-          if (res.status === "fulfilled") {
-            for (const [id, tr] of res.value.entries()) {
-              cacheNewsTranslation(id, lang, tr.title, tr.summary);
+        let cIdx = 0;
+        await Promise.all(
+          Array.from({ length: Math.min(2, chunks.length) }, async () => {
+            while (cIdx < chunks.length) {
+              const chunk = chunks[cIdx++];
+              try {
+                const geminiMap = await translateNewsBatchWithGemini(chunk, lang);
+                for (const srcItem of chunk) {
+                  const tr = geminiMap.get(srcItem.id);
+                  if (tr) {
+                    cacheNewsTranslation(
+                      srcItem.id,
+                      lang,
+                      srcItem.title,
+                      srcItem.summary,
+                      tr.title,
+                      tr.summary
+                    );
+                  }
+                }
+              } catch {
+              }
             }
+          })
+        );
+      } catch {
+      }
+    }
+    const afterPass1 = missing.filter(
+      (item) => !getCachedNewsTranslation(item.id, lang, item.title, item.summary)
+    );
+    if (afterPass1.length > 0 && getAi()) {
+      try {
+        const retryChunks = [];
+        for (let i = 0; i < afterPass1.length; i += 10) {
+          retryChunks.push(afterPass1.slice(i, i + 10));
+        }
+        for (const chunk of retryChunks) {
+          try {
+            const retryMap = await translateNewsBatchWithGemini(chunk, lang);
+            for (const srcItem of chunk) {
+              const tr = retryMap.get(srcItem.id);
+              if (tr) {
+                cacheNewsTranslation(
+                  srcItem.id,
+                  lang,
+                  srcItem.title,
+                  srcItem.summary,
+                  tr.title,
+                  tr.summary
+                );
+              }
+            }
+          } catch {
           }
         }
       } catch {
       }
     }
-    const stillMissing = missing.filter((item) => !newsTranslationCache.has(`${item.id}:${lang}`)).slice(0, 12);
-    if (stillMissing.length > 0) {
-      await Promise.allSettled(
-        stillMissing.map(async (item) => {
-          const [gtxTitle, gtxSummary] = await Promise.all([
-            translateTextGtxSingle(item.title, lang),
-            translateTextGtxSingle(item.summary, lang)
-          ]);
-          if (gtxTitle) {
-            cacheNewsTranslation(item.id, lang, gtxTitle, gtxSummary || gtxTitle);
-            return;
+    const afterGeminiMissing = missing.filter(
+      (item) => !getCachedNewsTranslation(item.id, lang, item.title, item.summary)
+    );
+    if (afterGeminiMissing.length > 0 && Date.now() >= gtxCooldownUntil) {
+      try {
+        const gtxMap = await translateNewsBatchWithGtx(afterGeminiMissing, lang);
+        for (const srcItem of afterGeminiMissing) {
+          const tr = gtxMap.get(srcItem.id);
+          if (tr) {
+            cacheNewsTranslation(
+              srcItem.id,
+              lang,
+              srcItem.title,
+              srcItem.summary,
+              tr.title,
+              tr.summary
+            );
           }
-          const [mmTitle, mmSummary] = await Promise.all([
-            translateTextMyMemory(item.title, lang),
-            translateTextMyMemory(item.summary, lang)
-          ]);
-          if (mmTitle) {
-            cacheNewsTranslation(item.id, lang, mmTitle, mmSummary || mmTitle);
-          }
-        })
-      );
+        }
+      } catch {
+      }
     }
+    const stillMissing = missing.filter(
+      (item) => !getCachedNewsTranslation(item.id, lang, item.title, item.summary)
+    );
+    if (stillMissing.length > 0 && Date.now() >= myMemoryCooldownUntil) {
+      for (const item of stillMissing.slice(0, 10)) {
+        if (Date.now() < myMemoryCooldownUntil) break;
+        const mmTitle = await translateTextMyMemory(item.title, lang);
+        if (mmTitle) {
+          const mmSummary = item.summary.trim() ? await translateTextMyMemory(item.summary, lang) || mmTitle : mmTitle;
+          cacheNewsTranslation(item.id, lang, item.title, item.summary, mmTitle, mmSummary);
+        }
+      }
+    }
+  };
+  const lockKey = `${dedupeChannel || `batch:${hashSourceText(items.slice(0, 5).map((i) => i.id + i.title).join("|"))}`}:${lang}`;
+  if (localizationInFlight.has(lockKey)) {
+    await localizationInFlight.get(lockKey).catch(() => void 0);
+  } else {
+    const p = runLocalization().finally(() => {
+      localizationInFlight.delete(lockKey);
+    });
+    localizationInFlight.set(lockKey, p);
+    await p;
   }
   return items.map((item) => {
-    const cached = newsTranslationCache.get(`${item.id}:${lang}`);
+    const cached = getCachedNewsTranslation(item.id, lang, item.title, item.summary);
     if (!cached) return item;
     if (lang === "ta") {
       return {
@@ -9397,14 +14447,13 @@ async function attachLocalizedNewsTranslations(items, lang) {
     };
   });
 }
-function prewarmTamilNewsCache(items, cacheKey) {
-  if (items.length === 0 || localizationInFlight.has(cacheKey)) return;
-  const task = attachLocalizedNewsTranslations(items, "ta").then(() => void 0).catch(() => void 0).finally(() => {
-    localizationInFlight.delete(cacheKey);
-  });
-  localizationInFlight.set(cacheKey, task);
+function prewarmTamilNewsCache(items, channel) {
+  if (items.length === 0) return;
+  const lockKey = `${channel}:ta`;
+  if (localizationInFlight.has(lockKey)) return;
+  void attachLocalizedNewsTranslations(items, "ta", channel).catch(() => void 0);
 }
-app.get("/api/market/crypto-news", async (req, res) => {
+app2.get("/api/market/crypto-news", async (req, res) => {
   const forceRefresh = req.query.refresh === "1" || req.query.force === "1";
   const rawLang = typeof req.query.lang === "string" ? req.query.lang.trim().toLowerCase() : "en";
   const lang = rawLang === "ta" ? "ta" : rawLang === "si" ? "si" : "en";
@@ -9415,7 +14464,7 @@ app.get("/api/market/crypto-news", async (req, res) => {
       ...item,
       timestamp: formatRelativeTimestamp(item.publishedAt, now)
     }));
-    const localizedItems = await attachLocalizedNewsTranslations(refreshedItems, lang);
+    const localizedItems = await attachLocalizedNewsTranslations(refreshedItems, lang, "crypto");
     return res.json({
       success: true,
       source: "LIVE_RSS_WIRE",
@@ -9464,9 +14513,9 @@ app.get("/api/market/crypto-news", async (req, res) => {
         items: merged
       };
       if (lang === "en") {
-        prewarmTamilNewsCache(merged, `crypto:${now}`);
+        prewarmTamilNewsCache(merged, "crypto");
       }
-      const localizedItems = await attachLocalizedNewsTranslations(merged, lang);
+      const localizedItems = await attachLocalizedNewsTranslations(merged, lang, "crypto");
       return res.json({
         success: true,
         source: "LIVE_RSS_WIRE",
@@ -9482,7 +14531,7 @@ app.get("/api/market/crypto-news", async (req, res) => {
         ...item,
         timestamp: formatRelativeTimestamp(item.publishedAt, now)
       }));
-      const localizedStale = await attachLocalizedNewsTranslations(staleItems, lang);
+      const localizedStale = await attachLocalizedNewsTranslations(staleItems, lang, "crypto");
       return res.json({
         success: true,
         source: "LIVE_RSS_WIRE",
@@ -9506,7 +14555,7 @@ app.get("/api/market/crypto-news", async (req, res) => {
         ...item,
         timestamp: formatRelativeTimestamp(item.publishedAt, now)
       }));
-      const localizedStale = await attachLocalizedNewsTranslations(staleItems, lang);
+      const localizedStale = await attachLocalizedNewsTranslations(staleItems, lang, "crypto");
       return res.json({
         success: true,
         source: "LIVE_RSS_WIRE",
@@ -9527,7 +14576,7 @@ app.get("/api/market/crypto-news", async (req, res) => {
   }
 });
 var forexNewsCache = null;
-app.get("/api/market/forex-news", async (req, res) => {
+app2.get("/api/market/forex-news", async (req, res) => {
   const forceRefresh = req.query.refresh === "1" || req.query.force === "1";
   const rawLang = typeof req.query.lang === "string" ? req.query.lang.trim().toLowerCase() : "en";
   const lang = rawLang === "ta" ? "ta" : rawLang === "si" ? "si" : "en";
@@ -9538,7 +14587,7 @@ app.get("/api/market/forex-news", async (req, res) => {
       ...item,
       timestamp: formatRelativeTimestamp(item.publishedAt, now)
     }));
-    const localizedItems = await attachLocalizedNewsTranslations(refreshedItems, lang);
+    const localizedItems = await attachLocalizedNewsTranslations(refreshedItems, lang, "forex");
     return res.json({
       success: true,
       source: "LIVE_FOREX_RSS_WIRE",
@@ -9590,9 +14639,9 @@ app.get("/api/market/forex-news", async (req, res) => {
         items: merged
       };
       if (lang === "en") {
-        prewarmTamilNewsCache(merged, `forex:${now}`);
+        prewarmTamilNewsCache(merged, "forex");
       }
-      const localizedItems = await attachLocalizedNewsTranslations(merged, lang);
+      const localizedItems = await attachLocalizedNewsTranslations(merged, lang, "forex");
       return res.json({
         success: true,
         source: "LIVE_FOREX_RSS_WIRE",
@@ -9608,7 +14657,7 @@ app.get("/api/market/forex-news", async (req, res) => {
         ...item,
         timestamp: formatRelativeTimestamp(item.publishedAt, now)
       }));
-      const localizedStale = await attachLocalizedNewsTranslations(staleItems, lang);
+      const localizedStale = await attachLocalizedNewsTranslations(staleItems, lang, "forex");
       return res.json({
         success: true,
         source: "LIVE_FOREX_RSS_WIRE",
@@ -9632,7 +14681,7 @@ app.get("/api/market/forex-news", async (req, res) => {
         ...item,
         timestamp: formatRelativeTimestamp(item.publishedAt, now)
       }));
-      const localizedStale = await attachLocalizedNewsTranslations(staleItems, lang);
+      const localizedStale = await attachLocalizedNewsTranslations(staleItems, lang, "forex");
       return res.json({
         success: true,
         source: "LIVE_FOREX_RSS_WIRE",
@@ -9655,22 +14704,9 @@ app.get("/api/market/forex-news", async (req, res) => {
 var fullNewsArticleCache = /* @__PURE__ */ new Map();
 var fullArticleTranslationCache = /* @__PURE__ */ new Map();
 function isSafePublicHttpUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    if (!host || host === "localhost" || host === "0.0.0.0" || host === "::1" || host.endsWith(".local") || host.endsWith(".internal")) {
-      return false;
-    }
-    if (/^127\./.test(host) || /^10\./.test(host) || /^169\.254\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) || /^f[cd][0-9a-f]{2}:/i.test(host) || /^fe80:/i.test(host)) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  return isSafePublicHttpUrlSyntax(rawUrl);
 }
-function splitTextIntoTranslatableChunks(text, maxChunkChars = 820) {
+function splitTextIntoTranslatableChunks(text, maxChunkChars = 3600) {
   const normalized = (text || "").trim();
   if (!normalized) return [];
   const paragraphs = normalized.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
@@ -9717,59 +14753,107 @@ ${piece}`;
     if (sentGroup) pushPiece(sentGroup);
   }
   if (current) chunks.push(current);
-  return chunks.slice(0, 14);
+  return chunks.slice(0, 8);
 }
 async function translateChunkWithGemini(chunk, lang) {
   const ai = getAi();
   if (!ai || !chunk.trim()) return null;
   const targetLanguage = lang === "ta" ? "Tamil (\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD)" : "Sinhala (\u0DC3\u0DD2\u0D82\u0DC4\u0DBD)";
-  try {
-    const runChunk = (model, thinkingLevel) => ai.models.generateContent({
-      model,
-      contents: `Translate the following financial news passage faithfully into natural ${targetLanguage}. Preserve paragraph breaks (blank lines). Keep crypto ticker symbols (BTC, ETH, SOL, XRP, USDT, ETF, SEC, FED) in English. Return ONLY the translated text.
+  const scriptRule = lang === "ta" ? "Use ONLY standard Tamil Unicode script (\u0B85-\u0B83, \u0B95-\u0BA9, \u0BBE-\u0BCD) for Tamil words. NEVER output Bengali, Hindi/Devanagari, Telugu, or Malayalam script." : "Use ONLY standard Sinhala Unicode script (\u0D85-\u0DC6) for Sinhala words.";
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const canTryHydrogen = Date.now() >= geminiHydrogenCooldownUntil;
+      const runChunk = (model, thinkingLevel) => ai.models.generateContent({
+        model,
+        contents: `Translate the following financial news passage faithfully into natural ${targetLanguage}. Preserve paragraph breaks (blank lines). Keep crypto/forex tickers (BTC, ETH, SOL, XRP, XAU/USD, EUR/USD, USDT, ETF, SEC, FED) in English. ${scriptRule} Return ONLY the translated text.
 
 ${chunk}`,
-      config: {
-        abortSignal: AbortSignal.timeout(8e3),
-        thinkingConfig: { thinkingLevel },
-        systemInstruction: `You are a strict financial news translator translating English news faithfully into ${targetLanguage} without adding or inventing facts.`
+        config: {
+          abortSignal: AbortSignal.timeout(12e3),
+          thinkingConfig: { thinkingLevel },
+          systemInstruction: `You are an institutional financial news translator translating English news faithfully into ${targetLanguage} without adding or inventing facts.`
+        }
+      });
+      let outText;
+      if (attempt >= 2 && canTryHydrogen) {
+        const { result } = await runWithHedgedFailover({
+          primary: () => runChunk(GEMINI_FALLBACK_MODEL, ThinkingLevel.MINIMAL),
+          fallback: () => runChunk(GEMINI_PRIMARY_MODEL, ThinkingLevel.LOW),
+          hedgeDelayMs: 1800,
+          primarySource: "GEMINI_3_5_FLASH_LITE",
+          fallbackSource: "GEMINI_4_HYDROGEN"
+        });
+        outText = result.text;
+      } else {
+        const result = await runChunk(GEMINI_FALLBACK_MODEL, ThinkingLevel.MINIMAL);
+        outText = result.text;
       }
-    });
-    const { result } = await runWithHedgedFailover({
-      primary: () => runChunk(GEMINI_FALLBACK_MODEL, ThinkingLevel.MINIMAL),
-      fallback: () => runChunk(GEMINI_PRIMARY_MODEL, ThinkingLevel.LOW),
-      hedgeDelayMs: 1400
-    });
-    const out = (result.text ?? "").trim();
-    return out || null;
-  } catch {
-    return null;
+      const clean = (outText ?? "").trim();
+      if (clean && isValidTranslatedText(chunk, clean, lang)) {
+        return clean;
+      }
+    } catch (err) {
+      if (isQuotaOrRateLimitError(err) && /gemini-4-hydrogen/i.test(String(err?.message || ""))) {
+        geminiHydrogenCooldownUntil = Date.now() + 15 * 6e4;
+      }
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 450 * attempt));
+      }
+    }
   }
+  return null;
 }
 async function translateLongText(text, lang) {
-  const chunks = splitTextIntoTranslatableChunks(text, 820);
+  const chunks = splitTextIntoTranslatableChunks(text, 3600);
   if (chunks.length === 0) return "";
-  const translatedChunks = await Promise.all(
-    chunks.map(async (chunk) => {
-      const gtx = await translateTextGtxSingle(chunk, lang);
-      if (gtx) return gtx;
-      const gemini = await translateChunkWithGemini(chunk, lang);
-      if (gemini) return gemini;
+  const translatedChunks = [];
+  for (const chunk of chunks) {
+    const gemini = await translateChunkWithGemini(chunk, lang);
+    if (gemini) {
+      translatedChunks.push(gemini);
+      continue;
+    }
+    if (Date.now() >= gtxCooldownUntil) {
+      const subChunks = splitTextIntoTranslatableChunks(chunk, 820);
+      const subResults = [];
+      let allSubOk = true;
+      for (const sub of subChunks) {
+        const gtx = await translateTextGtxSingle(sub, lang);
+        if (gtx) {
+          subResults.push(gtx);
+        } else {
+          allSubOk = false;
+          break;
+        }
+      }
+      if (allSubOk && subResults.length > 0) {
+        translatedChunks.push(subResults.join("\n\n"));
+        continue;
+      }
+    }
+    if (Date.now() >= myMemoryCooldownUntil) {
       if (chunk.length <= 480) {
         const mm = await translateTextMyMemory(chunk, lang);
-        if (mm) return mm;
+        if (mm) {
+          translatedChunks.push(mm);
+          continue;
+        }
       } else {
-        const half1 = await translateTextMyMemory(chunk.slice(0, 460), lang);
-        const half2 = await translateTextMyMemory(chunk.slice(460, 920), lang);
-        if (half1) return [half1, half2].filter(Boolean).join(" ");
+        const mm1 = await translateTextMyMemory(chunk.slice(0, 460), lang);
+        if (mm1) {
+          const mm2 = await translateTextMyMemory(chunk.slice(460, 920), lang);
+          translatedChunks.push([mm1, mm2].filter(Boolean).join(" "));
+          continue;
+        }
       }
-      return chunk;
-    })
-  );
+    }
+    translatedChunks.push(chunk);
+  }
   return translatedChunks.join("\n\n").trim();
 }
-app.post("/api/market/news-article", async (req, res) => {
+app2.post("/api/market/news-article", async (req, res) => {
   try {
+    if (!enforceRateLimit(req, res, "news_article", 30, 6e4)) return;
     const body = req.body || {};
     const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : "article";
     const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
@@ -9778,7 +14862,7 @@ app.post("/api/market/news-article", async (req, res) => {
     const existingFull = typeof body.fullContent === "string" ? body.fullContent.trim() : "";
     const rawLang = typeof body.lang === "string" ? body.lang.trim().toLowerCase() : "en";
     const lang = rawLang === "ta" ? "ta" : rawLang === "si" ? "si" : "en";
-    const cacheKey = `${id}:${rawUrl || title.slice(0, 48)}`;
+    const cacheKey = `${id}:${hashSourceText(rawUrl || title, summary)}`;
     const now = Date.now();
     const cachedArticle = fullNewsArticleCache.get(cacheKey);
     let fullContent = "";
@@ -9790,22 +14874,18 @@ app.post("/api/market/news-article", async (req, res) => {
       let extractedFromUrl = "";
       if (rawUrl && isSafePublicHttpUrl(rawUrl) && !rawUrl.includes("news.google.com")) {
         try {
-          const resp = await fetch(rawUrl, {
+          const fetchedPage = await safePublicFetchHtml(rawUrl, {
+            timeoutMs: 7e3,
+            maxRedirects: 3,
+            maxBytes: 2 * 1024 * 1024,
             headers: {
               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
               Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
               "Accept-Language": "en-US,en;q=0.9"
-            },
-            redirect: "follow",
-            signal: AbortSignal.timeout(7e3)
-          });
-          const finalUrl = resp.url || rawUrl;
-          if (resp.ok && isSafePublicHttpUrl(finalUrl)) {
-            const contentType = (resp.headers.get("content-type") || "").toLowerCase();
-            if (!contentType || contentType.includes("text/html") || contentType.includes("application/xhtml")) {
-              const html = await resp.text();
-              extractedFromUrl = extractFullArticleTextFromHtml(html, 12e3);
             }
+          });
+          if (fetchedPage && fetchedPage.ok && (!fetchedPage.contentType || fetchedPage.contentType.includes("text/html") || fetchedPage.contentType.includes("application/xhtml"))) {
+            extractedFromUrl = extractFullArticleTextFromHtml(fetchedPage.text, 12e3);
           }
         } catch {
         }
@@ -9832,27 +14912,35 @@ app.post("/api/market/news-article", async (req, res) => {
     }
     let localizedTitle = title;
     let localizedFullContent = fullContent;
+    let translationApplied = lang === "en";
     if (lang === "ta" || lang === "si") {
-      const trCacheKey = `${cacheKey}:${lang}:${fullContent.length}`;
+      const trCacheKey = `${cacheKey}:${lang}:${hashSourceText(title, fullContent)}`;
       const cachedTr = fullArticleTranslationCache.get(trCacheKey);
-      if (cachedTr) {
+      if (cachedTr && isValidTranslatedText(title, cachedTr.title, lang) && isValidTranslatedText(fullContent, cachedTr.fullContent, lang)) {
         localizedTitle = cachedTr.title;
         localizedFullContent = cachedTr.fullContent;
+        translationApplied = true;
       } else {
+        const preCachedHeadline = getCachedNewsTranslation(id, lang, title, summary);
         const [trTitle, trBody] = await Promise.all([
-          title ? translateLongText(title, lang) : Promise.resolve(""),
+          preCachedHeadline?.title ? Promise.resolve(preCachedHeadline.title) : title ? translateLongText(title, lang) : Promise.resolve(""),
           fullContent ? translateLongText(fullContent, lang) : Promise.resolve("")
         ]);
-        localizedTitle = trTitle || title;
-        localizedFullContent = trBody || fullContent;
-        if (fullArticleTranslationCache.size > 400) {
-          const oldestTrKey = fullArticleTranslationCache.keys().next().value;
-          if (oldestTrKey) fullArticleTranslationCache.delete(oldestTrKey);
+        const titleOk = !title || isValidTranslatedText(title, trTitle, lang);
+        const bodyOk = !fullContent || isValidTranslatedText(fullContent, trBody, lang);
+        localizedTitle = titleOk && trTitle ? trTitle : title;
+        localizedFullContent = bodyOk && trBody ? trBody : fullContent;
+        translationApplied = Boolean((!title || titleOk) && bodyOk);
+        if (bodyOk && (titleOk || !title)) {
+          if (fullArticleTranslationCache.size > 400) {
+            const oldestTrKey = fullArticleTranslationCache.keys().next().value;
+            if (oldestTrKey) fullArticleTranslationCache.delete(oldestTrKey);
+          }
+          fullArticleTranslationCache.set(trCacheKey, {
+            title: localizedTitle,
+            fullContent: localizedFullContent
+          });
         }
-        fullArticleTranslationCache.set(trCacheKey, {
-          title: localizedTitle,
-          fullContent: localizedFullContent
-        });
       }
     }
     const paragraphs = localizedFullContent.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
@@ -9865,6 +14953,7 @@ app.post("/api/market/news-article", async (req, res) => {
       localizedTitle,
       localizedFullContent,
       fullArticleLoaded,
+      translationApplied,
       paragraphCount: paragraphs.length
     });
   } catch (err) {
@@ -9875,7 +14964,7 @@ app.post("/api/market/news-article", async (req, res) => {
   }
 });
 var forexCalendarCache = null;
-app.get("/api/market/forex-calendar", async (req, res) => {
+app2.get("/api/market/forex-calendar", async (req, res) => {
   const forceRefresh = req.query.refresh === "1" || req.query.force === "1";
   const rawLang = typeof req.query.lang === "string" ? req.query.lang.trim().toLowerCase() : "en";
   const lang = rawLang === "ta" ? "ta" : rawLang === "si" ? "si" : "en";
@@ -9886,18 +14975,38 @@ app.get("/api/market/forex-calendar", async (req, res) => {
       minutesUntil: Math.round((ev.timestamp - now) / 6e4)
     }));
     if (lang === "en") return refreshed;
-    const priorityEvents = refreshed.filter((ev) => ev.impact === "HIGH" || ev.impact === "MEDIUM").slice(0, 40).map((ev) => ({
-      id: ev.id,
-      title: ev.title,
-      summary: `${ev.country} ${ev.title} (Forecast: ${ev.forecast}, Previous: ${ev.previous})`
-    }));
-    const translatedInput = await attachLocalizedNewsTranslations(priorityEvents, lang);
-    const byId = new Map(translatedInput.map((item) => [item.id, item]));
+    const impactRank = { HIGH: 0, MEDIUM: 1, LOW: 2, HOLIDAY: 3 };
+    const uniqueTitlesMap = /* @__PURE__ */ new Map();
+    const sortedForPriority = [...refreshed].sort(
+      (a, b) => (impactRank[a.impact] ?? 9) - (impactRank[b.impact] ?? 9)
+    );
+    for (const ev of sortedForPriority) {
+      const cleanTitle = ev.title.trim();
+      if (!cleanTitle || uniqueTitlesMap.has(cleanTitle)) continue;
+      uniqueTitlesMap.set(cleanTitle, {
+        id: `ff-title-${hashSourceText(cleanTitle)}`,
+        title: cleanTitle,
+        summary: "",
+        rank: impactRank[ev.impact] ?? 9
+      });
+    }
+    const uniqueInputs = Array.from(uniqueTitlesMap.values());
+    const translatedByTitle = /* @__PURE__ */ new Map();
+    for (let i = 0; i < uniqueInputs.length; i += 40) {
+      const slice = uniqueInputs.slice(i, i + 40);
+      const trSlice = await attachLocalizedNewsTranslations(slice, lang, `calendar-${i}`);
+      for (const item of trSlice) {
+        const trVal = lang === "ta" ? item.titleTa : item.titleSi;
+        if (trVal && trVal.trim()) {
+          translatedByTitle.set(item.title, trVal.trim());
+        }
+      }
+    }
     return refreshed.map((ev) => {
-      const tr = byId.get(ev.id);
-      if (!tr) return ev;
-      if (lang === "ta") return { ...ev, titleTa: tr.titleTa || ev.title };
-      return { ...ev, titleSi: tr.titleSi || ev.title };
+      const trTitle = translatedByTitle.get(ev.title.trim());
+      if (!trTitle) return ev;
+      if (lang === "ta") return { ...ev, titleTa: trTitle };
+      return { ...ev, titleSi: trTitle };
     });
   };
   const canServeCache = forexCalendarCache && (!forceRefresh && forexCalendarCache.expiresAt > now || forceRefresh && now - forexCalendarCache.fetchedAt < 5e3);
@@ -9978,7 +15087,7 @@ app.get("/api/market/forex-calendar", async (req, res) => {
 var binanceSymbolFiltersCache = /* @__PURE__ */ new Map();
 var binanceTimeOffsetCache = /* @__PURE__ */ new Map();
 function signHmacSha256(secret, queryString) {
-  return crypto.createHmac("sha256", secret).update(queryString).digest("hex");
+  return crypto3.createHmac("sha256", secret).update(queryString).digest("hex");
 }
 function roundToStepSize(val, stepStr) {
   const step = parseFloat(stepStr);
@@ -10003,14 +15112,14 @@ async function syncBinanceTimeOffset(baseUrl, timePath) {
   return binanceTimeOffsetCache.get(baseUrl) ?? 0;
 }
 async function signedBinanceRequest(params) {
-  const { baseUrl, path: path2, timePath, method = "GET", apiKey, apiSecret, timeoutMs = 7e3 } = params;
+  const { baseUrl, path: path3, timePath, method = "GET", apiKey, apiSecret, timeoutMs = 7e3 } = params;
   const execOnce = async (offsetMs) => {
     const qp = new URLSearchParams(params.queryParams ? params.queryParams.toString() : "");
     qp.set("recvWindow", qp.get("recvWindow") || "10000");
     qp.set("timestamp", String(Date.now() + offsetMs));
     const qs = qp.toString();
     const signature = signHmacSha256(apiSecret, qs);
-    const res = await fetch(`${baseUrl}${path2}?${qs}&signature=${signature}`, {
+    const res = await fetch(`${baseUrl}${path3}?${qs}&signature=${signature}`, {
       method,
       headers: { "X-MBX-APIKEY": apiKey },
       signal: AbortSignal.timeout(timeoutMs)
@@ -10148,15 +15257,50 @@ async function probeBinanceFuturesAccount(hosts, apiKey, apiSecret) {
   }
   return { ok: false, error: lastError };
 }
-app.post("/api/exchange/account", async (req, res) => {
+var cachedServerOutboundIp = null;
+async function getServerOutboundIp() {
+  if (cachedServerOutboundIp && Date.now() - cachedServerOutboundIp.fetchedAt < 6e4) {
+    return cachedServerOutboundIp.ip;
+  }
   try {
+    const res = await fetch("https://api.ipify.org?format=json", { signal: AbortSignal.timeout(2500) });
+    if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      if (typeof json?.ip === "string" && json.ip.trim()) {
+        const ip = json.ip.trim();
+        cachedServerOutboundIp = { ip, fetchedAt: Date.now() };
+        return ip;
+      }
+    }
+  } catch {
+  }
+  return cachedServerOutboundIp?.ip || null;
+}
+app2.get("/api/exchange/outbound-ip", async (req, res) => {
+  const verified = await verifyFirebaseIdTokenFromRequest(req);
+  if (!verified) {
+    return res.status(401).json({ success: false, error: "Authentication required." });
+  }
+  if (!enforceRateLimit(req, res, "exchange_outbound_ip", 30, 6e4, verified.uid)) return;
+  const ip = await getServerOutboundIp();
+  return res.json({ success: Boolean(ip), ip });
+});
+app2.post("/api/exchange/account", async (req, res) => {
+  try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required for exchange account access." });
+    }
+    if (!enforceRateLimit(req, res, "exchange_account", 25, 6e4, verified.uid)) return;
     const {
       exchangeId = "binance",
-      apiKey,
-      apiSecret,
+      apiKey: rawApiKey,
+      apiSecret: rawApiSecret,
       isTestnet = false,
       marketType = "BOTH"
     } = req.body || {};
+    const apiKey = typeof rawApiKey === "string" ? rawApiKey.trim() : "";
+    const apiSecret = typeof rawApiSecret === "string" ? rawApiSecret.trim() : "";
     if (!apiKey || !apiSecret) {
       return res.status(400).json({ success: false, error: "API Key and API Secret are required." });
     }
@@ -10225,9 +15369,15 @@ app.post("/api/exchange/account", async (req, res) => {
     if (!spotOk && !futuresOk) {
       const errObj = (spotRes && !spotRes.ok ? spotRes.error : null) || (futuresRes && !futuresRes.ok ? futuresRes.error : null);
       const status = errObj?.status === 451 ? 451 : 401;
+      let errMsg = errObj?.msg || "Binance API authentication failed. Verify your API Key, Secret Key, Environment (Demo/Testnet vs Mainnet), and permissions.";
+      if (errObj?.code === -2015 || /Invalid API-key, IP, or permissions/i.test(errMsg)) {
+        const liveOutboundIp = await getServerOutboundIp();
+        const envHint = isTestnet ? "Demo/Testnet is selected \u2014 if this key is from binance.com, switch Environment to Live Mainnet." : "Live Mainnet is selected \u2014 verify this key is from binance.com (not Testnet), click Save + 2FA on Binance, and whitelist this server IP.";
+        errMsg = `${errMsg} (${envHint}${liveOutboundIp ? ` Current Server IP: ${liveOutboundIp}` : ""})`;
+      }
       return res.status(status).json({
         success: false,
-        error: errObj?.msg || "Binance API authentication failed. Verify your API Key, Secret Key, Environment (Demo/Testnet vs Mainnet), and permissions.",
+        error: errMsg,
         code: errObj?.code
       });
     }
@@ -10329,21 +15479,49 @@ async function executeServerExchangeOrder(input) {
       error: "Missing required exchange credentials or order parameters."
     };
   }
+  const normalizedExchangeId = validateExchangeId(exchangeId);
+  if (!normalizedExchangeId) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Unsupported exchangeId. Only binance and bybit are supported."
+    };
+  }
   const cleanSymbol = normalizeBinancePair(symbol);
   const cleanSide = String(side).toUpperCase() === "SELL" ? "SELL" : "BUY";
   const cleanType = String(type).toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
   const isFuturesOrder = String(marketType).toUpperCase() === "FUTURES";
-  if (exchangeId === "bybit") {
+  const guardCheck = validateExchangeOrderNumbers({
+    symbol: cleanSymbol,
+    type: cleanType,
+    quantity,
+    quoteOrderQty,
+    price,
+    leverage,
+    isFuturesOrder
+  });
+  if (!guardCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      error: guardCheck.error || "Invalid exchange order parameters."
+    };
+  }
+  if (normalizedExchangeId === "bybit") {
     const baseUrl2 = isTestnet ? "https://api-testnet.bybit.com" : "https://api.bybit.com";
     const ts = Date.now().toString();
     const recvWindow = "5000";
     const category = isFuturesOrder ? "linear" : "spot";
+    const resolvedQty = !isFuturesOrder && cleanType === "MARKET" && cleanSide === "BUY" && quoteOrderQty ? quoteOrderQty : quantity !== void 0 ? quantity : quoteOrderQty && price && price > 0 ? quoteOrderQty / price : void 0;
+    if (resolvedQty === void 0 || !Number.isFinite(resolvedQty) || resolvedQty <= 0) {
+      return { ok: false, status: 400, error: "Bybit order requires a valid positive quantity." };
+    }
     const bodyPayload = {
       category,
       symbol: cleanSymbol,
       side: cleanSide === "BUY" ? "Buy" : "Sell",
       orderType: cleanType === "LIMIT" ? "Limit" : "Market",
-      qty: String(!isFuturesOrder && cleanType === "MARKET" && cleanSide === "BUY" && quoteOrderQty ? quoteOrderQty : quantity)
+      qty: String(resolvedQty)
     };
     if (!isFuturesOrder && cleanType === "MARKET" && cleanSide === "BUY" && quoteOrderQty) {
       bodyPayload.marketUnit = "quoteCoin";
@@ -10376,19 +15554,67 @@ async function executeServerExchangeOrder(input) {
         error: json?.retMsg || `Bybit order rejected (HTTP ${bybitRes.status})`
       };
     }
+    const bybitOrderId = String(json?.result?.orderId || "");
+    let realtimeRow = null;
+    if (bybitOrderId) {
+      try {
+        const rtTs = Date.now().toString();
+        const rtQuery = `category=${encodeURIComponent(category)}&symbol=${encodeURIComponent(cleanSymbol)}&orderId=${encodeURIComponent(bybitOrderId)}`;
+        const rtSign = signHmacSha256(apiSecret, `${rtTs}${apiKey}${recvWindow}${rtQuery}`);
+        const rtRes = await fetch(`${baseUrl2}/v5/order/realtime?${rtQuery}`, {
+          headers: {
+            "X-BAPI-API-KEY": apiKey,
+            "X-BAPI-SIGN": rtSign,
+            "X-BAPI-TIMESTAMP": rtTs,
+            "X-BAPI-RECV-WINDOW": recvWindow
+          },
+          signal: AbortSignal.timeout(3500)
+        });
+        if (rtRes.ok) {
+          const rtJson = await rtRes.json().catch(() => ({}));
+          realtimeRow = Array.isArray(rtJson?.result?.list) ? rtJson.result.list[0] : null;
+        }
+      } catch {
+      }
+    }
+    let fallbackTickerPrice = Number(price || 0);
+    if (!(Number(realtimeRow?.avgPrice || 0) > 0) && !(fallbackTickerPrice > 0)) {
+      try {
+        const tkRes = await fetch(
+          `${baseUrl2}/v5/market/tickers?category=${encodeURIComponent(category)}&symbol=${encodeURIComponent(cleanSymbol)}`,
+          { signal: AbortSignal.timeout(3e3) }
+        );
+        if (tkRes.ok) {
+          const tkJson = await tkRes.json().catch(() => ({}));
+          const lastPx = Number(tkJson?.result?.list?.[0]?.lastPrice || 0);
+          if (Number.isFinite(lastPx) && lastPx > 0) fallbackTickerPrice = lastPx;
+        }
+      } catch {
+      }
+    }
+    const fillSummary = resolveBybitOrderFillSummary({
+      orderType: cleanType,
+      side: cleanSide,
+      isFuturesOrder,
+      requestedQty: quantity,
+      requestedQuoteQty: quoteOrderQty,
+      requestedPrice: price,
+      realtimeRow,
+      fallbackTickerPrice
+    });
     return {
       ok: true,
       status: 200,
       data: {
-        exchangeOrderId: String(json?.result?.orderId || ""),
+        exchangeOrderId: bybitOrderId,
         symbol: cleanSymbol,
         side: cleanSide,
         type: cleanType,
-        status: cleanType === "MARKET" ? "FILLED" : "OPEN",
-        executedQty: Number(quantity || 0),
-        executedPrice: Number(price || 0),
-        cummulativeQuoteQty: Number(quoteOrderQty || Number(quantity || 0) * Number(price || 0)),
-        fee: Number(quoteOrderQty || Number(quantity || 0) * Number(price || 0)) * (isFuturesOrder ? 5e-4 : 1e-3),
+        status: fillSummary.status,
+        executedQty: fillSummary.executedQty,
+        executedPrice: fillSummary.executedPrice,
+        cummulativeQuoteQty: fillSummary.cummulativeQuoteQty,
+        fee: fillSummary.fee,
         feeAsset: "USDT",
         executionVenue: isFuturesOrder ? isTestnet ? "BYBIT_FUTURES_TESTNET" : "BYBIT_FUTURES_MAINNET" : isTestnet ? "BYBIT_TESTNET" : "BYBIT_MAINNET"
       }
@@ -10595,8 +15821,17 @@ async function executeServerExchangeOrder(input) {
     }
   };
 }
-app.post("/api/exchange/order", async (req, res) => {
+app2.post("/api/exchange/order", async (req, res) => {
   try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required to submit exchange orders." });
+    }
+    if (!enforceRateLimit(req, res, "exchange_order", 30, 6e4, verified.uid)) return;
+    const existingSession = serverRunnerSessions.get(verified.uid);
+    if (existingSession?.profile?.panicKillSwitchActive) {
+      return res.status(403).json({ success: false, error: "Panic Kill-Switch is active. Disable Panic Switch before placing exchange orders." });
+    }
     const result = await executeServerExchangeOrder(req.body || {});
     if (!result.ok) {
       return res.status(result.status).json({
@@ -10610,8 +15845,13 @@ app.post("/api/exchange/order", async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
-app.post("/api/exchange/cancel", async (req, res) => {
+app2.post("/api/exchange/cancel", async (req, res) => {
   try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required to cancel exchange orders." });
+    }
+    if (!enforceRateLimit(req, res, "exchange_cancel", 30, 6e4, verified.uid)) return;
     const {
       exchangeId = "binance",
       apiKey,
@@ -10664,72 +15904,685 @@ app.post("/api/exchange/cancel", async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
-app.get("/api/v1/demo/ticker", (req, res) => {
-  res.json({
-    status: "success",
-    data: {
-      symbol: "BTC/USDT",
-      bid: 73782,
-      ask: 73786.5,
-      last: 73785.12,
-      high24h: 74996.01,
-      low24h: 72727.27,
-      volume24h: 12902e5,
-      timestamp: Date.now()
+function getMt5VaultFilePath(uid) {
+  if (!isValidRunnerUid(uid)) throw new Error("Invalid MT5 vault UID");
+  const resolved = path2.resolve(RUNNER_VAULT_DIR, `${uid}.mt5.enc`);
+  if (!resolved.startsWith(RUNNER_VAULT_DIR + path2.sep)) {
+    throw new Error("Invalid MT5 vault path");
+  }
+  return resolved;
+}
+function readMt5UserVault(uid) {
+  try {
+    const filePath = getMt5VaultFilePath(uid);
+    if (!fs2.existsSync(filePath)) return {};
+    const raw = fs2.readFileSync(filePath, "utf-8");
+    const decrypted = decryptVaultPayload(raw, getOrCreateRunnerVaultKey());
+    if (!decrypted) return {};
+    const parsed = JSON.parse(decrypted);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+async function writeMt5UserVault(uid, vault) {
+  const filePath = getMt5VaultFilePath(uid);
+  const hasEntries = Boolean(vault.DEMO || vault.LIVE);
+  if (!hasEntries) {
+    if (fs2.existsSync(filePath)) {
+      await fs2.promises.unlink(filePath).catch(() => {
+      });
     }
-  });
+    return;
+  }
+  await fs2.promises.mkdir(RUNNER_VAULT_DIR, { recursive: true, mode: 448 });
+  const encrypted = encryptVaultPayload(JSON.stringify(vault), getOrCreateRunnerVaultKey());
+  await fs2.promises.writeFile(filePath, encrypted, { encoding: "utf-8", mode: 384 });
+}
+function maskWebhookUrlPreview(rawUrl) {
+  if (!rawUrl) return void 0;
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.protocol}//${parsed.hostname}${parsed.pathname.slice(0, 24)}${parsed.pathname.length > 24 ? "..." : ""}`;
+  } catch {
+    return void 0;
+  }
+}
+function sanitizeMt5Status(entry, mode) {
+  if (!entry) {
+    return {
+      mode,
+      connected: false,
+      bridgeType: "METAAPI",
+      region: "singapore"
+    };
+  }
+  return {
+    mode,
+    connected: Boolean(entry.connected),
+    bridgeType: entry.bridgeType,
+    region: entry.region,
+    accountId: entry.accountId,
+    serverName: entry.serverName,
+    loginId: entry.loginId,
+    symbolSuffix: entry.symbolSuffix,
+    hasMetaApiToken: Boolean(entry.metaApiToken || process.env.METAAPI_TOKEN?.trim()),
+    metaApiTokenPreview: entry.metaApiToken ? maskSecretPreview(entry.metaApiToken) : void 0,
+    webhookUrlPreview: maskWebhookUrlPreview(entry.webhookUrl),
+    hasWebhookSecret: Boolean(entry.webhookSecret),
+    balance: entry.balance,
+    equity: entry.equity,
+    freeMargin: entry.freeMargin,
+    leverage: entry.leverage,
+    currency: entry.currency,
+    lastSyncedAt: entry.lastSyncedAt,
+    lastError: entry.lastError
+  };
+}
+async function fetchMetaApiAccountInfo(params) {
+  const baseUrl = buildMetaApiClientBaseUrl(params.region);
+  if (!isValidMetaApiAccountId(params.accountId)) {
+    return { ok: false, status: 400, error: "Invalid MetaApi Account ID format." };
+  }
+  const url = `${baseUrl}/users/current/accounts/${encodeURIComponent(params.accountId.trim())}/account-information?refreshTerminalState=true`;
+  try {
+    const resp = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "auth-token": params.token
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(8e3)
+    });
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        status: resp.status === 401 || resp.status === 403 ? 401 : 400,
+        error: json?.message || json?.error || `MetaApi returned HTTP ${resp.status}`
+      };
+    }
+    return { ok: true, info: json };
+  } catch (err) {
+    return { ok: false, status: 502, error: err?.message || "Unable to reach MetaApi endpoint." };
+  }
+}
+app2.get("/api/mt5/status", async (req, res) => {
+  try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required for MT5 bridge status." });
+    }
+    if (!enforceRateLimit(req, res, "mt5_status", 30, 6e4, verified.uid)) return;
+    const vault = readMt5UserVault(verified.uid);
+    return res.json({
+      success: true,
+      serverDefaultTokenConfigured: Boolean(process.env.METAAPI_TOKEN?.trim()),
+      demo: sanitizeMt5Status(vault.DEMO, "DEMO"),
+      live: sanitizeMt5Status(vault.LIVE, "LIVE")
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
 });
-app.get("/api/v1/demo/balance", (req, res) => {
-  const authHeader = req.headers["x-api-key"] || req.headers["authorization"];
+app2.post("/api/mt5/connect", async (req, res) => {
+  try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required to configure MT5 broker bridge." });
+    }
+    if (!enforceRateLimit(req, res, "mt5_connect", 15, 6e4, verified.uid)) return;
+    const body = req.body || {};
+    const modeUpper = String(body.mode || "").trim().toUpperCase();
+    if (modeUpper !== "DEMO" && modeUpper !== "LIVE") {
+      return res.status(400).json({ success: false, error: "Mode must be DEMO or LIVE." });
+    }
+    const modeKey = modeUpper;
+    const bridgeType = String(body.bridgeType || "METAAPI").toUpperCase() === "EA_WEBHOOK" ? "EA_WEBHOOK" : "METAAPI";
+    const cleanServerName = String(body.serverName || "").trim().slice(0, 80);
+    const cleanLoginId = String(body.loginId || "").trim().slice(0, 40);
+    const cleanSuffix = String(body.symbolSuffix || "").trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 12);
+    const vault = readMt5UserVault(verified.uid);
+    const existing = vault[modeKey];
+    if (bridgeType === "METAAPI") {
+      const cleanAccountId = String(body.accountId || existing?.accountId || "").trim();
+      const region = resolveMetaApiRegion(body.region || existing?.region || "singapore");
+      const token = String(body.metaApiToken || "").trim() || existing?.metaApiToken || String(process.env.METAAPI_TOKEN || "").trim();
+      if (!isValidMetaApiAccountId(cleanAccountId)) {
+        return res.status(400).json({ success: false, error: "Valid MetaApi Account ID is required." });
+      }
+      if (!token) {
+        return res.status(400).json({ success: false, error: "MetaApi Auth Token is required (or set METAAPI_TOKEN in server Secrets)." });
+      }
+      const infoRes = await fetchMetaApiAccountInfo({ region, accountId: cleanAccountId, token });
+      if (!infoRes.ok) {
+        return res.status(infoRes.status).json({ success: false, error: infoRes.error });
+      }
+      const info = infoRes.info || {};
+      const entry2 = {
+        connected: true,
+        bridgeType: "METAAPI",
+        region,
+        accountId: cleanAccountId,
+        metaApiToken: token,
+        serverName: cleanServerName || String(info.server || ""),
+        loginId: cleanLoginId || (info.login ? String(info.login) : ""),
+        symbolSuffix: cleanSuffix,
+        balance: Number.isFinite(Number(info.balance)) ? Number(info.balance) : void 0,
+        equity: Number.isFinite(Number(info.equity)) ? Number(info.equity) : void 0,
+        freeMargin: Number.isFinite(Number(info.freeMargin)) ? Number(info.freeMargin) : void 0,
+        leverage: Number.isFinite(Number(info.leverage)) ? Number(info.leverage) : void 0,
+        currency: info.currency ? String(info.currency).slice(0, 8) : "USD",
+        lastSyncedAt: Date.now()
+      };
+      vault[modeKey] = entry2;
+      await writeMt5UserVault(verified.uid, vault);
+      return res.json({ success: true, status: sanitizeMt5Status(entry2, modeKey) });
+    }
+    const rawWebhookUrl = String(body.webhookUrl || existing?.webhookUrl || "").trim();
+    if (!rawWebhookUrl) {
+      return res.status(400).json({ success: false, error: "EA Bridge Webhook URL is required." });
+    }
+    const isUrlSafe = await isSafePublicHttpUrlWithDns(rawWebhookUrl);
+    if (!isUrlSafe) {
+      return res.status(400).json({
+        success: false,
+        error: "EA Bridge URL must be a valid public HTTP(S) address (private/local network URLs are blocked)."
+      });
+    }
+    if (modeKey === "LIVE" && !rawWebhookUrl.toLowerCase().startsWith("https://")) {
+      return res.status(400).json({
+        success: false,
+        error: "LIVE MT5 EA Bridge Webhook URL must use HTTPS."
+      });
+    }
+    const webhookSecret = String(body.webhookSecret || existing?.webhookSecret || "").trim().slice(0, 128);
+    const pingPayload = buildEaWebhookOrderPayload({
+      action: "PING",
+      mode: modeKey,
+      serverName: cleanServerName,
+      loginId: cleanLoginId
+    });
+    const pingResp = await fetch(rawWebhookUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...webhookSecret ? { "X-Bridge-Secret": webhookSecret } : {}
+      },
+      body: JSON.stringify(pingPayload),
+      redirect: "manual",
+      signal: AbortSignal.timeout(7e3)
+    }).catch((e) => ({ ok: false, status: 502, statusText: e?.message || "Unreachable" }));
+    if (!pingResp.ok) {
+      return res.status(400).json({
+        success: false,
+        error: `EA Bridge Webhook ping failed (HTTP ${pingResp.status || 502}). Ensure your MT5 EA listener is online and returns 200 OK.`
+      });
+    }
+    const entry = {
+      connected: true,
+      bridgeType: "EA_WEBHOOK",
+      region: "singapore",
+      webhookUrl: rawWebhookUrl,
+      webhookSecret: webhookSecret || void 0,
+      serverName: cleanServerName,
+      loginId: cleanLoginId,
+      symbolSuffix: cleanSuffix,
+      lastSyncedAt: Date.now()
+    };
+    vault[modeKey] = entry;
+    await writeMt5UserVault(verified.uid, vault);
+    return res.json({ success: true, status: sanitizeMt5Status(entry, modeKey) });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+app2.post("/api/mt5/disconnect", async (req, res) => {
+  try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required." });
+    }
+    if (!enforceRateLimit(req, res, "mt5_disconnect", 15, 6e4, verified.uid)) return;
+    const modeUpper = String(req.body?.mode || "").trim().toUpperCase();
+    if (modeUpper !== "DEMO" && modeUpper !== "LIVE") {
+      return res.status(400).json({ success: false, error: "Mode must be DEMO or LIVE." });
+    }
+    const vault = readMt5UserVault(verified.uid);
+    delete vault[modeUpper];
+    await writeMt5UserVault(verified.uid, vault);
+    return res.json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+app2.get("/api/mt5/sync", async (req, res) => {
+  try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required to sync MT5 account." });
+    }
+    if (!enforceRateLimit(req, res, "mt5_sync", 30, 6e4, verified.uid)) return;
+    const modeUpper = String(req.query.mode || "DEMO").trim().toUpperCase();
+    if (modeUpper !== "DEMO" && modeUpper !== "LIVE") {
+      return res.status(400).json({ success: false, error: "Mode must be DEMO or LIVE." });
+    }
+    const modeKey = modeUpper;
+    const vault = readMt5UserVault(verified.uid);
+    const entry = vault[modeKey];
+    if (!entry || !entry.connected) {
+      return res.status(400).json({ success: false, error: `MT5 ${modeKey} broker bridge is not connected.` });
+    }
+    if (entry.bridgeType === "EA_WEBHOOK") {
+      return res.json({
+        success: true,
+        status: sanitizeMt5Status(entry, modeKey),
+        positions: []
+      });
+    }
+    const token = entry.metaApiToken || String(process.env.METAAPI_TOKEN || "").trim();
+    if (!entry.accountId || !token) {
+      return res.status(400).json({ success: false, error: "Missing MetaApi credentials." });
+    }
+    const baseUrl = buildMetaApiClientBaseUrl(entry.region);
+    const [infoRes, posResp] = await Promise.all([
+      fetchMetaApiAccountInfo({ region: entry.region, accountId: entry.accountId, token }),
+      fetch(`${baseUrl}/users/current/accounts/${encodeURIComponent(entry.accountId)}/positions`, {
+        headers: { Accept: "application/json", "auth-token": token },
+        redirect: "manual",
+        signal: AbortSignal.timeout(7e3)
+      }).catch(() => null)
+    ]);
+    if (!infoRes.ok) {
+      return res.status(infoRes.status).json({ success: false, error: infoRes.error });
+    }
+    const info = infoRes.info || {};
+    entry.balance = Number.isFinite(Number(info.balance)) ? Number(info.balance) : entry.balance;
+    entry.equity = Number.isFinite(Number(info.equity)) ? Number(info.equity) : entry.equity;
+    entry.freeMargin = Number.isFinite(Number(info.freeMargin)) ? Number(info.freeMargin) : entry.freeMargin;
+    entry.leverage = Number.isFinite(Number(info.leverage)) ? Number(info.leverage) : entry.leverage;
+    entry.currency = info.currency ? String(info.currency).slice(0, 8) : entry.currency;
+    entry.lastSyncedAt = Date.now();
+    vault[modeKey] = entry;
+    await writeMt5UserVault(verified.uid, vault);
+    let positions = [];
+    if (posResp && posResp.ok) {
+      const posJson = await posResp.json().catch(() => []);
+      if (Array.isArray(posJson)) {
+        positions = posJson.slice(0, 100).map((p) => ({
+          id: String(p.id || ""),
+          symbol: String(p.symbol || ""),
+          type: String(p.type || ""),
+          volume: Number(p.volume || 0),
+          openPrice: Number(p.openPrice || 0),
+          currentPrice: Number(p.currentPrice || 0),
+          profit: Number(p.profit || 0),
+          stopLoss: p.stopLoss !== void 0 ? Number(p.stopLoss) : void 0,
+          takeProfit: p.takeProfit !== void 0 ? Number(p.takeProfit) : void 0
+        }));
+      }
+    }
+    return res.json({
+      success: true,
+      status: sanitizeMt5Status(entry, modeKey),
+      positions
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+app2.post("/api/mt5/order", async (req, res) => {
+  try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required for MT5 broker execution." });
+    }
+    if (!enforceRateLimit(req, res, "mt5_order", 30, 6e4, verified.uid)) return;
+    const existingSession = serverRunnerSessions.get(verified.uid);
+    if (existingSession?.profile?.panicKillSwitchActive) {
+      return res.status(403).json({ success: false, error: "Panic Kill-Switch is active. Disable Panic Switch before placing MT5 orders." });
+    }
+    const vault = readMt5UserVault(verified.uid);
+    const requestedMode = String(req.body?.mode || "").trim().toUpperCase();
+    const entry = requestedMode === "DEMO" || requestedMode === "LIVE" ? vault[requestedMode] : void 0;
+    if (!entry || !entry.connected) {
+      return res.status(400).json({
+        success: false,
+        error: `MT5 ${requestedMode || ""} broker bridge is not connected. Connect MetaApi or EA Webhook first.`
+      });
+    }
+    const validated = validateMt5OrderInput({
+      mode: requestedMode,
+      symbol: req.body?.symbol,
+      direction: req.body?.direction,
+      lotSize: Number(req.body?.lotSize),
+      stopLoss: req.body?.stopLoss !== void 0 ? Number(req.body.stopLoss) : void 0,
+      takeProfit: req.body?.takeProfit !== void 0 ? Number(req.body.takeProfit) : void 0,
+      symbolSuffix: entry.symbolSuffix
+    });
+    if (!validated.ok) {
+      return res.status(400).json({ success: false, error: validated.error });
+    }
+    if (entry.bridgeType === "METAAPI") {
+      const token = entry.metaApiToken || String(process.env.METAAPI_TOKEN || "").trim();
+      if (!entry.accountId || !isValidMetaApiAccountId(entry.accountId) || !token) {
+        return res.status(400).json({ success: false, error: "MetaApi credentials incomplete." });
+      }
+      const baseUrl = buildMetaApiClientBaseUrl(entry.region);
+      const tradePayload = buildMetaApiTradePayload(validated);
+      const tradeResp = await fetch(
+        `${baseUrl}/users/current/accounts/${encodeURIComponent(entry.accountId)}/trade`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "auth-token": token
+          },
+          body: JSON.stringify(tradePayload),
+          redirect: "manual",
+          signal: AbortSignal.timeout(1e4)
+        }
+      );
+      const tradeJson = await tradeResp.json().catch(() => ({}));
+      if (!tradeResp.ok || tradeJson.numericCode && tradeJson.numericCode !== 10009 && tradeJson.stringCode !== "TRADE_RETCODE_DONE") {
+        return res.status(400).json({
+          success: false,
+          error: tradeJson?.message || tradeJson?.stringCode || `MetaApi rejected order (HTTP ${tradeResp.status})`
+        });
+      }
+      const infoRes = await fetchMetaApiAccountInfo({ region: entry.region, accountId: entry.accountId, token });
+      if (infoRes.ok && Number.isFinite(Number(infoRes.info?.balance))) {
+        entry.balance = Number(infoRes.info.balance);
+        entry.equity = Number(infoRes.info.equity ?? entry.balance);
+        entry.lastSyncedAt = Date.now();
+        vault[validated.mode] = entry;
+        await writeMt5UserVault(verified.uid, vault);
+      }
+      return res.json({
+        success: true,
+        executionVenue: "METAAPI_MT5",
+        brokerSymbol: validated.symbol,
+        remotePositionId: String(tradeJson.positionId || tradeJson.orderId || ""),
+        balance: entry.balance
+      });
+    }
+    if (!entry.webhookUrl || !await isSafePublicHttpUrlWithDns(entry.webhookUrl)) {
+      return res.status(400).json({ success: false, error: "EA Webhook URL failed safety validation." });
+    }
+    const webhookPayload = buildEaWebhookOrderPayload({
+      action: "OPEN",
+      mode: validated.mode,
+      symbol: validated.symbol,
+      direction: validated.direction,
+      lotSize: validated.volume,
+      stopLoss: validated.stopLoss,
+      takeProfit: validated.takeProfit,
+      serverName: entry.serverName,
+      loginId: entry.loginId
+    });
+    const whResp = await fetch(entry.webhookUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...entry.webhookSecret ? { "X-Bridge-Secret": entry.webhookSecret } : {}
+      },
+      body: JSON.stringify(webhookPayload),
+      redirect: "manual",
+      signal: AbortSignal.timeout(8e3)
+    });
+    const whJson = await whResp.json().catch(() => ({}));
+    if (!whResp.ok) {
+      return res.status(400).json({
+        success: false,
+        error: whJson?.error || whJson?.message || `EA Webhook returned HTTP ${whResp.status}`
+      });
+    }
+    return res.json({
+      success: true,
+      executionVenue: "EA_WEBHOOK",
+      brokerSymbol: validated.symbol,
+      remotePositionId: String(whJson?.positionId || whJson?.ticket || "")
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+app2.post("/api/mt5/close", async (req, res) => {
+  try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required." });
+    }
+    if (!enforceRateLimit(req, res, "mt5_close", 30, 6e4, verified.uid)) return;
+    const modeUpper = String(req.body?.mode || "").trim().toUpperCase();
+    if (modeUpper !== "DEMO" && modeUpper !== "LIVE") {
+      return res.status(400).json({ success: false, error: "Mode must be DEMO or LIVE." });
+    }
+    const modeKey = modeUpper;
+    const vault = readMt5UserVault(verified.uid);
+    const entry = vault[modeKey];
+    if (!entry || !entry.connected) {
+      return res.status(400).json({ success: false, error: `MT5 ${modeKey} broker bridge is not connected.` });
+    }
+    const positionId = String(req.body?.positionId || "").trim();
+    const symbol = normalizeMt5BrokerSymbol(String(req.body?.symbol || ""), entry.symbolSuffix);
+    const direction = String(req.body?.direction || "BUY").toUpperCase() === "SELL" ? "SELL" : "BUY";
+    const lotSize = Number(req.body?.lotSize) || 0.1;
+    if (entry.bridgeType === "METAAPI") {
+      const token = entry.metaApiToken || String(process.env.METAAPI_TOKEN || "").trim();
+      if (!entry.accountId || !token) {
+        return res.status(400).json({ success: false, error: "MetaApi credentials incomplete." });
+      }
+      if (!positionId) {
+        return res.json({ success: true, note: "Local-only record closed (no remote MetaApi positionId)." });
+      }
+      const baseUrl = buildMetaApiClientBaseUrl(entry.region);
+      const closeResp = await fetch(
+        `${baseUrl}/users/current/accounts/${encodeURIComponent(entry.accountId)}/trade`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "auth-token": token
+          },
+          body: JSON.stringify({
+            actionType: "POSITION_CLOSE_ID",
+            positionId
+          }),
+          redirect: "manual",
+          signal: AbortSignal.timeout(1e4)
+        }
+      );
+      const closeJson = await closeResp.json().catch(() => ({}));
+      if (!closeResp.ok) {
+        return res.status(400).json({
+          success: false,
+          error: closeJson?.message || `MetaApi close failed (HTTP ${closeResp.status})`
+        });
+      }
+      const infoRes = await fetchMetaApiAccountInfo({ region: entry.region, accountId: entry.accountId, token });
+      if (infoRes.ok && Number.isFinite(Number(infoRes.info?.balance))) {
+        entry.balance = Number(infoRes.info.balance);
+        entry.equity = Number(infoRes.info.equity ?? entry.balance);
+        entry.lastSyncedAt = Date.now();
+        vault[modeKey] = entry;
+        await writeMt5UserVault(verified.uid, vault);
+      }
+      return res.json({ success: true, balance: entry.balance });
+    }
+    if (!entry.webhookUrl || !await isSafePublicHttpUrlWithDns(entry.webhookUrl)) {
+      return res.status(400).json({ success: false, error: "EA Webhook URL failed safety validation." });
+    }
+    const closePayload = buildEaWebhookOrderPayload({
+      action: "CLOSE",
+      mode: modeKey,
+      symbol,
+      direction,
+      lotSize,
+      positionId: positionId || void 0,
+      serverName: entry.serverName,
+      loginId: entry.loginId
+    });
+    const whResp = await fetch(entry.webhookUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...entry.webhookSecret ? { "X-Bridge-Secret": entry.webhookSecret } : {}
+      },
+      body: JSON.stringify(closePayload),
+      redirect: "manual",
+      signal: AbortSignal.timeout(8e3)
+    });
+    if (!whResp.ok) {
+      return res.status(400).json({ success: false, error: `EA Webhook close failed (HTTP ${whResp.status})` });
+    }
+    return res.json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+async function fetchLiveDemoTicker(symbolRaw = "BTCUSDT") {
+  const sym = symbolRaw.replace("/", "").toUpperCase() || "BTCUSDT";
+  const r = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(sym)}`, {
+    signal: AbortSignal.timeout(5e3)
+  });
+  if (!r.ok) {
+    throw new Error(`Binance ticker error (${r.status})`);
+  }
+  const j = await r.json();
+  return {
+    symbol: symbolRaw.includes("/") ? symbolRaw : `${sym.replace("USDT", "")}/USDT`,
+    bid: Number(j.bidPrice || j.lastPrice || 0),
+    ask: Number(j.askPrice || j.lastPrice || 0),
+    last: Number(j.lastPrice || 0),
+    high24h: Number(j.highPrice || 0),
+    low24h: Number(j.lowPrice || 0),
+    volume24h: Number(j.quoteVolume || j.volume || 0),
+    priceChangePercent: Number(j.priceChangePercent || 0),
+    timestamp: Date.now()
+  };
+}
+app2.get("/api/v1/demo/ticker", async (req, res) => {
+  if (!enforceRateLimit(req, res, "demo_ticker", 60, 6e4)) return;
+  try {
+    const rawSymbol = typeof req.query.symbol === "string" ? req.query.symbol.trim().toUpperCase() : "BTC/USDT";
+    if (!/^[A-Z0-9]{2,15}(?:[/-][A-Z0-9]{2,10})?$/.test(rawSymbol)) {
+      return res.status(400).json({ status: "error", error: "Invalid trading symbol format." });
+    }
+    const data = await fetchLiveDemoTicker(rawSymbol);
+    res.json({ status: "success", data });
+  } catch (err) {
+    res.status(502).json({
+      status: "error",
+      error: err?.message || "Unable to fetch live ticker price"
+    });
+  }
+});
+app2.get("/api/v1/demo/balance", (req, res) => {
+  if (!enforceRateLimit(req, res, "demo_balance", 60, 6e4)) return;
+  const authHeader = req.headers["x-api-key"] || req.headers["authorization"] || "";
+  if (!authHeader.trim()) {
+    return res.status(401).json({
+      status: "error",
+      error: "Missing Demo API key. Generate a key in Demo API -> Demo API Keys first.",
+      balances: {
+        USDT: { free: 0, locked: 0 }
+      }
+    });
+  }
   res.json({
     status: "success",
-    apiKeyUsed: authHeader || "auv_demo_7f8a91b2c3d4e5f6g7h8i9j0",
+    apiKeyUsed: `${authHeader.trim().slice(0, 12)}...`,
     balances: {
-      USDT: { free: 32450.2, locked: 16070.25 },
-      BTC: { free: 0.185, locked: 0.05 },
-      ETH: { free: 2.45, locked: 0 },
-      SOL: { free: 14.2, locked: 0 }
+      USDT: { free: 0, locked: 0 }
     }
   });
 });
-app.post("/api/v1/demo/order", (req, res) => {
-  const { symbol, side, type, price, amount } = req.body;
+app2.post("/api/v1/demo/order", async (req, res) => {
+  if (!enforceRateLimit(req, res, "demo_order", 30, 6e4)) return;
+  const { symbol = "BTC/USDT", side = "BUY", type = "MARKET", price, amount = 0.05 } = req.body || {};
+  const cleanSym = String(symbol || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,15}(?:[/-][A-Z0-9]{2,10})?$/.test(cleanSym)) {
+    return res.status(400).json({ status: "error", error: "Invalid trading symbol format." });
+  }
+  const cleanSide = String(side || "").trim().toUpperCase();
+  if (cleanSide !== "BUY" && cleanSide !== "SELL") {
+    return res.status(400).json({ status: "error", error: "Order side must be BUY or SELL." });
+  }
+  const cleanType = String(type || "").trim().toUpperCase();
+  if (cleanType !== "MARKET" && cleanType !== "LIMIT") {
+    return res.status(400).json({ status: "error", error: "Order type must be MARKET or LIMIT." });
+  }
+  const qty = Number(amount);
+  if (!Number.isFinite(qty) || qty <= 0 || qty > 1e7) {
+    return res.status(400).json({ status: "error", error: "Order amount must be a positive finite number." });
+  }
+  if (price !== void 0 && (!Number.isFinite(Number(price)) || Number(price) <= 0 || Number(price) > 1e8)) {
+    return res.status(400).json({ status: "error", error: "Order price must be a positive finite number." });
+  }
   const orderId = "ord_demo_" + Math.random().toString(36).substring(2, 9);
-  const executionPrice = price || (symbol === "ETH/USDT" ? 2063.57 : symbol === "SOL/USDT" ? 83.48 : 73785.12);
+  let executionPrice = price !== void 0 ? Number(price) : 0;
+  if (!Number.isFinite(executionPrice) || executionPrice <= 0) {
+    try {
+      const live = await fetchLiveDemoTicker(cleanSym);
+      executionPrice = live.last;
+    } catch {
+      return res.status(400).json({
+        status: "error",
+        error: "Unable to resolve live market price for order."
+      });
+    }
+  }
   res.json({
     status: "success",
     order: {
       orderId,
-      symbol: symbol || "BTC/USDT",
-      side: side || "BUY",
-      type: type || "MARKET",
+      symbol: cleanSym,
+      side: cleanSide,
+      type: cleanType,
       price: executionPrice,
-      amount: amount || 0.05,
-      executedQty: amount || 0.05,
-      cumulativeQuoteQty: executionPrice * (amount || 0.05),
+      amount: qty,
+      executedQty: qty,
+      cumulativeQuoteQty: Number((executionPrice * qty).toFixed(4)),
       status: "FILLED",
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     }
   });
 });
-app.post("/api/v1/demo/execute-code", (req, res) => {
-  const { code, language } = req.body;
+app2.post("/api/v1/demo/execute-code", async (req, res) => {
+  if (!enforceRateLimit(req, res, "demo_exec", 20, 6e4)) return;
+  const { code = "", language = "python" } = req.body || {};
+  if (typeof code === "string" && code.length > 32768) {
+    return res.status(400).json({ success: false, error: "Code snippet exceeds 32 KB limit." });
+  }
+  const started = Date.now();
   const outputLogs = [];
   outputLogs.push(`[SYSTEM] Initializing ${language === "python" ? "Python 3.11" : "Node.js v20"} Sandbox Environment...`);
-  outputLogs.push(`[AUTH] Authenticating demo API Key: auv_demo_7f8a91b... OK`);
-  outputLogs.push(`[API] GET /api/v1/demo/ticker -> BTC/USDT Last: $88,450.25 (24h Change: +3.42%)`);
-  if (code.includes("BUY") || code.includes("order") || code.includes("place_order")) {
-    outputLogs.push(`[STRATEGY] Condition triggered! Price > SMA(20).`);
-    outputLogs.push(`[ORDER] POST /api/v1/demo/order -> Executed MARKET BUY 0.05 BTC @ $88,450.25`);
-    outputLogs.push(`[PORTFOLIO] Balance Updated: free USDT $28,027.68 | free BTC 0.235 BTC`);
-    outputLogs.push(`[SUCCESS] Paper Trade order executed successfully! Order ID: ord_demo_x9281a`);
+  let liveLast = 0;
+  let livePct = 0;
+  try {
+    const live = await fetchLiveDemoTicker("BTC/USDT");
+    liveLast = live.last;
+    livePct = live.priceChangePercent;
+    outputLogs.push(`[API] GET /api/v1/demo/ticker -> BTC/USDT Live: $${liveLast.toLocaleString("en-US", { maximumFractionDigits: 2 })} (24h: ${livePct >= 0 ? "+" : ""}${livePct.toFixed(2)}%)`);
+  } catch {
+    outputLogs.push("[API] GET /api/v1/demo/ticker -> Live exchange feed temporarily unreachable");
+  }
+  if (String(code).includes("BUY") || String(code).includes("order") || String(code).includes("place_order")) {
+    if (liveLast > 0) {
+      outputLogs.push(`[ORDER] POST /api/v1/demo/order -> Simulated MARKET BUY 0.05 BTC @ $${liveLast.toLocaleString("en-US", { maximumFractionDigits: 2 })}`);
+    } else {
+      outputLogs.push("[ORDER] Order simulation skipped: live ticker unavailable.");
+    }
   } else {
-    outputLogs.push(`[STRATEGY] Evaluating indicators... RSI = 54.2 (Neutral). No order triggered.`);
-    outputLogs.push(`[SYSTEM] Script completed with return code 0.`);
+    outputLogs.push("[SYSTEM] Script evaluated cleanly with return code 0.");
   }
   res.json({
     success: true,
-    executionTimeMs: Math.floor(120 + Math.random() * 80),
+    executionTimeMs: Math.max(15, Date.now() - started),
     logs: outputLogs
   });
 });
@@ -10800,8 +16653,13 @@ function formatTelegramDeliveryError(rawDesc) {
   }
   return rawDesc || "Telegram API returned an error. Please verify your Bot Token and Chat ID.";
 }
-app.get("/api/scanner-bot/channel-status", async (_req, res) => {
+app2.get("/api/scanner-bot/channel-status", async (req, res) => {
   try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, serverTokenConfigured: false, error: "Authentication required.", chats: [] });
+    }
+    if (!enforceRateLimit(req, res, "tg_status", 20, 6e4, verified.uid)) return;
     const serverToken = normalizeServerTelegramToken(process.env.SCANNER_TELEGRAM_BOT_TOKEN);
     if (!serverToken || !serverToken.includes(":")) {
       return res.json({ success: true, serverTokenConfigured: false, chats: [] });
@@ -10850,12 +16708,20 @@ app.get("/api/scanner-bot/channel-status", async (_req, res) => {
     });
   }
 });
-app.post("/api/telegram/send", async (req, res) => {
+app2.post("/api/telegram/send", async (req, res) => {
   try {
-    const rawToken = resolveServerTelegramToken(
-      req.body?.botToken,
-      Boolean(req.body?.useServerScannerToken)
-    );
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required to send Telegram alerts." });
+    }
+    if (!enforceRateLimit(req, res, "tg_send", 30, 6e4, verified.uid)) return;
+    const bodyToken = resolveServerTelegramToken(req.body?.botToken, false);
+    const allowServerFallback = Boolean(req.body?.useServerScannerToken);
+    const sessionSnap = allowServerFallback && !bodyToken ? serverRunnerSessions.get(verified.uid) : void 0;
+    const chanSessToken = sessionSnap ? normalizeServerTelegramToken(sessionSnap.scannerBot?.telegramChannel?.botToken) : "";
+    const profSessToken = sessionSnap ? normalizeServerTelegramToken(sessionSnap.profile?.notifications?.telegramBotToken) : "";
+    const envSessToken = allowServerFallback ? normalizeServerTelegramToken(process.env.SCANNER_TELEGRAM_BOT_TOKEN) : "";
+    const rawToken = bodyToken || chanSessToken || profSessToken || envSessToken;
     const rawChatId = typeof req.body?.chatId === "string" || typeof req.body?.chatId === "number" ? String(req.body.chatId).trim() : "";
     const rawMessage = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     if (!rawToken || !rawChatId || !rawMessage) {
@@ -10870,20 +16736,30 @@ app.post("/api/telegram/send", async (req, res) => {
     if (rawMessage.length > 4096) {
       return res.status(400).json({ success: false, error: "Telegram message exceeds 4096 character limit." });
     }
-    const url = `https://api.telegram.org/bot${encodeURIComponent(rawToken)}/sendMessage`;
-    const tgRes = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: rawChatId,
-        text: rawMessage,
-        parse_mode: "HTML",
-        disable_web_page_preview: true
-      }),
-      signal: AbortSignal.timeout(8e3)
-    });
-    const tgData = await tgRes.json();
-    if (tgRes.ok && tgData.ok) {
+    const sendWithToken = async (tok) => {
+      const url = `https://api.telegram.org/bot${encodeURIComponent(tok)}/sendMessage`;
+      const tgRes2 = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: rawChatId,
+          text: rawMessage,
+          parse_mode: "HTML",
+          disable_web_page_preview: true
+        }),
+        signal: AbortSignal.timeout(8e3)
+      });
+      const tgData2 = await tgRes2.json().catch(() => ({}));
+      return { tgRes: tgRes2, tgData: tgData2 };
+    };
+    let { tgRes, tgData } = await sendWithToken(rawToken);
+    if ((!tgRes.ok || !tgData?.ok) && tgRes.status === 401 && allowServerFallback && !bodyToken) {
+      const altToken = [chanSessToken, profSessToken, envSessToken].find((t) => t.includes(":") && t !== rawToken);
+      if (altToken) {
+        ({ tgRes, tgData } = await sendWithToken(altToken));
+      }
+    }
+    if (tgRes.ok && tgData?.ok) {
       return res.json({ success: true, result: tgData.result });
     }
     return res.status(400).json({
@@ -10897,8 +16773,50 @@ app.post("/api/telegram/send", async (req, res) => {
     });
   }
 });
-app.post("/api/telegram/detect-chat", async (req, res) => {
+app2.post("/api/telegram/send-morning-greeting", async (req, res) => {
   try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required." });
+    }
+    if (!enforceRateLimit(req, res, "tg_morning", 10, 6e4, verified.uid)) return;
+    const sessionSnap = serverRunnerSessions.get(verified.uid);
+    const bodyToken = resolveServerTelegramToken(req.body?.botToken, false);
+    const profToken = normalizeServerTelegramToken(sessionSnap?.profile?.notifications?.telegramBotToken);
+    const chanToken = normalizeServerTelegramToken(sessionSnap?.scannerBot?.telegramChannel?.botToken);
+    const envToken = normalizeServerTelegramToken(process.env.SCANNER_TELEGRAM_BOT_TOKEN);
+    const rawToken = bodyToken || profToken || chanToken || (req.body?.useServerScannerToken ? envToken : "");
+    const rawChatId = typeof req.body?.chatId === "string" || typeof req.body?.chatId === "number" ? String(req.body.chatId).trim() : normalizeTelegramChatId(sessionSnap?.profile?.notifications?.telegramChatId);
+    const lang = req.body?.language || "en";
+    if (!rawToken || !rawChatId) {
+      return res.status(400).json({ success: false, error: "Valid Telegram Bot Token and Chat ID are required." });
+    }
+    const morningHtml = formatMorningGreetingTelegramMessage(lang);
+    let sent = await sendServerTelegramHtmlAlert(rawToken, rawChatId, morningHtml);
+    if (!sent.ok && sent.statusCode === 401) {
+      const altToken = [profToken, chanToken, envToken].find((t) => t.includes(":") && t !== rawToken);
+      if (altToken) {
+        sent = await sendServerTelegramHtmlAlert(altToken, rawChatId, morningHtml);
+      }
+    }
+    if (sent.ok) {
+      return res.json({ success: true, message: "Morning greeting sent successfully!" });
+    }
+    return res.status(400).json({
+      success: false,
+      error: sent.error || "Failed to send morning greeting via Telegram API."
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "Server error" });
+  }
+});
+app2.post("/api/telegram/detect-chat", async (req, res) => {
+  try {
+    const verified = await verifyFirebaseIdTokenFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ success: false, error: "Verified sign-in required to detect Telegram channels." });
+    }
+    if (!enforceRateLimit(req, res, "tg_detect", 20, 6e4, verified.uid)) return;
     const rawToken = resolveServerTelegramToken(
       req.body?.botToken,
       Boolean(req.body?.useServerScannerToken)
@@ -10906,24 +16824,68 @@ app.post("/api/telegram/detect-chat", async (req, res) => {
     if (!rawToken || !rawToken.includes(":") || rawToken.length < 10) {
       return res.status(400).json({ success: false, error: "Valid Telegram Bot Token is required first." });
     }
+    const candidateChatId = typeof req.body?.candidateChatId === "string" || typeof req.body?.candidateChatId === "number" ? String(req.body.candidateChatId).trim() : "";
     const allowed = encodeURIComponent(
       JSON.stringify(["message", "channel_post", "edited_channel_post", "my_chat_member", "chat_member"])
     );
-    const url = `https://api.telegram.org/bot${encodeURIComponent(rawToken)}/getUpdates?limit=25&allowed_updates=${allowed}`;
-    const tgRes = await fetch(url, {
-      method: "GET",
-      signal: AbortSignal.timeout(8e3)
-    });
-    const tgData = await tgRes.json();
-    if (!tgRes.ok || !tgData.ok) {
+    const [meRes, updRes, candRes] = await Promise.all([
+      fetch(`https://api.telegram.org/bot${encodeURIComponent(rawToken)}/getMe`, {
+        method: "GET",
+        signal: AbortSignal.timeout(7e3)
+      }),
+      fetch(`https://api.telegram.org/bot${encodeURIComponent(rawToken)}/getUpdates?limit=25&allowed_updates=${allowed}`, {
+        method: "GET",
+        signal: AbortSignal.timeout(8e3)
+      }),
+      candidateChatId.length >= 2 ? fetch(
+        `https://api.telegram.org/bot${encodeURIComponent(rawToken)}/getChat?chat_id=${encodeURIComponent(candidateChatId)}`,
+        { method: "GET", signal: AbortSignal.timeout(6e3) }
+      ) : Promise.resolve(null)
+    ]);
+    const meData = await meRes.json().catch(() => null);
+    if (!meRes.ok || !meData?.ok) {
       return res.status(400).json({
         success: false,
-        error: formatTelegramDeliveryError(String(tgData?.description || "Could not verify Bot Token with Telegram API."))
+        error: formatTelegramDeliveryError(String(meData?.description || "Invalid Telegram Bot Token."))
       });
     }
-    const updates = Array.isArray(tgData.result) ? tgData.result : [];
+    const botUsername = String(meData.result?.username || "");
+    const botName = String(meData.result?.first_name || "");
+    const updData = await updRes.json().catch(() => null);
+    const updates = updRes.ok && updData?.ok && Array.isArray(updData.result) ? updData.result : [];
     const chats = extractDetectedTelegramChats(updates);
-    return res.json({ success: true, chats });
+    let candidateChatError;
+    if (candRes) {
+      const candData = await candRes.json().catch(() => null);
+      if (candRes.ok && candData?.ok && candData?.result?.id !== void 0) {
+        const cObj = candData.result;
+        const cid = String(cObj.id);
+        if (!chats.some((c) => c.chatId === cid)) {
+          chats.unshift({
+            chatId: cid,
+            label: cObj.title || (cObj.username ? `@${cObj.username}` : "") || [cObj.first_name, cObj.last_name].filter(Boolean).join(" ") || cid,
+            type: String(cObj.type || "channel")
+          });
+        }
+      } else if (candData?.description) {
+        candidateChatError = formatTelegramDeliveryError(String(candData.description));
+      }
+    }
+    if (!updRes.ok && !updData?.ok && chats.length === 0) {
+      return res.status(400).json({
+        success: false,
+        botUsername,
+        botName,
+        error: formatTelegramDeliveryError(String(updData?.description || "Could not verify Bot Token with Telegram API."))
+      });
+    }
+    return res.json({
+      success: true,
+      botUsername,
+      botName,
+      chats,
+      ...candidateChatError ? { candidateChatError } : {}
+    });
   } catch (err) {
     res.status(500).json({
       success: false,
@@ -10935,8 +16897,8 @@ var cachedFirebaseWebApiKey = null;
 function getFirebaseWebApiKey() {
   if (cachedFirebaseWebApiKey !== null) return cachedFirebaseWebApiKey;
   try {
-    const cfgPath = path.resolve(__dirname, "firebase-applet-config.json");
-    const raw = fs.readFileSync(cfgPath, "utf-8");
+    const cfgPath = path2.resolve(__dirname, "firebase-applet-config.json");
+    const raw = fs2.readFileSync(cfgPath, "utf-8");
     const parsed = JSON.parse(raw);
     const val = typeof parsed?.apiKey === "string" ? parsed.apiKey.trim() : "";
     cachedFirebaseWebApiKey = val;
@@ -10951,7 +16913,7 @@ async function verifyFirebaseBearerToken(authHeader) {
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
   const idToken = authHeader.slice(7).trim();
   if (!idToken || idToken.length > 8192) return null;
-  const tokenHash = crypto.createHash("sha256").update(idToken).digest("hex");
+  const tokenHash = crypto3.createHash("sha256").update(idToken).digest("hex");
   const cached = verifiedIdTokenCache.get(tokenHash);
   if (cached && cached.expiresAt > Date.now()) {
     return { uid: cached.uid, emailVerified: cached.emailVerified };
@@ -10980,7 +16942,7 @@ async function verifyFirebaseBearerToken(authHeader) {
     return null;
   }
 }
-var COMMUNITY_MEDIA_DIR = path.resolve(__dirname, "data", "community-media");
+var COMMUNITY_MEDIA_DIR = path2.resolve(__dirname, "data", "community-media");
 var COMMUNITY_MEDIA_MAX_BYTES = 25 * 1024 * 1024;
 var COMMUNITY_MEDIA_ID_RE = /^cm_[0-9]+_[a-f0-9]+\.(png|jpe?g|webp|gif|mp4|webm|mov|m4v|pdf)$/i;
 var EXTENSION_MIME_MAP = {
@@ -11019,7 +16981,7 @@ function resolveSafeMediaExt(originalName, contentTypeHeader) {
   }
   return null;
 }
-app.post(
+app2.post(
   "/api/community/media",
   express.raw({ type: "*/*", limit: "26mb" }),
   async (req, res) => {
@@ -11031,6 +16993,7 @@ app.post(
       if (!authUser.emailVerified) {
         return res.status(403).json({ success: false, error: "Verified email required to upload media." });
       }
+      if (!enforceRateLimit(req, res, "community_media_upload", 20, 6e4, authUser.uid)) return;
       const rawBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       if (rawBuf.length === 0) {
         return res.status(400).json({ success: false, error: "Empty file payload." });
@@ -11047,7 +17010,7 @@ app.post(
           rawFileName = headerName;
         }
       }
-      const safeDisplayName = path.basename(rawFileName).replace(/[^\w.\-\s()]/g, "_").slice(0, 140) || "attachment";
+      const safeDisplayName = path2.basename(rawFileName).replace(/[^\w.\-\s()]/g, "_").slice(0, 140) || "attachment";
       const contentType = typeof req.headers["content-type"] === "string" ? req.headers["content-type"] : "";
       const ext = resolveSafeMediaExt(safeDisplayName, contentType);
       if (!ext || !EXTENSION_MIME_MAP[ext]) {
@@ -11056,14 +17019,20 @@ app.post(
           error: "Only PNG, JPG, WEBP, GIF, MP4, WEBM, MOV, M4V, and PDF files are allowed."
         });
       }
+      if (!matchesMediaMagicBytes(ext, rawBuf)) {
+        return res.status(400).json({
+          success: false,
+          error: "File signature does not match the declared file type."
+        });
+      }
       const info = EXTENSION_MIME_MAP[ext];
-      const mediaId = `cm_${Date.now()}_${crypto.randomBytes(6).toString("hex")}.${ext}`;
-      await fs.promises.mkdir(COMMUNITY_MEDIA_DIR, { recursive: true });
-      const targetPath = path.resolve(COMMUNITY_MEDIA_DIR, mediaId);
-      if (!targetPath.startsWith(COMMUNITY_MEDIA_DIR + path.sep)) {
+      const mediaId = `cm_${Date.now()}_${crypto3.randomBytes(6).toString("hex")}.${ext}`;
+      await fs2.promises.mkdir(COMMUNITY_MEDIA_DIR, { recursive: true });
+      const targetPath = path2.resolve(COMMUNITY_MEDIA_DIR, mediaId);
+      if (!targetPath.startsWith(COMMUNITY_MEDIA_DIR + path2.sep)) {
         return res.status(400).json({ success: false, error: "Invalid target path." });
       }
-      await fs.promises.writeFile(targetPath, rawBuf);
+      await fs2.promises.writeFile(targetPath, rawBuf, { mode: 384 });
       return res.json({
         success: true,
         mediaId,
@@ -11081,7 +17050,7 @@ app.post(
     }
   }
 );
-app.get("/api/community/media/:mediaId", async (req, res) => {
+app2.get("/api/community/media/:mediaId", async (req, res) => {
   try {
     const rawId = String(req.params.mediaId || "").trim();
     if (!COMMUNITY_MEDIA_ID_RE.test(rawId)) {
@@ -11092,11 +17061,11 @@ app.get("/api/community/media/:mediaId", async (req, res) => {
     if (!info) {
       return res.status(400).json({ success: false, error: "Unsupported media type." });
     }
-    const resolvedPath = path.resolve(COMMUNITY_MEDIA_DIR, rawId);
-    if (!resolvedPath.startsWith(COMMUNITY_MEDIA_DIR + path.sep)) {
+    const resolvedPath = path2.resolve(COMMUNITY_MEDIA_DIR, rawId);
+    if (!resolvedPath.startsWith(COMMUNITY_MEDIA_DIR + path2.sep)) {
       return res.status(403).json({ success: false, error: "Forbidden path." });
     }
-    const exists = await fs.promises.access(resolvedPath, fs.constants.R_OK).then(() => true).catch(() => false);
+    const exists = await fs2.promises.access(resolvedPath, fs2.constants.R_OK).then(() => true).catch(() => false);
     if (!exists) {
       return res.status(404).json({ success: false, error: "Media file not found." });
     }
@@ -11113,8 +17082,16 @@ app.get("/api/community/media/:mediaId", async (req, res) => {
 async function sendServerTelegramHtmlAlert(botTokenRaw, chatIdRaw, htmlMessage) {
   const token = normalizeServerTelegramToken(botTokenRaw);
   const chatId = typeof chatIdRaw === "string" || typeof chatIdRaw === "number" ? String(chatIdRaw).trim() : "";
-  if (!token || !token.includes(":") || !chatId || !htmlMessage) return false;
-  try {
+  if (!token || !token.includes(":")) {
+    return { ok: false, error: "Missing or invalid Telegram Bot Token" };
+  }
+  if (!chatId || chatId.length < 2) {
+    return { ok: false, error: "Missing Telegram Chat / Channel ID" };
+  }
+  if (!htmlMessage) {
+    return { ok: false, error: "Empty Telegram alert payload" };
+  }
+  const attemptSend = async () => {
     const url = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
     const tgRes = await fetch(url, {
       method: "POST",
@@ -11125,20 +17102,40 @@ async function sendServerTelegramHtmlAlert(botTokenRaw, chatIdRaw, htmlMessage) 
         parse_mode: "HTML",
         disable_web_page_preview: true
       }),
-      signal: AbortSignal.timeout(7e3)
+      signal: AbortSignal.timeout(7500)
     });
     const tgData = await tgRes.json().catch(() => ({}));
-    return Boolean(tgRes.ok && tgData?.ok);
-  } catch {
-    return false;
+    if (tgRes.ok && tgData?.ok) {
+      return { ok: true, statusCode: tgRes.status };
+    }
+    const rawDesc = String(tgData?.description || `HTTP ${tgRes.status}`);
+    const retryAfterSec = tgRes.status === 429 && Number.isFinite(Number(tgData?.parameters?.retry_after)) ? Math.max(1, Number(tgData.parameters.retry_after)) : void 0;
+    return {
+      ok: false,
+      statusCode: tgRes.status,
+      retryAfterSec,
+      error: formatTelegramDeliveryError(rawDesc)
+    };
+  };
+  try {
+    const first = await attemptSend();
+    if (first.ok) return { ok: true, statusCode: first.statusCode };
+    if (first.statusCode === 429 && first.retryAfterSec) {
+      await new Promise((r) => setTimeout(r, Math.min(2500, first.retryAfterSec * 1e3)));
+      const second = await attemptSend();
+      return { ok: second.ok, statusCode: second.statusCode, error: second.error };
+    }
+    return { ok: false, statusCode: first.statusCode, error: first.error };
+  } catch (err) {
+    return { ok: false, error: err?.message || "Telegram network request timed out" };
   }
 }
-var RUNNER_CACHE_DIR = path.resolve(__dirname, ".runner-cache");
+var RUNNER_CACHE_DIR = path2.resolve(__dirname, ".runner-cache");
 function loadFirebaseProjectId() {
   try {
-    const cfgPath = path.resolve(__dirname, "firebase-applet-config.json");
-    if (fs.existsSync(cfgPath)) {
-      const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf-8"));
+    const cfgPath = path2.resolve(__dirname, "firebase-applet-config.json");
+    if (fs2.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs2.readFileSync(cfgPath, "utf-8"));
       if (typeof parsed?.projectId === "string" && parsed.projectId.trim()) {
         return parsed.projectId.trim();
       }
@@ -11224,7 +17221,7 @@ async function verifyFirebaseIdTokenFromRequest(req) {
       pem = certs[header.kid];
     }
     if (!pem) return null;
-    const verifier = crypto.createVerify("RSA-SHA256");
+    const verifier = crypto3.createVerify("RSA-SHA256");
     verifier.update(`${parts[0]}.${parts[1]}`);
     verifier.end();
     if (!verifier.verify(pem, signatureBuf)) {
@@ -11243,12 +17240,66 @@ var serverPendingRealBotIds = /* @__PURE__ */ new Map();
 var serverSentTelegramKeys = /* @__PURE__ */ new Map();
 var serverTickerHistoryCache = /* @__PURE__ */ new Map();
 var serverChartAnalysisCache = /* @__PURE__ */ new Map();
+var serverOrderBookCache = /* @__PURE__ */ new Map();
+var serverBookTickerCache = /* @__PURE__ */ new Map();
+async function fetchServerSpotOrderBook(pair, limit = 20) {
+  const cleanSym = normalizeBinancePair(pair);
+  const nowMs = Date.now();
+  const cached = serverOrderBookCache.get(cleanSym);
+  if (cached && nowMs - cached.fetchedAt < 8e3) {
+    return cached.orderBook;
+  }
+  const endpoints = [
+    `https://api.binance.com/api/v3/depth?symbol=${cleanSym}&limit=${limit}`,
+    `https://data-api.binance.vision/api/v3/depth?symbol=${cleanSym}&limit=${limit}`
+  ];
+  for (const url of endpoints) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(4e3) });
+      if (!r.ok) continue;
+      const raw = await r.json();
+      const snapshot = parseBinanceDepthResponse(pair, raw, Date.now());
+      if (snapshot) {
+        serverOrderBookCache.set(cleanSym, { fetchedAt: Date.now(), orderBook: snapshot });
+        return snapshot;
+      }
+    } catch {
+    }
+  }
+  return null;
+}
+async function fetchServerSpotBookTicker(pair) {
+  const cleanSym = normalizeBinancePair(pair);
+  const nowMs = Date.now();
+  const cached = serverBookTickerCache.get(cleanSym);
+  if (cached && nowMs - cached.fetchedAt < 8e3) {
+    return cached.bookTicker;
+  }
+  const endpoints = [
+    `https://api.binance.com/api/v3/ticker/bookTicker?symbol=${cleanSym}`,
+    `https://data-api.binance.vision/api/v3/ticker/bookTicker?symbol=${cleanSym}`
+  ];
+  for (const url of endpoints) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(4e3) });
+      if (!r.ok) continue;
+      const raw = await r.json();
+      const quote = parseBinanceBookTickerResponse(pair, raw, Date.now());
+      if (quote) {
+        serverBookTickerCache.set(cleanSym, { fetchedAt: Date.now(), bookTicker: quote });
+        return quote;
+      }
+    } catch {
+    }
+  }
+  return null;
+}
 function getRunnerSessionFilePath(uid) {
   if (!isValidRunnerUid(uid)) {
     throw new Error("Invalid runner session UID");
   }
-  const resolved = path.resolve(RUNNER_CACHE_DIR, `${uid}.json`);
-  if (!resolved.startsWith(RUNNER_CACHE_DIR + path.sep)) {
+  const resolved = path2.resolve(RUNNER_CACHE_DIR, `${uid}.json`);
+  if (!resolved.startsWith(RUNNER_CACHE_DIR + path2.sep)) {
     throw new Error("Invalid runner session path");
   }
   return resolved;
@@ -11256,47 +17307,198 @@ function getRunnerSessionFilePath(uid) {
 function hasServerExchangeCredentials(k) {
   return Boolean(k && typeof k.apiKey === "string" && k.apiKey.trim() && typeof k.apiSecret === "string" && k.apiSecret.trim());
 }
+var RUNNER_VAULT_DIR = path2.resolve(RUNNER_CACHE_DIR, ".vault");
+var RUNNER_VAULT_KEY_FILE = path2.resolve(RUNNER_CACHE_DIR, ".vault.key");
+var cachedRunnerVaultKey = null;
+function getOrCreateRunnerVaultKey() {
+  if (cachedRunnerVaultKey) return cachedRunnerVaultKey;
+  const envSecret = process.env.RUNNER_VAULT_SECRET || process.env.SESSION_SECRET;
+  if (envSecret && envSecret.trim().length >= 16) {
+    cachedRunnerVaultKey = crypto3.createHash("sha256").update(envSecret.trim(), "utf8").digest();
+    return cachedRunnerVaultKey;
+  }
+  try {
+    fs2.mkdirSync(RUNNER_CACHE_DIR, { recursive: true, mode: 448 });
+    if (fs2.existsSync(RUNNER_VAULT_KEY_FILE)) {
+      const hex = fs2.readFileSync(RUNNER_VAULT_KEY_FILE, "utf-8").trim();
+      const parsed = Buffer.from(hex, "hex");
+      if (parsed.length === 32) {
+        cachedRunnerVaultKey = parsed;
+        return cachedRunnerVaultKey;
+      }
+    }
+    const generated = crypto3.randomBytes(32);
+    fs2.writeFileSync(RUNNER_VAULT_KEY_FILE, generated.toString("hex"), { encoding: "utf-8", mode: 384 });
+    cachedRunnerVaultKey = generated;
+    return cachedRunnerVaultKey;
+  } catch {
+    cachedRunnerVaultKey = crypto3.randomBytes(32);
+    return cachedRunnerVaultKey;
+  }
+}
+function getRunnerVaultFilePath(uid) {
+  if (!isValidRunnerUid(uid)) throw new Error("Invalid runner vault UID");
+  const resolved = path2.resolve(RUNNER_VAULT_DIR, `${uid}.enc`);
+  if (!resolved.startsWith(RUNNER_VAULT_DIR + path2.sep)) {
+    throw new Error("Invalid runner vault path");
+  }
+  return resolved;
+}
+async function persistRunnerSecretsToVault(session) {
+  try {
+    const payload = {
+      telegramBotToken: session.profile?.notifications?.telegramBotToken || void 0,
+      telegramWebhook: session.profile?.notifications?.telegramWebhook || void 0,
+      tradingViewWebhookSecret: session.profile?.tradingViewWebhookSecret || void 0,
+      exchangeKeys: Array.isArray(session.exchangeKeys) && session.exchangeKeys.length > 0 ? session.exchangeKeys : void 0,
+      scannerTelegramBotToken: session.scannerBot?.telegramChannel?.botToken || void 0,
+      scannerSeparateApiKey: session.scannerBot?.separateApiKey && (session.scannerBot.separateApiKey.apiKey || session.scannerBot.separateApiKey.apiSecret) ? {
+        apiKey: session.scannerBot.separateApiKey.apiKey,
+        apiSecret: session.scannerBot.separateApiKey.apiSecret
+      } : void 0
+    };
+    const hasAnySecret = Boolean(
+      payload.telegramBotToken || payload.telegramWebhook || payload.tradingViewWebhookSecret || payload.exchangeKeys?.length || payload.scannerTelegramBotToken || payload.scannerSeparateApiKey
+    );
+    const vaultPath = getRunnerVaultFilePath(session.uid);
+    if (!hasAnySecret) {
+      if (fs2.existsSync(vaultPath)) {
+        await fs2.promises.unlink(vaultPath).catch(() => {
+        });
+      }
+      return;
+    }
+    await fs2.promises.mkdir(RUNNER_VAULT_DIR, { recursive: true, mode: 448 });
+    const encrypted = encryptVaultPayload(JSON.stringify(payload), getOrCreateRunnerVaultKey());
+    await fs2.promises.writeFile(vaultPath, encrypted, { encoding: "utf-8", mode: 384 });
+  } catch {
+  }
+}
+function restoreRunnerSecretsFromVault(session) {
+  try {
+    const vaultPath = getRunnerVaultFilePath(session.uid);
+    if (!fs2.existsSync(vaultPath)) return session;
+    const raw = fs2.readFileSync(vaultPath, "utf-8");
+    const decrypted = decryptVaultPayload(raw, getOrCreateRunnerVaultKey());
+    if (!decrypted) return session;
+    const secrets = JSON.parse(decrypted);
+    const restoredNotifs = session.profile?.notifications ? {
+      ...session.profile.notifications,
+      ...secrets.telegramBotToken ? { telegramBotToken: secrets.telegramBotToken } : {},
+      ...secrets.telegramWebhook ? { telegramWebhook: secrets.telegramWebhook } : {}
+    } : session.profile?.notifications;
+    const restoredScanner = session.scannerBot ? {
+      ...session.scannerBot,
+      telegramChannel: {
+        ...session.scannerBot.telegramChannel,
+        botToken: secrets.scannerTelegramBotToken || session.scannerBot.telegramChannel?.botToken || ""
+      },
+      separateApiKey: secrets.scannerSeparateApiKey ? {
+        ...session.scannerBot.separateApiKey,
+        apiKey: secrets.scannerSeparateApiKey.apiKey || session.scannerBot.separateApiKey?.apiKey || "",
+        apiSecret: secrets.scannerSeparateApiKey.apiSecret || session.scannerBot.separateApiKey?.apiSecret || ""
+      } : session.scannerBot.separateApiKey
+    } : session.scannerBot;
+    return {
+      ...session,
+      exchangeKeys: Array.isArray(secrets.exchangeKeys) && secrets.exchangeKeys.length > 0 ? secrets.exchangeKeys : session.exchangeKeys,
+      profile: {
+        ...session.profile,
+        ...secrets.tradingViewWebhookSecret ? { tradingViewWebhookSecret: secrets.tradingViewWebhookSecret } : {},
+        ...restoredNotifs ? { notifications: restoredNotifs } : {}
+      },
+      scannerBot: restoredScanner
+    };
+  } catch {
+    return session;
+  }
+}
 async function persistRunnerSessionToDisk(session) {
   try {
-    await fs.promises.mkdir(RUNNER_CACHE_DIR, { recursive: true });
+    await fs2.promises.mkdir(RUNNER_CACHE_DIR, { recursive: true, mode: 448 });
     const filePath = getRunnerSessionFilePath(session.uid);
     const sanitized = sanitizeSessionForDisk(session);
-    await fs.promises.writeFile(filePath, JSON.stringify(sanitized), "utf-8");
+    await fs2.promises.writeFile(filePath, JSON.stringify(sanitized), { encoding: "utf-8", mode: 384 });
+    await persistRunnerSecretsToVault(session);
   } catch {
   }
 }
 function loadRunnerSessionsFromDisk() {
   try {
-    if (!fs.existsSync(RUNNER_CACHE_DIR)) return;
-    const files = fs.readdirSync(RUNNER_CACHE_DIR);
+    if (!fs2.existsSync(RUNNER_CACHE_DIR)) return;
+    const files = fs2.readdirSync(RUNNER_CACHE_DIR);
     for (const fileName of files) {
       if (!fileName.endsWith(".json")) continue;
       const uid = fileName.slice(0, -5);
       if (!isValidRunnerUid(uid)) continue;
       try {
         const filePath = getRunnerSessionFilePath(uid);
-        const raw = fs.readFileSync(filePath, "utf-8");
+        const raw = fs2.readFileSync(filePath, "utf-8");
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== "object" || parsed.uid !== uid) continue;
-        const restored = {
+        const deletedBotIds = Array.isArray(parsed.deletedBotIds) ? parsed.deletedBotIds.filter((id) => typeof id === "string" && id.length > 0).slice(-500) : [];
+        const deletedOrderIds = Array.isArray(parsed.deletedOrderIds) ? parsed.deletedOrderIds.filter((id) => typeof id === "string" && id.length > 0).slice(-1500) : [];
+        const historyClearedAtMap = {};
+        if (parsed.historyClearedAtMap && typeof parsed.historyClearedAtMap === "object") {
+          ["ALL", "PAPER", "DEMO", "LIVE"].forEach((scope) => {
+            const val = Number(parsed.historyClearedAtMap[scope]);
+            if (Number.isFinite(val) && val > 0) historyClearedAtMap[scope] = val;
+          });
+        }
+        const delBotSet = new Set(deletedBotIds);
+        const delOrdSet = new Set(deletedOrderIds);
+        const rawBots = Array.isArray(parsed.bots) ? parsed.bots : [];
+        const rawOrders = Array.isArray(parsed.orders) ? parsed.orders : [];
+        const filteredBots = rawBots.filter((b) => b?.id && !delBotSet.has(b.id));
+        const filteredOrders = rawOrders.filter((o) => {
+          if (!o?.id || delOrdSet.has(o.id)) return false;
+          const m = o.mode || (o.isDemo ? "PAPER" : "LIVE");
+          const cutoff = Math.max(historyClearedAtMap.ALL || 0, historyClearedAtMap[m] || 0);
+          if (cutoff > 0) {
+            const ts = Date.parse(o.timestamp || "");
+            if (!Number.isFinite(ts) || ts <= cutoff) return false;
+          }
+          return true;
+        });
+        const baseRestored = {
           uid,
           enabled: parsed.enabled !== false,
           forceAlwaysServer: Boolean(parsed.forceAlwaysServer),
           autoTradeEnabled: parsed.autoTradeEnabled !== false,
+          activeMode: parsed.activeMode || "PAPER",
           clientVisible: false,
           lastClientHeartbeatAt: Number(parsed.lastClientSyncAt || 0),
           lastClientSyncAt: Number(parsed.lastClientSyncAt || 0),
-          bots: Array.isArray(parsed.bots) ? parsed.bots : [],
-          orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+          bots: filteredBots,
+          orders: filteredOrders,
           profile: parsed.profile || {},
           exchangeKeys: [],
+          scannerBot: parsed.scannerBot || null,
+          scannerBotRevision: Number(parsed.scannerBotRevision || 0),
           serverRevision: Number(parsed.serverRevision || 1),
           serverTickCount: Number(parsed.serverTickCount || 0),
           serverTradesExecuted: Number(parsed.serverTradesExecuted || 0),
           lastExecutedAt: typeof parsed.lastExecutedAt === "string" ? parsed.lastExecutedAt : void 0,
-          recentServerEvents: Array.isArray(parsed.recentServerEvents) ? parsed.recentServerEvents : []
+          recentServerEvents: Array.isArray(parsed.recentServerEvents) ? parsed.recentServerEvents : [],
+          deletedBotIds,
+          deletedOrderIds,
+          historyClearedAtMap
         };
-        serverRunnerSessions.set(uid, restored);
+        const restored = restoreRunnerSecretsFromVault(baseRestored);
+        const rec = reconcileRunnerSessionState(restored);
+        if (rec.changed) {
+          const healed = {
+            ...rec.session,
+            serverRevision: Math.max(1, restored.serverRevision) + 1
+          };
+          serverRunnerSessions.set(uid, healed);
+          try {
+            fs2.writeFileSync(filePath, JSON.stringify(sanitizeSessionForDisk(healed)), { encoding: "utf-8", mode: 384 });
+          } catch {
+          }
+        } else {
+          serverRunnerSessions.set(uid, restored);
+        }
       } catch {
       }
     }
@@ -11304,24 +17506,88 @@ function loadRunnerSessionsFromDisk() {
   }
 }
 loadRunnerSessionsFromDisk();
+var serverFuturesFundingCache = null;
+async function fetchServerFuturesFundingRates() {
+  const nowMs = Date.now();
+  if (serverFuturesFundingCache && nowMs - serverFuturesFundingCache.fetchedAt < 6e4) {
+    return serverFuturesFundingCache.ratesByCleanSym;
+  }
+  const rates = /* @__PURE__ */ new Map();
+  try {
+    const res = await fetch("https://fapi.binance.com/fapi/v1/premiumIndex", {
+      signal: AbortSignal.timeout(4500)
+    });
+    if (res.ok) {
+      const rows = await res.json().catch(() => []);
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          const sym = String(row?.symbol || "").toUpperCase();
+          const pct = parseFloat(row?.lastFundingRate || "0") * 100;
+          if (sym && Number.isFinite(pct)) {
+            rates.set(sym, pct);
+          }
+        }
+        serverFuturesFundingCache = { fetchedAt: Date.now(), ratesByCleanSym: rates };
+        return rates;
+      }
+    }
+  } catch {
+  }
+  return serverFuturesFundingCache?.ratesByCleanSym ?? rates;
+}
 async function fetchServerRunnerLiveTickersAndAnalysis(sessionsToRun) {
   const pairSet = /* @__PURE__ */ new Set();
   const futuresPairSet = /* @__PURE__ */ new Set();
   const spotPairSet = /* @__PURE__ */ new Set();
   for (const s of sessionsToRun) {
+    const pendingRenewal = hasPendingNewDayLossRenewal(s);
     for (const b of s.bots || []) {
-      if (b?.status === "RUNNING" && b.pair) {
+      const isResumableLossBot = pendingRenewal && b?.status === "PAUSED" && (b.pausedBy === "CIRCUIT_BREAKER" || b.pausedBy === "BOT_LOSS_LIMIT");
+      if ((b?.status === "RUNNING" || isResumableLossBot) && b.pair) {
         pairSet.add(b.pair);
         if (b.strategy === "FUTURES_GRID") futuresPairSet.add(b.pair);
         else spotPairSet.add(b.pair);
       }
     }
+    if (s.scannerBot?.status === "RUNNING") {
+      const scIsFut = s.scannerBot.config?.marketType !== "SPOT";
+      if (s.scannerBot.activePosition?.symbol) {
+        pairSet.add(s.scannerBot.activePosition.symbol);
+        if (scIsFut) futuresPairSet.add(s.scannerBot.activePosition.symbol);
+        else spotPairSet.add(s.scannerBot.activePosition.symbol);
+      }
+      if (Array.isArray(s.scannerBot.trackedSignals)) {
+        for (const trackedSig of s.scannerBot.trackedSignals) {
+          if (trackedSig?.symbol) {
+            pairSet.add(trackedSig.symbol);
+            if (trackedSig.marketType === "SPOT") spotPairSet.add(trackedSig.symbol);
+            else futuresPairSet.add(trackedSig.symbol);
+          }
+        }
+      }
+      if (s.scannerBot.config?.selectedSymbol) {
+        pairSet.add(s.scannerBot.config.selectedSymbol);
+        if (scIsFut) futuresPairSet.add(s.scannerBot.config.selectedSymbol);
+        else spotPairSet.add(s.scannerBot.config.selectedSymbol);
+      }
+    }
+    if (s.scannerBot?.status === "RUNNING" || s.profile?.autoFuturesPilot?.enabled || s.profile?.autoSpotPilot?.enabled) {
+      for (const fallbackSym of ["BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT", "XRP/USDT"]) {
+        pairSet.add(fallbackSym);
+      }
+    }
   }
   const chartAnalysisByKey = /* @__PURE__ */ new Map();
+  const orderBooksBySymbol = /* @__PURE__ */ new Map();
+  const bookTickersBySymbol = /* @__PURE__ */ new Map();
+  const fundingRateBySymbol = /* @__PURE__ */ new Map();
   if (pairSet.size === 0) {
-    return { tickers: [], chartAnalysisByKey };
+    return { tickers: [], chartAnalysisByKey, orderBooksBySymbol, bookTickersBySymbol, fundingRateBySymbol };
   }
-  const { spotMap, futMap } = await getCombinedBinanceTickerMaps();
+  const [{ spotMap, futMap }, fundingRatesMap] = await Promise.all([
+    getCombinedBinanceTickerMaps(),
+    futuresPairSet.size > 0 ? fetchServerFuturesFundingRates() : Promise.resolve(/* @__PURE__ */ new Map())
+  ]);
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const tickers = [];
@@ -11331,6 +17597,12 @@ async function fetchServerRunnerLiveTickersAndAnalysis(sessionsToRun) {
     if (!raw) continue;
     const price = parseFloat(raw.lastPrice || raw.weightedAvgPrice || "0");
     if (!Number.isFinite(price) || price <= 0) continue;
+    if (futuresPairSet.has(pair)) {
+      const fPct = fundingRatesMap.get(cleanSym);
+      if (typeof fPct === "number" && Number.isFinite(fPct)) {
+        fundingRateBySymbol.set(pair, fPct);
+      }
+    }
     const prevHist = serverTickerHistoryCache.get(pair) || [];
     const nextHist = prevHist.length === 0 || Math.abs(prevHist[prevHist.length - 1] - price) / price > 1e-5 ? [...prevHist, price].slice(-36) : prevHist;
     serverTickerHistoryCache.set(pair, nextHist);
@@ -11357,8 +17629,9 @@ async function fetchServerRunnerLiveTickersAndAnalysis(sessionsToRun) {
   const klineTasks = [];
   for (const p of spotPairSet) klineTasks.push({ pair: p, isFutures: false, cacheKey: p });
   for (const p of futuresPairSet) klineTasks.push({ pair: p, isFutures: true, cacheKey: `${p}:FUTURES` });
-  await Promise.allSettled(
-    klineTasks.slice(0, 8).map(async (item) => {
+  const spotPairsToDepth = Array.from(spotPairSet).slice(0, 24);
+  await Promise.allSettled([
+    ...klineTasks.slice(0, 24).map(async (item) => {
       const existing = serverChartAnalysisCache.get(item.cacheKey);
       if (existing && nowMs - existing.fetchedAt < 6e4) {
         chartAnalysisByKey.set(item.cacheKey, existing.analysis);
@@ -11385,9 +17658,17 @@ async function fetchServerRunnerLiveTickersAndAnalysis(sessionsToRun) {
       });
       serverChartAnalysisCache.set(item.cacheKey, { fetchedAt: Date.now(), analysis });
       chartAnalysisByKey.set(item.cacheKey, analysis);
+    }),
+    ...spotPairsToDepth.map(async (pair) => {
+      const [ob, bt] = await Promise.all([
+        fetchServerSpotOrderBook(pair, 20),
+        fetchServerSpotBookTicker(pair)
+      ]);
+      if (ob) orderBooksBySymbol.set(pair, ob);
+      if (bt) bookTickersBySymbol.set(pair, bt);
     })
-  );
-  return { tickers, chartAnalysisByKey };
+  ]);
+  return { tickers, chartAnalysisByKey, orderBooksBySymbol, bookTickersBySymbol, fundingRateBySymbol };
 }
 async function dispatchServerPendingRealOrder(uid, item) {
   const pendingSet = serverPendingRealBotIds.get(uid) || /* @__PURE__ */ new Set();
@@ -11446,8 +17727,17 @@ async function dispatchServerPendingRealOrder(uid, item) {
       message: `\u2601\uFE0F\u{1F310} [${venueTag}] Server Executed ${firstConfirmed?.side} #${firstConfirmed?.exchangeOrderId} @ $${firstConfirmed?.price}`
     };
     const isConfirmedFuturesEntry = Boolean(firstConfirmed) && (firstConfirmed.outcome === "OPEN" || firstConfirmed.outcome === "ENTRY");
+    const isDeletedBot = (latestSession.deletedBotIds || []).includes(item.bot.id) || !latestSession.bots.some((b) => b.id === item.bot.id);
+    const liveBot = latestSession.bots.find((b) => b.id === item.bot.id);
+    const preservePauseState = liveBot && liveBot.status === "PAUSED" ? {
+      status: liveBot.status,
+      pausedBy: liveBot.pausedBy,
+      pauseReason: liveBot.pauseReason,
+      pausedMode: liveBot.pausedMode
+    } : {};
     const syncedBot = {
       ...item.updatedBot,
+      ...preservePauseState,
       lastActivityAt: exchNowIso,
       openPosition: item.updatedBot.openPosition && firstConfirmed && item.marketType === "SPOT" ? {
         ...item.updatedBot.openPosition,
@@ -11462,7 +17752,7 @@ async function dispatchServerPendingRealOrder(uid, item) {
       } : item.updatedBot.futuresPosition,
       logs: [exchLog, ...item.updatedBot.logs || []].slice(0, 50)
     };
-    const nextBots = latestSession.bots.map((b) => b.id === item.bot.id ? syncedBot : b);
+    const nextBots = isDeletedBot ? latestSession.bots : latestSession.bots.map((b) => b.id === item.bot.id ? syncedBot : b);
     const seen = /* @__PURE__ */ new Set();
     const nextOrders = [...confirmedOrders, ...item.canceledOrders, ...latestSession.orders].filter((o) => {
       if (!o?.id || seen.has(o.id)) return false;
@@ -11471,18 +17761,65 @@ async function dispatchServerPendingRealOrder(uid, item) {
     }).slice(0, 350);
     let nextProfile = { ...latestSession.profile };
     if (item.marketType === "SPOT" && item.updatedWallet) {
-      const avail = roundDec(item.updatedWallet.availableUsdt, 2);
+      const curLatestWallet = ensureModeWallet(nextProfile, item.botMode, nextBots, nextOrders);
+      let nextWallet = item.updatedWallet;
+      if (item.preWalletUpdatedAt && curLatestWallet.updatedAt !== item.preWalletUpdatedAt) {
+        let working = curLatestWallet;
+        for (const canOrd of item.canceledOrders) {
+          if (canOrd.side === "BUY") {
+            const rel = cancelBuyOrderReservation(working, {
+              orderId: canOrd.id,
+              reason: canOrd.reason || "Grid order canceled"
+            });
+            if (rel.ok) working = rel.wallet;
+          } else {
+            const rel = cancelSellOrderReservation(working, {
+              orderId: canOrd.id,
+              botId: item.bot.id,
+              symbol: canOrd.symbol,
+              quantity: canOrd.remainingQuantity ?? canOrd.amount,
+              reason: canOrd.reason || "Grid order canceled"
+            });
+            if (rel.ok) working = rel.wallet;
+          }
+        }
+        for (const confOrd of confirmedOrders) {
+          if (confOrd.side === "BUY") {
+            const tx = executeSpotBuy(working, {
+              orderId: confOrd.id,
+              botId: item.bot.id,
+              symbol: confOrd.symbol,
+              price: confOrd.price,
+              quantity: confOrd.amount,
+              feeRate: confOrd.total > 0 ? confOrd.fee / confOrd.total : void 0
+            });
+            if (tx.ok) working = tx.wallet;
+          } else {
+            const tx = executeSpotSell(working, {
+              orderId: confOrd.id,
+              botId: item.bot.id,
+              symbol: confOrd.symbol,
+              price: confOrd.price,
+              quantity: confOrd.amount,
+              feeRate: confOrd.total > 0 ? confOrd.fee / confOrd.total : void 0
+            });
+            if (tx.ok) working = tx.wallet;
+          }
+        }
+        nextWallet = working;
+      }
+      const avail = roundDec(nextWallet.availableUsdt, 2);
       nextProfile = {
         ...nextProfile,
         demoBalance: item.botMode === "DEMO" ? avail : nextProfile.demoBalance,
         liveBalance: item.botMode === "LIVE" ? avail : nextProfile.liveBalance,
         wallets: {
           ...nextProfile.wallets || {},
-          [item.botMode]: item.updatedWallet
+          [item.botMode]: nextWallet
         },
         spotHoldings: {
           ...nextProfile.spotHoldings || {},
-          [item.botMode]: item.updatedWallet.holdings
+          [item.botMode]: nextWallet.holdings
         }
       };
     } else if (item.marketType === "FUTURES" && typeof item.updatedFuturesMargin === "number") {
@@ -11504,17 +17841,20 @@ async function dispatchServerPendingRealOrder(uid, item) {
         }
       };
     }
-    let nextProt = normalizeDailyLossProtection(nextProfile.dailyLossProtection);
+    const userTimeZone = nextProfile.timezone;
+    let nextProt = normalizeDailyLossProtection(nextProfile.dailyLossProtection, /* @__PURE__ */ new Date(), userTimeZone);
     if (item.occurredLoss) {
-      nextProt = recordLossOnProtection(nextProt, 1).protection;
+      nextProt = recordLossOnProtection(nextProt, 1, /* @__PURE__ */ new Date(), userTimeZone).protection;
     } else if (item.pnlChange > 0) {
-      nextProt = recordWinOnProtection(nextProt);
+      nextProt = recordWinOnProtection(nextProt, /* @__PURE__ */ new Date(), userTimeZone);
     }
     const reconciled = reconcileDailyLossCircuitBreaker({
       bots: nextBots,
       protection: nextProt,
       orders: nextOrders,
-      fallbackMode: item.botMode
+      fallbackMode: item.botMode,
+      timeZone: userTimeZone,
+      profile: nextProfile
     });
     const finalBots = reconciled.bots;
     nextProfile.dailyLossProtection = reconciled.protection;
@@ -11569,6 +17909,7 @@ async function dispatchServerPendingRealOrder(uid, item) {
   } catch (err) {
     const latestSession = serverRunnerSessions.get(uid);
     if (!latestSession) return;
+    const stillExists = !(latestSession.deletedBotIds || []).includes(item.bot.id) && latestSession.bots.some((b) => b.id === item.bot.id);
     const errNowIso = (/* @__PURE__ */ new Date()).toISOString();
     const errLog = {
       id: `l_srv_ex_err_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -11576,9 +17917,9 @@ async function dispatchServerPendingRealOrder(uid, item) {
       level: "WARN",
       message: `\u26A0\uFE0F [SERVER ${item.botMode} ${item.marketType} REJECTED] ${err?.message || "Exchange order rejected"}`
     };
-    const nextBots = latestSession.bots.map(
+    const nextBots = stillExists ? latestSession.bots.map(
       (b) => b.id === item.bot.id ? { ...b, lastActivityAt: errNowIso, logs: [errLog, ...b.logs || []].slice(0, 50) } : b
-    );
+    ) : latestSession.bots;
     const updatedSession = {
       ...latestSession,
       bots: nextBots,
@@ -11601,53 +17942,549 @@ async function dispatchServerPendingRealOrder(uid, item) {
     }
   }
 }
+async function dispatchServerScannerTelegramSignals(uid, scannerState, signals) {
+  if (signals.length === 0) return;
+  const tgCfg = scannerState.telegramChannel;
+  if (!tgCfg?.enabled) return;
+  const sessionSnap = serverRunnerSessions.get(uid);
+  const dedicatedToken = normalizeServerTelegramToken(tgCfg.botToken);
+  const profileFallbackToken = normalizeServerTelegramToken(sessionSnap?.profile?.notifications?.telegramBotToken);
+  const serverFallbackToken = normalizeServerTelegramToken(process.env.SCANNER_TELEGRAM_BOT_TOKEN);
+  const token = dedicatedToken || profileFallbackToken || serverFallbackToken;
+  const fallbackToken = !dedicatedToken && token === profileFallbackToken && serverFallbackToken.includes(":") && serverFallbackToken !== profileFallbackToken ? serverFallbackToken : !dedicatedToken && token === serverFallbackToken && profileFallbackToken.includes(":") && profileFallbackToken !== serverFallbackToken ? profileFallbackToken : void 0;
+  const chatId = String(tgCfg.channelId || "").trim();
+  if (!token || !token.includes(":") || chatId.length < 2) {
+    const latest2 = serverRunnerSessions.get(uid);
+    if (latest2?.scannerBot) {
+      const warnLog = {
+        id: `sc_srv_tg_skip_${Date.now()}`,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        level: "WARN",
+        message: `\u26A0\uFE0F [SERVER TELEGRAM SKIPPED] Missing ${!token.includes(":") ? "Bot Token" : "Channel ID"} in server session \u2014 open Channel Setup and save your @BotFather Bot Token.`
+      };
+      const updated = {
+        ...latest2,
+        scannerBot: {
+          ...latest2.scannerBot,
+          logs: [warnLog, ...latest2.scannerBot.logs || []].slice(0, 80)
+        },
+        scannerBotRevision: (latest2.scannerBotRevision || 0) + 1
+      };
+      serverRunnerSessions.set(uid, updated);
+      await persistRunnerSessionToDisk(updated);
+    }
+    return;
+  }
+  const serverMorningState = getMorningScheduleState(Date.now(), 330);
+  if (serverMorningState.isPreNoon) {
+    await ensureServerMorningGreetingBeforeSignal({
+      uid,
+      token,
+      fallbackToken,
+      chatId,
+      preSignalMode: true,
+      channel: true
+    });
+  }
+  const deliveryLogs = [];
+  for (let i = 0; i < signals.length; i += 1) {
+    const sig = signals[i];
+    let res = await sendServerTelegramHtmlAlert(token, chatId, sig.htmlMessage);
+    if (!res.ok && !dedicatedToken && res.statusCode === 401 && fallbackToken && fallbackToken.includes(":") && fallbackToken !== token) {
+      res = await sendServerTelegramHtmlAlert(fallbackToken, chatId, sig.htmlMessage);
+    }
+    if (res.ok) {
+      deliveryLogs.push({
+        id: `tg_srv_dlv_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        level: "SUCCESS",
+        message: `\u2705 [TELEGRAM POSTED \xB7 SERVER] ${sig.stage || "SIGNAL"} \xB7 ${sig.symbol || ""} sent to Channel (${chatId})`
+      });
+    }
+    if (i < signals.length - 1) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  const latest = serverRunnerSessions.get(uid);
+  if (latest?.scannerBot && deliveryLogs.length > 0) {
+    const updated = {
+      ...latest,
+      scannerBot: {
+        ...latest.scannerBot,
+        logs: [...deliveryLogs, ...latest.scannerBot.logs || []].slice(0, 80)
+      },
+      scannerBotRevision: (latest.scannerBotRevision || 0) + 1
+    };
+    serverRunnerSessions.set(uid, updated);
+    await persistRunnerSessionToDisk(updated);
+  }
+}
+async function dispatchServerScannerRealOrders(uid, profile, scannerState, pendingOrders) {
+  if (pendingOrders.length === 0) return;
+  if (profile?.panicKillSwitchActive || profile?.dailyLossProtection?.isCircuitBreakerTripped) {
+    const latestBlocked = serverRunnerSessions.get(uid);
+    if (latestBlocked?.scannerBot) {
+      const guardLog = {
+        id: `sc_guard_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        level: "WARN",
+        message: "\u{1F6D1} [SCANNER REAL ORDER BLOCKED] Panic Switch or Daily Loss Circuit Breaker is active."
+      };
+      const updatedBlocked = {
+        ...latestBlocked,
+        scannerBot: {
+          ...latestBlocked.scannerBot,
+          logs: [guardLog, ...latestBlocked.scannerBot.logs || []].slice(0, 80)
+        },
+        scannerBotRevision: (latestBlocked.scannerBotRevision || 0) + 1
+      };
+      serverRunnerSessions.set(uid, updatedBlocked);
+      await persistRunnerSessionToDisk(updatedBlocked);
+    }
+    return;
+  }
+  const key = scannerState.separateApiKey;
+  if (!hasServerExchangeCredentials(key)) return;
+  const orderLogs = [];
+  let rollbackSymbol = null;
+  for (const ord of pendingOrders) {
+    const res = await executeServerExchangeOrder({
+      exchangeId: key.exchangeId,
+      apiKey: key.apiKey,
+      apiSecret: key.apiSecret,
+      isTestnet: scannerState.config.mode === "TESTNET",
+      marketType: ord.marketType,
+      symbol: ord.symbol,
+      side: ord.side,
+      type: "MARKET",
+      quantity: ord.quantity,
+      quoteOrderQty: ord.quoteOrderQty,
+      leverage: ord.leverage,
+      marginType: scannerState.config?.marginType === "CROSS" ? "CROSS" : "ISOLATED",
+      reduceOnly: ord.reduceOnly,
+      positionSide: ord.positionSide
+    });
+    if (!res.ok) {
+      const isEntryFailure = ord.stage === "ENTRY";
+      if (isEntryFailure) rollbackSymbol = ord.symbol;
+      orderLogs.push({
+        id: `sc_ex_err_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        level: "WARN",
+        message: isEntryFailure ? `\u26A0\uFE0F [ENTRY ROLLED BACK \xB7 SERVER] ${ord.side} ${ord.symbol}: ${res.error || "Exchange error"}` : `\u26A0\uFE0F [SCANNER EXCHANGE REJECTED] ${ord.side} ${ord.symbol}: ${res.error || "Exchange error"}`
+      });
+      if (isEntryFailure) break;
+    }
+  }
+  if (orderLogs.length > 0 || rollbackSymbol) {
+    const latest = serverRunnerSessions.get(uid);
+    if (latest?.scannerBot) {
+      const shouldClearPos = rollbackSymbol !== null && latest.scannerBot.activePosition?.symbol === rollbackSymbol;
+      const updated = {
+        ...latest,
+        scannerBot: {
+          ...latest.scannerBot,
+          ...shouldClearPos ? { activePosition: null } : {},
+          logs: [...orderLogs, ...latest.scannerBot.logs || []].slice(0, 80)
+        },
+        scannerBotRevision: (latest.scannerBotRevision || 0) + 1
+      };
+      serverRunnerSessions.set(uid, updated);
+      await persistRunnerSessionToDisk(updated);
+    }
+  }
+}
 var serverTickCount = 0;
 var serverStartTime = Date.now();
 var isRunnerTickInFlight = false;
+var serverSentMorningGreetingKeys = /* @__PURE__ */ new Set();
+async function ensureServerMorningGreetingBeforeSignal(params) {
+  const { uid, token, fallbackToken, chatId, preSignalMode, channel } = params;
+  const session = serverRunnerSessions.get(uid);
+  if (!session) return;
+  const cleanTok = normalizeServerTelegramToken(token);
+  const cleanFallbackTok = normalizeServerTelegramToken(fallbackToken);
+  const cleanChatId = normalizeTelegramChatId(chatId);
+  if (!cleanTok.includes(":") || !cleanChatId) return;
+  const morningState = getMorningScheduleState(Date.now(), 330);
+  const lockKey = `${uid}:${cleanChatId}:${morningState.dateKey}`;
+  if (serverSentMorningGreetingKeys.has(lockKey)) return;
+  const notifs = session.profile?.notifications;
+  if (notifs?.telegramEnabled === false) return;
+  const profChatId = normalizeTelegramChatId(notifs?.telegramChatId);
+  const sameAsProfileChat = Boolean(profChatId) && profChatId === cleanChatId;
+  const profDate = String(notifs?.lastMorningGreetingDate || "").trim();
+  const chanDate = String(session.scannerBot?.telegramChannel?.lastMorningGreetingDate || "").trim();
+  const effectiveLastDate = channel ? sameAsProfileChat && profDate > chanDate ? profDate : chanDate : profDate;
+  const isDue = preSignalMode ? shouldSendPreSignalMorningGreeting(
+    notifs?.morningGreetingEnabled,
+    effectiveLastDate,
+    morningState.dateKey,
+    morningState.isPreNoon
+  ) : shouldSendMorningGreetingNow(
+    {
+      ...notifs || {},
+      telegramBotToken: cleanTok,
+      telegramChatId: cleanChatId,
+      lastMorningGreetingDate: effectiveLastDate
+    },
+    morningState.dateKey,
+    morningState.isMorningWindow
+  );
+  if (!isDue) return;
+  serverSentMorningGreetingKeys.add(lockKey);
+  if (serverSentMorningGreetingKeys.size > 1e3) {
+    const first = serverSentMorningGreetingKeys.values().next().value;
+    if (first) serverSentMorningGreetingKeys.delete(first);
+  }
+  const lang = session.profile?.language || "en";
+  const morningHtml = formatMorningGreetingTelegramMessage(lang);
+  let greetRes = await sendServerTelegramHtmlAlert(cleanTok, cleanChatId, morningHtml);
+  if (!greetRes.ok && greetRes.statusCode === 401 && cleanFallbackTok.includes(":") && cleanFallbackTok !== cleanTok) {
+    greetRes = await sendServerTelegramHtmlAlert(cleanFallbackTok, cleanChatId, morningHtml);
+  }
+  if (!greetRes.ok) {
+    serverSentMorningGreetingKeys.delete(lockKey);
+    const latestFail = serverRunnerSessions.get(uid) || session;
+    if (channel && latestFail.scannerBot) {
+      const failText = `\u26A0\uFE0F [MORNING GREETING FAILED \xB7 SERVER] ${greetRes.error || "Telegram rejected morning greeting"} (${cleanChatId})`;
+      const alreadyLogged = (latestFail.scannerBot.logs || []).slice(0, 6).some((l) => l.message === failText);
+      if (!alreadyLogged) {
+        const failedSession = {
+          ...latestFail,
+          scannerBotRevision: (latestFail.scannerBotRevision || 0) + 1,
+          scannerBot: {
+            ...latestFail.scannerBot,
+            logs: [
+              {
+                id: `tg_morn_err_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+                level: "WARN",
+                message: failText
+              },
+              ...latestFail.scannerBot.logs || []
+            ].slice(0, 80)
+          }
+        };
+        serverRunnerSessions.set(uid, failedSession);
+        await persistRunnerSessionToDisk(failedSession);
+      }
+    }
+    return;
+  }
+  const latest = serverRunnerSessions.get(uid) || session;
+  const shouldMarkProfile = !channel || sameAsProfileChat;
+  const shouldMarkChannel = (channel || sameAsProfileChat) && Boolean(latest.scannerBot);
+  const successMorningLog = {
+    id: `tg_morn_srv_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    level: "SUCCESS",
+    message: `\u2600\uFE0F [MORNING GREETING \xB7 SERVER] "Good morning AUVYQ trader" sent (${cleanChatId})`
+  };
+  const updatedSession = {
+    ...latest,
+    serverRevision: shouldMarkProfile ? (latest.serverRevision || 0) + 1 : latest.serverRevision,
+    scannerBotRevision: shouldMarkChannel ? (latest.scannerBotRevision || 0) + 1 : latest.scannerBotRevision,
+    profile: shouldMarkProfile ? {
+      ...latest.profile,
+      notifications: {
+        ...latest.profile?.notifications || {},
+        lastMorningGreetingDate: morningState.dateKey
+      }
+    } : latest.profile,
+    scannerBot: shouldMarkChannel && latest.scannerBot ? {
+      ...latest.scannerBot,
+      telegramChannel: {
+        ...latest.scannerBot.telegramChannel,
+        lastMorningGreetingDate: morningState.dateKey
+      },
+      logs: channel ? [successMorningLog, ...latest.scannerBot.logs || []].slice(0, 80) : latest.scannerBot.logs
+    } : latest.scannerBot
+  };
+  serverRunnerSessions.set(uid, updatedSession);
+  await persistRunnerSessionToDisk(updatedSession);
+  if (preSignalMode) {
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
 async function runCloudServerAutoRunnerCycle() {
   serverTickCount += 1;
   if (isRunnerTickInFlight) return;
   const nowMs = Date.now();
+  const serverMorningState = getMorningScheduleState(nowMs, 330);
+  if (serverMorningState.isMorningWindow) {
+    for (const session of Array.from(serverRunnerSessions.values())) {
+      const clientQuiet = !session.clientVisible || nowMs - (session.lastClientHeartbeatAt || 0) >= 45e3;
+      if (!clientQuiet) continue;
+      const notifs = session.profile?.notifications;
+      const scTg = session.scannerBot?.telegramChannel;
+      const scDedicated = normalizeServerTelegramToken(scTg?.botToken);
+      const profTok = normalizeServerTelegramToken(notifs?.telegramBotToken);
+      const envTok = normalizeServerTelegramToken(process.env.SCANNER_TELEGRAM_BOT_TOKEN);
+      const personalToken = profTok || scDedicated || envTok;
+      const personalFallback = personalToken === profTok && scDedicated && scDedicated !== profTok ? scDedicated : personalToken !== envTok && envTok.includes(":") ? envTok : void 0;
+      const chatId = normalizeTelegramChatId(notifs?.telegramChatId);
+      if (personalToken.includes(":") && chatId && shouldSendMorningGreetingNow(
+        {
+          ...notifs || {},
+          telegramBotToken: personalToken,
+          telegramChatId: chatId
+        },
+        serverMorningState.dateKey,
+        true
+      )) {
+        await ensureServerMorningGreetingBeforeSignal({
+          uid: session.uid,
+          token: personalToken,
+          fallbackToken: personalFallback,
+          chatId,
+          preSignalMode: false,
+          channel: false
+        });
+      }
+      if (scTg?.enabled && scTg.channelId) {
+        const scTok = scDedicated || profTok || envTok;
+        const scFallback = !scDedicated && scTok === profTok && envTok.includes(":") && envTok !== profTok ? envTok : !scDedicated && scTok === envTok && profTok.includes(":") && profTok !== envTok ? profTok : void 0;
+        if (scTok.includes(":")) {
+          await ensureServerMorningGreetingBeforeSignal({
+            uid: session.uid,
+            token: scTok,
+            fallbackToken: scFallback,
+            chatId: scTg.channelId,
+            preSignalMode: false,
+            channel: true
+          });
+        }
+      }
+    }
+  }
   const evaluatingSessions = Array.from(serverRunnerSessions.values()).filter(
-    (s) => shouldServerEvaluateUser(s, nowMs)
+    (s) => shouldServerEvaluateUser(s, nowMs) || shouldServerEvaluateScanner(s, nowMs) || shouldServerRunAutoPilot(s, nowMs)
   );
   if (evaluatingSessions.length === 0) return;
   isRunnerTickInFlight = true;
   try {
-    const { tickers, chartAnalysisByKey } = await fetchServerRunnerLiveTickersAndAnalysis(evaluatingSessions);
-    if (tickers.length === 0) return;
-    for (const session of evaluatingSessions) {
-      const pendingSet = serverPendingRealBotIds.get(session.uid) || /* @__PURE__ */ new Set();
-      const res = evaluateServerUserTick({
-        session,
-        tickers,
-        chartAnalysisByKey,
-        pendingBotIds: pendingSet,
-        nowMs: Date.now()
-      });
-      serverRunnerSessions.set(session.uid, res.updatedSession);
-      if (res.changed) {
-        await persistRunnerSessionToDisk(res.updatedSession);
+    const needsFutScan = evaluatingSessions.some(
+      (s) => shouldServerRunAutoPilot(s, nowMs) && s.profile?.autoFuturesPilot?.enabled || shouldServerEvaluateScanner(s, nowMs) && s.scannerBot?.config?.marketType === "FUTURES"
+    );
+    const needsSpotScan = evaluatingSessions.some(
+      (s) => shouldServerRunAutoPilot(s, nowMs) && s.profile?.autoSpotPilot?.enabled || shouldServerEvaluateScanner(s, nowMs) && s.scannerBot?.config?.marketType === "SPOT"
+    );
+    const [futScanRes, spotScanRes, liveFeed] = await Promise.all([
+      needsFutScan ? scanBinanceFuturesOpportunities(16) : Promise.resolve(null),
+      needsSpotScan ? scanBinanceSpotOpportunities(16) : Promise.resolve(null),
+      fetchServerRunnerLiveTickersAndAnalysis(evaluatingSessions)
+    ]);
+    const { tickers, chartAnalysisByKey, orderBooksBySymbol, bookTickersBySymbol, fundingRateBySymbol } = liveFeed;
+    const futuresCandidates = futScanRes?.data || [];
+    const spotCandidates = spotScanRes?.data || [];
+    const scannerFutCandidates = futuresCandidates.map((c) => ({
+      symbol: c.symbol,
+      price: c.price,
+      change24h: c.change24h,
+      volatilityPct: c.volatilityPct,
+      volume24h: c.volume24h,
+      rangePositionPct: c.rangePositionPct,
+      score: c.score,
+      recommendedSide: c.recommendedSide === "SHORT" ? "SHORT" : "LONG",
+      reason: c.reason,
+      source: "BINANCE_FUTURES_SCANNER"
+    }));
+    const scannerSpotCandidates = spotCandidates.map((c) => ({
+      symbol: c.symbol,
+      price: c.price,
+      change24h: c.change24h,
+      volatilityPct: c.volatilityPct,
+      volume24h: c.volume24h,
+      rangePositionPct: c.rangePositionPct,
+      score: c.score,
+      recommendedSide: "LONG",
+      reason: c.reason,
+      source: "BINANCE_SPOT_SCANNER"
+    }));
+    const tickerMap = new Map(tickers.map((t) => [t.symbol, t]));
+    for (const c of [...futuresCandidates, ...spotCandidates]) {
+      if (!tickerMap.has(c.symbol) && c.price > 0) {
+        tickerMap.set(c.symbol, {
+          symbol: c.symbol,
+          name: c.name || c.baseAsset,
+          price: c.price,
+          change24h: c.change24h,
+          volume24h: c.volume24h,
+          high24h: c.high24h,
+          low24h: c.low24h,
+          sparkline: [c.price * 0.995, c.price],
+          baseAsset: c.baseAsset,
+          quoteAsset: c.quoteAsset || "USDT",
+          timestamp: Date.now(),
+          source: "BINANCE_LIVE",
+          isSynthetic: false
+        });
       }
-      if (res.telegramAlerts.length > 0) {
-        const notifs = res.updatedSession.profile?.notifications;
-        if (notifs?.telegramEnabled !== false && notifs?.telegramBotToken && notifs?.telegramChatId) {
-          for (const alert of res.telegramAlerts) {
-            const canSendEvent = alert.eventType === "TRADE" ? notifs.tradeExecuted !== false : alert.eventType === "STOP_LOSS" ? notifs.stopLossTriggered !== false : notifs.botErrorAlert !== false;
-            if (!canSendEvent) continue;
-            const lastSent = serverSentTelegramKeys.get(alert.dedupeKey);
-            if (lastSent && Date.now() - lastSent < 15 * 6e4) continue;
-            serverSentTelegramKeys.set(alert.dedupeKey, Date.now());
-            if (serverSentTelegramKeys.size > 500) {
-              const firstKey = serverSentTelegramKeys.keys().next().value;
-              if (firstKey) serverSentTelegramKeys.delete(firstKey);
+    }
+    const effectiveTickers = Array.from(tickerMap.values());
+    for (const rawSession of evaluatingSessions) {
+      let workingSession = rawSession;
+      let sessionDirty = false;
+      if (shouldServerEvaluateUser(workingSession, nowMs) && effectiveTickers.length > 0) {
+        const pendingSet = serverPendingRealBotIds.get(workingSession.uid) || /* @__PURE__ */ new Set();
+        const res = evaluateServerUserTick({
+          session: workingSession,
+          tickers: effectiveTickers,
+          chartAnalysisByKey,
+          orderBooksBySymbol,
+          bookTickersBySymbol,
+          fundingRateBySymbol,
+          requireOrderBook: true,
+          pendingBotIds: pendingSet,
+          nowMs: Date.now()
+        });
+        workingSession = res.updatedSession;
+        if (res.changed) sessionDirty = true;
+        if (res.telegramAlerts.length > 0) {
+          const notifs = workingSession.profile?.notifications;
+          if (notifs?.telegramEnabled !== false && notifs?.telegramBotToken && notifs?.telegramChatId) {
+            for (const alert of res.telegramAlerts) {
+              const canSendEvent = alert.eventType === "TRADE" ? notifs.tradeExecuted !== false : alert.eventType === "STOP_LOSS" ? notifs.stopLossTriggered !== false : notifs.botErrorAlert !== false;
+              if (!canSendEvent) continue;
+              const lastSent = serverSentTelegramKeys.get(alert.dedupeKey);
+              if (lastSent && Date.now() - lastSent < 15 * 6e4) continue;
+              serverSentTelegramKeys.set(alert.dedupeKey, Date.now());
+              if (serverSentTelegramKeys.size > 500) {
+                const firstKey = serverSentTelegramKeys.keys().next().value;
+                if (firstKey) serverSentTelegramKeys.delete(firstKey);
+              }
+              await ensureServerMorningGreetingBeforeSignal({
+                uid: workingSession.uid,
+                token: notifs.telegramBotToken,
+                chatId: notifs.telegramChatId,
+                preSignalMode: true,
+                channel: false
+              });
+              const refreshedDate = serverRunnerSessions.get(workingSession.uid)?.profile?.notifications?.lastMorningGreetingDate || "";
+              if (refreshedDate > (workingSession.profile?.notifications?.lastMorningGreetingDate || "")) {
+                workingSession = {
+                  ...workingSession,
+                  profile: {
+                    ...workingSession.profile,
+                    notifications: {
+                      ...workingSession.profile.notifications,
+                      lastMorningGreetingDate: refreshedDate
+                    }
+                  }
+                };
+                sessionDirty = true;
+              }
+              void sendServerTelegramHtmlAlert(notifs.telegramBotToken, notifs.telegramChatId, alert.htmlMessage);
             }
-            void sendServerTelegramHtmlAlert(notifs.telegramBotToken, notifs.telegramChatId, alert.htmlMessage);
+          }
+        }
+        for (const dispatchItem of res.pendingRealDispatches) {
+          void dispatchServerPendingRealOrder(workingSession.uid, dispatchItem);
+        }
+      }
+      if (shouldServerRunAutoPilot(workingSession, nowMs) && effectiveTickers.length > 0) {
+        const launchRes = maybeLaunchAutoPilotBotsOnServer({
+          session: workingSession,
+          spotCandidates,
+          futuresCandidates,
+          tickers: effectiveTickers,
+          nowMs: Date.now()
+        });
+        if (launchRes.launchedCount > 0) {
+          workingSession = launchRes.updatedSession;
+          sessionDirty = true;
+          const missingLaunchedSpotPairs = Array.from(
+            new Set(
+              workingSession.bots.filter(
+                (b) => b.status === "RUNNING" && b.strategy !== "FUTURES_GRID" && b.pair && !orderBooksBySymbol.has(b.pair)
+              ).map((b) => b.pair)
+            )
+          );
+          if (missingLaunchedSpotPairs.length > 0) {
+            await Promise.allSettled(
+              missingLaunchedSpotPairs.map(async (pair) => {
+                const [ob, bt] = await Promise.all([
+                  fetchServerSpotOrderBook(pair, 20),
+                  fetchServerSpotBookTicker(pair)
+                ]);
+                if (ob) orderBooksBySymbol.set(pair, ob);
+                if (bt) bookTickersBySymbol.set(pair, bt);
+              })
+            );
           }
         }
       }
-      for (const dispatchItem of res.pendingRealDispatches) {
-        void dispatchServerPendingRealOrder(session.uid, dispatchItem);
+      if (shouldServerEvaluateScanner(workingSession, nowMs) && effectiveTickers.length > 0) {
+        const scannerIsSpot = workingSession.scannerBot?.config?.marketType === "SPOT";
+        const scCand = scannerIsSpot ? scannerSpotCandidates : scannerFutCandidates;
+        if (scannerIsSpot && workingSession.scannerBot?.config?.mode !== "SIGNAL_ONLY") {
+          const spotPairsNeeded = Array.from(
+            new Set(
+              [
+                workingSession.scannerBot?.activePosition?.symbol,
+                workingSession.scannerBot?.config?.selectedSymbol,
+                ...scCand.slice(0, 5).map((c) => c.symbol)
+              ].filter((sym) => Boolean(sym && !orderBooksBySymbol.has(sym)))
+            )
+          );
+          if (spotPairsNeeded.length > 0) {
+            await Promise.allSettled(
+              spotPairsNeeded.map(async (pair) => {
+                const ob = await fetchServerSpotOrderBook(pair, 20);
+                if (ob) orderBooksBySymbol.set(pair, ob);
+              })
+            );
+          }
+        }
+        const scRes = evaluateServerScannerTick({
+          session: workingSession,
+          tickers: effectiveTickers,
+          candidates: scCand,
+          orderBooksBySymbol,
+          requireSpotOrderBook: workingSession.scannerBot?.config?.mode !== "SIGNAL_ONLY",
+          nowMs: Date.now()
+        });
+        if (scRes.changed) {
+          workingSession = scRes.updatedSession;
+          sessionDirty = true;
+          if (scRes.updatedSession.scannerBot) {
+            if (scRes.pendingTelegramSignals.length > 0) {
+              void dispatchServerScannerTelegramSignals(
+                workingSession.uid,
+                scRes.updatedSession.scannerBot,
+                scRes.pendingTelegramSignals
+              );
+            }
+            if (scRes.pendingRealOrders.length > 0) {
+              void dispatchServerScannerRealOrders(
+                workingSession.uid,
+                workingSession.profile,
+                scRes.updatedSession.scannerBot,
+                scRes.pendingRealOrders
+              );
+            }
+          }
+        }
+      }
+      const latestAfterMorning = serverRunnerSessions.get(workingSession.uid);
+      const latestChanMorning = latestAfterMorning?.scannerBot?.telegramChannel?.lastMorningGreetingDate || "";
+      const workingChanMorning = workingSession.scannerBot?.telegramChannel?.lastMorningGreetingDate || "";
+      if (workingSession.scannerBot && latestChanMorning > workingChanMorning) {
+        workingSession = {
+          ...workingSession,
+          scannerBot: {
+            ...workingSession.scannerBot,
+            telegramChannel: {
+              ...workingSession.scannerBot.telegramChannel,
+              lastMorningGreetingDate: latestChanMorning
+            }
+          }
+        };
+      }
+      serverRunnerSessions.set(workingSession.uid, workingSession);
+      if (sessionDirty) {
+        await persistRunnerSessionToDisk(workingSession);
       }
     }
   } catch {
@@ -11658,12 +18495,14 @@ async function runCloudServerAutoRunnerCycle() {
 setInterval(() => {
   void runCloudServerAutoRunnerCycle();
 }, 1e4);
-app.get("/api/runner/status", async (req, res) => {
+app2.get("/api/runner/status", async (req, res) => {
   const uptimeSeconds = Math.floor((Date.now() - serverStartTime) / 1e3);
   const nowMs = Date.now();
   let evaluatingUsersCount = 0;
   for (const s of serverRunnerSessions.values()) {
-    if (shouldServerEvaluateUser(s, nowMs)) evaluatingUsersCount++;
+    if (shouldServerEvaluateUser(s, nowMs) || shouldServerEvaluateScanner(s, nowMs) || shouldServerRunAutoPilot(s, nowMs)) {
+      evaluatingUsersCount++;
+    }
   }
   let userRunner;
   const verified = await verifyFirebaseIdTokenFromRequest(req);
@@ -11697,11 +18536,12 @@ app.get("/api/runner/status", async (req, res) => {
     ...userRunner ? { userRunner } : {}
   });
 });
-app.get("/api/runner/state", async (req, res) => {
+app2.get("/api/runner/state", async (req, res) => {
   const verified = await verifyFirebaseIdTokenFromRequest(req);
   if (!verified) {
     return res.status(401).json({ success: false, error: "Authentication required." });
   }
+  if (!enforceRateLimit(req, res, "runner_state", 120, 6e4, verified.uid)) return;
   const existing = serverRunnerSessions.get(verified.uid);
   if (!existing) {
     return res.json({ success: true, hasSession: false });
@@ -11712,82 +18552,184 @@ app.get("/api/runner/state", async (req, res) => {
     state: sanitizeSessionForClient(existing, Date.now())
   });
 });
-app.post("/api/runner/sync", async (req, res) => {
+app2.post("/api/runner/sync", async (req, res) => {
   const verified = await verifyFirebaseIdTokenFromRequest(req);
   if (!verified) {
     return res.status(401).json({ success: false, error: "Authentication required." });
   }
+  if (!enforceRateLimit(req, res, "runner_sync", 120, 6e4, verified.uid)) return;
   const body = req.body || {};
   const existing = serverRunnerSessions.get(verified.uid);
   const nowMs = Date.now();
-  const knownServerRevision = typeof body.knownServerRevision === "number" ? body.knownServerRevision : 0;
-  const syncReason = String(body.syncReason || "HEARTBEAT");
-  if (existing && syncReason === "HEARTBEAT" && knownServerRevision < existing.serverRevision) {
-    const updatedHeartbeat = {
-      ...existing,
-      clientVisible: typeof body.clientVisible === "boolean" ? body.clientVisible : existing.clientVisible,
-      lastClientHeartbeatAt: nowMs,
-      ...Array.isArray(body.exchangeKeys) && body.exchangeKeys.length > 0 ? { exchangeKeys: body.exchangeKeys } : {},
-      ...body.profile?.notifications?.telegramBotToken ? {
-        profile: {
-          ...existing.profile,
-          notifications: {
-            ...existing.profile.notifications,
-            telegramBotToken: body.profile.notifications.telegramBotToken,
-            telegramChatId: body.profile.notifications.telegramChatId || existing.profile.notifications?.telegramChatId,
-            telegramEnabled: body.profile.notifications.telegramEnabled ?? existing.profile.notifications?.telegramEnabled
-          }
-        }
-      } : {}
-    };
-    serverRunnerSessions.set(verified.uid, updatedHeartbeat);
-    const sanitized2 = sanitizeSessionForClient(updatedHeartbeat, nowMs);
-    return res.json({
-      success: true,
-      serverRevision: updatedHeartbeat.serverRevision,
-      needsClientPull: true,
-      modeStatus: sanitized2.modeStatus
-    });
-  }
-  const incomingBots = Array.isArray(body.bots) ? body.bots.slice(0, 80) : existing?.bots || [];
-  const incomingOrders = Array.isArray(body.orders) ? body.orders.slice(0, 350) : existing?.orders || [];
-  const incomingProfile = body.profile && typeof body.profile === "object" ? body.profile : existing?.profile || {};
-  const incomingExchangeKeys = Array.isArray(body.exchangeKeys) ? body.exchangeKeys : existing?.exchangeKeys || [];
-  const enabled = typeof body.enabled === "boolean" ? body.enabled : typeof incomingProfile?.serverAutoRunEnabled === "boolean" ? incomingProfile.serverAutoRunEnabled : existing?.enabled ?? true;
-  const forceAlwaysServer = typeof body.forceAlwaysServer === "boolean" ? body.forceAlwaysServer : existing?.forceAlwaysServer ?? false;
-  const nextSession = {
+  const { nextSession, needsClientPull, shouldPersist } = resolveServerRunnerSyncUpdate({
     uid: verified.uid,
-    enabled,
-    forceAlwaysServer,
-    autoTradeEnabled: typeof body.autoTradeEnabled === "boolean" ? body.autoTradeEnabled : existing?.autoTradeEnabled ?? true,
-    clientVisible: typeof body.clientVisible === "boolean" ? body.clientVisible : true,
-    lastClientHeartbeatAt: nowMs,
-    lastClientSyncAt: nowMs,
-    bots: incomingBots,
-    orders: incomingOrders,
-    profile: incomingProfile,
-    exchangeKeys: incomingExchangeKeys,
-    serverRevision: existing ? existing.serverRevision : 1,
-    serverTickCount: existing?.serverTickCount || 0,
-    serverTradesExecuted: existing?.serverTradesExecuted || 0,
-    lastExecutedAt: existing?.lastExecutedAt,
-    recentServerEvents: existing?.recentServerEvents || []
-  };
+    existing,
+    body,
+    nowMs
+  });
   serverRunnerSessions.set(verified.uid, nextSession);
-  await persistRunnerSessionToDisk(nextSession);
+  if (shouldPersist) {
+    await persistRunnerSessionToDisk(nextSession);
+  }
   const sanitized = sanitizeSessionForClient(nextSession, nowMs);
   return res.json({
     success: true,
     serverRevision: nextSession.serverRevision,
-    needsClientPull: false,
+    needsClientPull,
     modeStatus: sanitized.modeStatus
   });
 });
-app.post("/api/runner/toggle", async (req, res) => {
+app2.post("/api/runner/delete-bots", async (req, res) => {
   const verified = await verifyFirebaseIdTokenFromRequest(req);
   if (!verified) {
     return res.status(401).json({ success: false, error: "Authentication required." });
   }
+  if (!enforceRateLimit(req, res, "runner_delete_bots", 30, 6e4, verified.uid)) return;
+  const body = req.body || {};
+  const rawIds = Array.isArray(body.botIds) ? body.botIds : [];
+  const botIds = rawIds.filter((id) => typeof id === "string" && id.trim().length > 0);
+  if (botIds.length === 0) {
+    return res.status(400).json({ success: false, error: "botIds array is required." });
+  }
+  const existing = serverRunnerSessions.get(verified.uid);
+  const { nextSession, removedCount } = applyServerDeleteBots({
+    uid: verified.uid,
+    existing,
+    botIds,
+    pauseAutoSpotPilot: body.pauseAutoSpotPilot === true,
+    pauseAutoFuturesPilot: body.pauseAutoFuturesPilot === true,
+    nowMs: Date.now()
+  });
+  serverRunnerSessions.set(verified.uid, nextSession);
+  await persistRunnerSessionToDisk(nextSession);
+  return res.json({
+    success: true,
+    serverRevision: nextSession.serverRevision,
+    removedCount,
+    remainingBotsCount: nextSession.bots.length,
+    deletedBotIdsCount: nextSession.deletedBotIds?.length || 0
+  });
+});
+app2.get("/api/scanner-bot/state", async (req, res) => {
+  const verified = await verifyFirebaseIdTokenFromRequest(req);
+  if (!verified) {
+    return res.status(401).json({ success: false, error: "Authentication required." });
+  }
+  if (!enforceRateLimit(req, res, "scanner_state", 120, 6e4, verified.uid)) return;
+  const existing = serverRunnerSessions.get(verified.uid);
+  if (!existing?.scannerBot) {
+    return res.json({ success: true, hasScanner: false, scannerBotRevision: 0 });
+  }
+  const sanitized = sanitizeSessionForClient(existing, Date.now());
+  return res.json({
+    success: true,
+    hasScanner: true,
+    scannerBot: sanitized.scannerBot,
+    scannerBotRevision: sanitized.scannerBotRevision || 0
+  });
+});
+app2.post("/api/scanner-bot/sync", async (req, res) => {
+  const verified = await verifyFirebaseIdTokenFromRequest(req);
+  if (!verified) {
+    return res.status(401).json({ success: false, error: "Authentication required." });
+  }
+  if (!enforceRateLimit(req, res, "scanner_sync", 120, 6e4, verified.uid)) return;
+  const body = req.body || {};
+  const incomingScanner = body.scannerBot;
+  if (!incomingScanner || typeof incomingScanner !== "object" || !incomingScanner.config) {
+    return res.status(400).json({ success: false, error: "scannerBot payload is required." });
+  }
+  const nowMs = Date.now();
+  const existing = serverRunnerSessions.get(verified.uid);
+  const knownScannerRevision = typeof body.knownScannerRevision === "number" ? body.knownScannerRevision : 0;
+  const syncReason = String(body.syncReason || "USER_ACTION");
+  if (existing?.scannerBot && syncReason === "HEARTBEAT" && knownScannerRevision < (existing.scannerBotRevision || 0)) {
+    const incomingTok = String(incomingScanner.telegramChannel?.botToken || "").trim();
+    const incomingSecret = String(incomingScanner.separateApiKey?.apiSecret || "").trim();
+    if (incomingTok.includes(":") || incomingSecret) {
+      serverRunnerSessions.set(verified.uid, {
+        ...existing,
+        clientVisible: typeof body.clientVisible === "boolean" ? body.clientVisible : existing.clientVisible,
+        lastClientHeartbeatAt: nowMs,
+        scannerBot: {
+          ...existing.scannerBot,
+          telegramChannel: {
+            ...existing.scannerBot.telegramChannel,
+            botToken: incomingTok.includes(":") ? incomingTok : existing.scannerBot.telegramChannel?.botToken || ""
+          },
+          separateApiKey: {
+            ...existing.scannerBot.separateApiKey,
+            apiSecret: incomingSecret || existing.scannerBot.separateApiKey?.apiSecret || ""
+          }
+        }
+      });
+    }
+    return res.json({
+      success: true,
+      scannerBotRevision: existing.scannerBotRevision || 0,
+      needsClientPull: true
+    });
+  }
+  const incomingChanMorning = String(
+    incomingScanner.telegramChannel?.lastMorningGreetingDate || ""
+  ).trim();
+  const existingChanMorning = String(
+    existing?.scannerBot?.telegramChannel?.lastMorningGreetingDate || ""
+  ).trim();
+  const latestChanMorning = incomingChanMorning > existingChanMorning ? incomingChanMorning : existingChanMorning;
+  const mergedScanner = {
+    ...incomingScanner,
+    telegramChannel: {
+      ...incomingScanner.telegramChannel,
+      botToken: String(incomingScanner.telegramChannel?.botToken || "").trim() || existing?.scannerBot?.telegramChannel?.botToken || "",
+      lastMorningGreetingDate: latestChanMorning
+    },
+    separateApiKey: {
+      ...incomingScanner.separateApiKey,
+      apiSecret: String(incomingScanner.separateApiKey?.apiSecret || "").trim() || existing?.scannerBot?.separateApiKey?.apiSecret || ""
+    }
+  };
+  const base = existing || {
+    uid: verified.uid,
+    enabled: true,
+    forceAlwaysServer: false,
+    autoTradeEnabled: true,
+    activeMode: "PAPER",
+    clientVisible: typeof body.clientVisible === "boolean" ? body.clientVisible : true,
+    lastClientHeartbeatAt: nowMs,
+    lastClientSyncAt: nowMs,
+    bots: [],
+    orders: [],
+    profile: {},
+    exchangeKeys: [],
+    serverRevision: 1,
+    serverTickCount: 0,
+    serverTradesExecuted: 0,
+    recentServerEvents: []
+  };
+  const nextRev = (base.scannerBotRevision || 0) + (syncReason === "USER_ACTION" ? 1 : 0);
+  const updated = {
+    ...base,
+    clientVisible: typeof body.clientVisible === "boolean" ? body.clientVisible : base.clientVisible,
+    lastClientHeartbeatAt: nowMs,
+    lastClientSyncAt: nowMs,
+    scannerBot: mergedScanner,
+    scannerBotRevision: Math.max(1, nextRev)
+  };
+  serverRunnerSessions.set(verified.uid, updated);
+  await persistRunnerSessionToDisk(updated);
+  return res.json({
+    success: true,
+    scannerBotRevision: updated.scannerBotRevision,
+    needsClientPull: false
+  });
+});
+app2.post("/api/runner/toggle", async (req, res) => {
+  const verified = await verifyFirebaseIdTokenFromRequest(req);
+  if (!verified) {
+    return res.status(401).json({ success: false, error: "Authentication required." });
+  }
+  if (!enforceRateLimit(req, res, "runner_toggle", 30, 6e4, verified.uid)) return;
   const existing = serverRunnerSessions.get(verified.uid);
   const nowMs = Date.now();
   const base = existing || {
@@ -11795,6 +18737,7 @@ app.post("/api/runner/toggle", async (req, res) => {
     enabled: true,
     forceAlwaysServer: false,
     autoTradeEnabled: true,
+    activeMode: "PAPER",
     clientVisible: true,
     lastClientHeartbeatAt: nowMs,
     lastClientSyncAt: nowMs,
@@ -11837,57 +18780,116 @@ app.post("/api/runner/toggle", async (req, res) => {
     }
   });
 });
-app.post("/api/webhook/tradingview", async (req, res) => {
+app2.post("/api/webhook/tradingview", async (req, res) => {
   try {
+    if (!enforceRateLimit(req, res, "tv_webhook", 30, 6e4)) return;
     const body = req.body || {};
-    const secret = String(body.secret || req.query.secret || "").trim();
-    const uid = String(body.uid || req.query.uid || "").trim();
-    if (!secret && !uid) {
-      return res.status(400).json({ success: false, error: "Webhook secret or uid is required." });
+    const headerSecret = typeof req.headers["x-webhook-secret"] === "string" ? req.headers["x-webhook-secret"] : "";
+    const secret = String(body.secret || headerSecret || "").trim();
+    const uid = String(body.uid || "").trim();
+    if (!secret || secret.length < 16) {
+      return res.status(401).json({ success: false, error: "Valid webhook secret token (in JSON body or x-webhook-secret header) is required." });
     }
     let targetSession = void 0;
-    if (uid && isValidRunnerUid(uid)) {
+    if (uid) {
+      if (!isValidRunnerUid(uid)) {
+        return res.status(400).json({ success: false, error: "Invalid uid format for TradingView webhook." });
+      }
       const sess = serverRunnerSessions.get(uid);
-      if (sess && (!sess.profile?.tradingViewWebhookSecret || sess.profile.tradingViewWebhookSecret === secret)) {
+      if (sess && verifyWebhookSecretTimingSafe(sess.profile?.tradingViewWebhookSecret, secret)) {
         targetSession = sess;
       }
-    }
-    if (!targetSession && secret) {
+    } else {
       for (const sess of serverRunnerSessions.values()) {
-        if (sess.profile?.tradingViewWebhookSecret === secret) {
+        if (verifyWebhookSecretTimingSafe(sess.profile?.tradingViewWebhookSecret, secret)) {
           targetSession = sess;
           break;
         }
       }
     }
     if (!targetSession) {
-      return res.status(403).json({ success: false, error: "Invalid or unregistered TradingView webhook secret/UID." });
+      return res.status(403).json({ success: false, error: "Invalid or unregistered TradingView webhook secret." });
     }
-    const symbol = String(body.symbol || "BTC/USDT").trim().toUpperCase();
+    const headerIdem = typeof req.headers["x-idempotency-key"] === "string" ? req.headers["x-idempotency-key"] : "";
+    const idemKey = String(body.idempotencyKey || headerIdem || "").trim();
+    if (idemKey && tvWebhookReplayCache.hasOrRecord(`${targetSession.uid}:${idemKey}`)) {
+      return res.status(409).json({
+        success: false,
+        error: "Duplicate TradingView webhook request ignored (idempotency guard)."
+      });
+    }
+    if (targetSession.profile?.panicKillSwitchActive || targetSession.profile?.dailyLossProtection?.isCircuitBreakerTripped) {
+      return res.status(403).json({
+        success: false,
+        error: "Trading is halted because Panic Switch or Daily Loss Circuit Breaker is active."
+      });
+    }
+    const rawSymbol = String(body.symbol || "BTC/USDT").trim().toUpperCase();
+    if (!/^[A-Z0-9]{2,15}(?:[/-][A-Z0-9]{2,10})?$/.test(rawSymbol)) {
+      return res.status(400).json({ success: false, error: "Invalid TradingView symbol format." });
+    }
+    const symbol = rawSymbol.includes("/") ? rawSymbol : `${rawSymbol.replace(/USDT$/, "")}/USDT`;
     const side = String(body.side || "BUY").trim().toUpperCase() === "SELL" ? "SELL" : "BUY";
     const marketType = String(body.marketType || "SPOT").trim().toUpperCase() === "FUTURES" ? "FUTURES" : "SPOT";
-    const mode = String(body.mode || "PAPER").trim().toUpperCase() === "LIVE" ? "LIVE" : String(body.mode).toUpperCase() === "DEMO" ? "DEMO" : "PAPER";
+    const rawMode = String(body.mode || "PAPER").trim().toUpperCase();
+    const mode = rawMode === "LIVE" ? "LIVE" : rawMode === "DEMO" ? "DEMO" : "PAPER";
     const orderType = String(body.type || "MARKET").trim().toUpperCase() === "LIMIT" ? "LIMIT" : "MARKET";
-    const quantity = Number(body.quantity || 0);
-    const quoteOrderQty = Number(body.quoteOrderQty || 100);
-    const price = Number(body.price || 0);
+    const quantity = body.quantity !== void 0 ? Number(body.quantity) : 0;
+    const quoteOrderQty = body.quoteOrderQty !== void 0 ? Number(body.quoteOrderQty) : 100;
+    const price = body.price !== void 0 ? Number(body.price) : 0;
+    const leverage = marketType === "FUTURES" ? Math.max(1, Math.min(20, Math.round(Number(body.leverage) || 3))) : 1;
+    const marginType = String(body.marginType || "").trim().toUpperCase() === "CROSS" ? "CROSS" : "ISOLATED";
+    const reduceOnly = Boolean(body.reduceOnly);
+    if (!Number.isFinite(quantity) || quantity < 0 || !Number.isFinite(quoteOrderQty) || quoteOrderQty <= 0 || quoteOrderQty > 5e4) {
+      return res.status(400).json({ success: false, error: "Invalid webhook order quantity or quoteOrderQty ($1\u2013$50,000)." });
+    }
+    if (orderType === "LIMIT" && (!Number.isFinite(price) || price <= 0)) {
+      return res.status(400).json({ success: false, error: "LIMIT webhook orders require a valid positive price." });
+    }
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
-    const orderId = `ord_tv_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
-    const exchangeKey = mode !== "PAPER" ? targetSession.exchangeKeys.find((k) => hasServerExchangeCredentials(k) && (mode === "DEMO" ? k.isTestnet : !k.isTestnet)) : null;
-    if (exchangeKey && marketType === "SPOT") {
+    const orderId = `ord_tv_${nowMs}_${crypto3.randomBytes(3).toString("hex")}`;
+    const exchangeKey = mode !== "PAPER" ? findRunnerExchangeKey(targetSession.exchangeKeys, mode, marketType) || targetSession.exchangeKeys.find(
+      (k) => hasServerExchangeCredentials(k) && Boolean(k.isTestnet) === (mode === "DEMO") && !k.marketType
+    ) || null : null;
+    if (mode !== "PAPER" && !exchangeKey) {
+      return res.status(400).json({
+        success: false,
+        error: `No connected ${mode} ${marketType} exchange credentials configured; refusing simulated fallback.`
+      });
+    }
+    if (exchangeKey) {
+      let resolvedFutQty = quantity > 0 ? quantity : void 0;
+      let resolvedRefPrice = orderType === "LIMIT" ? price : void 0;
+      if (marketType === "FUTURES" && !resolvedFutQty) {
+        const { futMap, spotMap } = await getCombinedBinanceTickerMaps();
+        const cleanSym = normalizeBinancePair(symbol);
+        const rawT = futMap.get(cleanSym) || spotMap.get(cleanSym);
+        const livePx = parseFloat(rawT?.lastPrice || rawT?.weightedAvgPrice || "0");
+        if (!Number.isFinite(livePx) || livePx <= 0) {
+          return res.status(503).json({
+            success: false,
+            error: `Unable to fetch live Binance Futures price for ${symbol} quantity sizing.`
+          });
+        }
+        resolvedFutQty = roundDec(quoteOrderQty * leverage / livePx, 6);
+        resolvedRefPrice = livePx;
+      }
       const exRes = await executeServerExchangeOrder({
         exchangeId: exchangeKey.exchangeId,
         apiKey: exchangeKey.apiKey,
         apiSecret: exchangeKey.apiSecret,
         isTestnet: exchangeKey.isTestnet,
-        marketType: "SPOT",
+        marketType,
         symbol,
         side,
         type: orderType,
-        quantity: quantity > 0 ? quantity : void 0,
-        quoteOrderQty: quantity <= 0 ? quoteOrderQty : void 0,
-        price: orderType === "LIMIT" ? price : void 0
+        quantity: marketType === "FUTURES" ? resolvedFutQty : quantity > 0 ? quantity : void 0,
+        quoteOrderQty: marketType === "SPOT" && quantity <= 0 ? quoteOrderQty : void 0,
+        price: resolvedRefPrice,
+        leverage: marketType === "FUTURES" ? leverage : void 0,
+        marginType: marketType === "FUTURES" ? marginType : void 0,
+        reduceOnly: marketType === "FUTURES" ? reduceOnly : void 0
       });
       if (!exRes.ok || !exRes.data) {
         return res.status(400).json({ success: false, error: exRes.error || "Exchange webhook execution rejected" });
@@ -11899,8 +18901,8 @@ app.post("/api/webhook/tradingview", async (req, res) => {
         symbol,
         side,
         type: orderType === "LIMIT" ? "LIMIT" : "MARKET",
-        price: fill.executedPrice > 0 ? fill.executedPrice : price,
-        amount: fill.executedQty > 0 ? fill.executedQty : quantity > 0 ? quantity : 1,
+        price: fill.executedPrice > 0 ? fill.executedPrice : resolvedRefPrice || price,
+        amount: fill.executedQty > 0 ? fill.executedQty : resolvedFutQty || quantity || 1,
         total: roundDec(fill.cummulativeQuoteQty > 0 ? fill.cummulativeQuoteQty : fill.executedPrice * fill.executedQty, 2),
         fee: fill.fee,
         status: "FILLED",
@@ -11908,7 +18910,7 @@ app.post("/api/webhook/tradingview", async (req, res) => {
         isDemo: mode !== "LIVE",
         mode,
         outcome: side === "BUY" ? "ENTRY" : "WIN",
-        reason: `TradingView Webhook Alert \xB7 ${fill.executionVenue} #${fill.exchangeOrderId}`,
+        reason: `TradingView Webhook Alert \xB7 ${marketType} \xB7 ${fill.executionVenue} #${fill.exchangeOrderId}`,
         exchangeOrderId: fill.exchangeOrderId,
         executionVenue: fill.executionVenue
       };
@@ -11920,7 +18922,7 @@ app.post("/api/webhook/tradingview", async (req, res) => {
         {
           id: `srv_tv_${nowMs}`,
           timestamp: nowIso,
-          summary: `TradingView Webhook [${mode} SPOT]: ${side} ${symbol} @ $${newOrd.price}`
+          summary: `TradingView Webhook [${mode} ${marketType}]: ${side} ${symbol} @ $${newOrd.price}`
         },
         ...targetSession.recentServerEvents
       ].slice(0, 20);
@@ -11928,10 +18930,219 @@ app.post("/api/webhook/tradingview", async (req, res) => {
       await persistRunnerSessionToDisk(targetSession);
       return res.json({ success: true, orderId, executedPrice: newOrd.price, venue: fill.executionVenue });
     }
-    const estPrice = price > 0 ? price : 65e3;
-    const estQty = quantity > 0 ? quantity : roundDec(quoteOrderQty / estPrice, 6);
+    let estPrice = price > 0 ? price : 0;
+    let estQty = quantity > 0 ? quantity : 0;
+    let spreadAtExecution;
+    let spreadPercentAtExecution;
+    let slippageAtExecution;
+    let slippagePercentAtExecution;
+    let slippageCostUsdtAtExecution;
+    if (marketType === "SPOT") {
+      const liveBook = await fetchServerSpotOrderBook(symbol, 20);
+      if (!liveBook || !(liveBook.bestAsk > 0) || !(liveBook.bestBid > 0)) {
+        return res.status(503).json({
+          success: false,
+          error: `Live Binance Spot order book unavailable for ${symbol}; refusing Spot execution without real spread/slippage.`
+        });
+      }
+      const refTop = side === "BUY" ? liveBook.bestAsk : liveBook.bestBid;
+      const qtyToMatch = estQty > 0 ? estQty : roundDec(quoteOrderQty / refTop, 6);
+      const bookSim = simulateOrderBookMatch({
+        side,
+        type: orderType === "LIMIT" ? "LIMIT" : "MARKET",
+        symbol,
+        quantityToFill: qtyToMatch,
+        limitPrice: orderType === "LIMIT" ? price : void 0,
+        orderBook: liveBook,
+        nowMs
+      });
+      if (!bookSim.matched || !(bookSim.averageFillPrice > 0)) {
+        return res.status(400).json({
+          success: false,
+          error: bookSim.rejectReason || bookSim.unfilledReason || `Spot order book did not fill webhook ${side} order for ${symbol}.`
+        });
+      }
+      estPrice = bookSim.averageFillPrice;
+      estQty = bookSim.filledQuantity;
+      spreadAtExecution = bookSim.spread;
+      spreadPercentAtExecution = bookSim.spreadPercent;
+      slippageAtExecution = bookSim.slippage;
+      slippagePercentAtExecution = bookSim.slippagePercent;
+      slippageCostUsdtAtExecution = bookSim.slippageCostUsdt;
+    }
+    if (estPrice <= 0) {
+      const { spotMap, futMap } = await getCombinedBinanceTickerMaps();
+      const cleanSym = normalizeBinancePair(symbol);
+      const rawT = marketType === "FUTURES" ? futMap.get(cleanSym) || spotMap.get(cleanSym) : spotMap.get(cleanSym) || futMap.get(cleanSym);
+      const livePx = parseFloat(rawT?.lastPrice || rawT?.weightedAvgPrice || "0");
+      if (Number.isFinite(livePx) && livePx > 0) {
+        estPrice = livePx;
+      }
+    }
+    if (!Number.isFinite(estPrice) || estPrice <= 0) {
+      return res.status(503).json({
+        success: false,
+        error: `Unable to fetch live Binance market price for ${symbol}. Provide a valid price or retry.`
+      });
+    }
+    if (estQty <= 0) {
+      estQty = roundDec((marketType === "FUTURES" ? quoteOrderQty * leverage : quoteOrderQty) / estPrice, 6);
+    }
     const estTotal = roundDec(estPrice * estQty, 2);
-    const fee = roundDec(estTotal * 1e-3, 4);
+    const feeRate = marketType === "FUTURES" ? 4e-4 : 1e-3;
+    let fee = roundDec(estTotal * feeRate, 4);
+    let realizedPnl;
+    let outcome = side === "BUY" ? "ENTRY" : "WIN";
+    if (marketType === "SPOT") {
+      const prevWallet = ensureModeWallet(
+        targetSession.profile,
+        mode,
+        targetSession.bots || [],
+        targetSession.orders || []
+      );
+      const txRes = side === "BUY" ? executeSpotBuy(prevWallet, {
+        orderId,
+        botId: "tv_webhook",
+        symbol,
+        price: estPrice,
+        quantity: estQty,
+        now: new Date(nowMs)
+      }) : executeSpotSell(prevWallet, {
+        orderId,
+        botId: "tv_webhook",
+        symbol,
+        price: estPrice,
+        quantity: estQty,
+        now: new Date(nowMs)
+      });
+      if (!txRes.ok) {
+        return res.status(400).json({
+          success: false,
+          error: txRes.reason || `Webhook ${side} rejected by ${mode} Spot wallet`
+        });
+      }
+      const lastEntry = txRes.entriesAdded[txRes.entriesAdded.length - 1];
+      if (lastEntry) {
+        if (typeof lastEntry.fee === "number") {
+          fee = roundDec(lastEntry.fee, 4);
+        }
+        if (side === "SELL" && typeof lastEntry.realizedPnl === "number") {
+          realizedPnl = roundDec(lastEntry.realizedPnl, 2);
+          outcome = realizedPnl >= 0 ? "WIN" : "LOSS";
+        }
+      }
+      const nextAvail = roundDec(txRes.wallet.availableUsdt, 2);
+      targetSession.profile = {
+        ...targetSession.profile,
+        paperBalance: mode === "PAPER" ? nextAvail : targetSession.profile.paperBalance,
+        demoBalance: mode === "DEMO" ? nextAvail : targetSession.profile.demoBalance,
+        liveBalance: mode === "LIVE" ? nextAvail : targetSession.profile.liveBalance,
+        wallets: {
+          ...targetSession.profile.wallets || {},
+          [mode]: txRes.wallet
+        },
+        spotHoldings: {
+          ...targetSession.profile.spotHoldings || {},
+          [mode]: txRes.wallet.holdings
+        }
+      };
+    } else if (mode === "PAPER") {
+      const prevFutAvail = Number(targetSession.profile.futuresPaperBalance ?? 5e3);
+      const posMap = { ...targetSession.tvFuturesPositions || {} };
+      const existingPos = posMap[symbol];
+      const desiredSide = side === "BUY" ? "LONG" : "SHORT";
+      if (existingPos && existingPos.side !== desiredSide) {
+        const closeQty = Math.min(existingPos.quantity, estQty);
+        const closeRatio = existingPos.quantity > 0 ? Math.min(1, closeQty / existingPos.quantity) : 1;
+        const releasedMargin = roundDec(existingPos.marginUsed * closeRatio, 2);
+        const dir = existingPos.side === "LONG" ? 1 : -1;
+        const grossPnl = dir * closeQty * (estPrice - existingPos.entryPrice);
+        const netClosePnl = roundDec(grossPnl - fee, 2);
+        const cappedNetPnl = Math.max(-releasedMargin, netClosePnl);
+        realizedPnl = cappedNetPnl;
+        outcome = cappedNetPnl >= 0 ? "WIN" : "LOSS";
+        const remainingQty = Number((existingPos.quantity - closeQty).toFixed(8));
+        if (remainingQty <= 1e-8) {
+          delete posMap[symbol];
+        } else {
+          posMap[symbol] = {
+            ...existingPos,
+            quantity: remainingQty,
+            marginUsed: Math.max(0, roundDec(existingPos.marginUsed - releasedMargin, 2))
+          };
+        }
+        const extraOpenQty = Math.max(0, estQty - existingPos.quantity);
+        let nextFutAvail = roundDec(prevFutAvail + Math.max(0, releasedMargin + cappedNetPnl), 2);
+        if (!reduceOnly && extraOpenQty > 1e-8) {
+          const extraNotional = extraOpenQty * estPrice;
+          const extraMargin = roundDec(extraNotional / leverage, 2);
+          if (nextFutAvail < extraMargin) {
+            return res.status(400).json({
+              success: false,
+              error: `Insufficient Paper Futures margin ($${nextFutAvail.toFixed(2)}) to reverse into ${desiredSide} ($${extraMargin.toFixed(2)} required).`
+            });
+          }
+          nextFutAvail = roundDec(nextFutAvail - extraMargin, 2);
+          posMap[symbol] = {
+            symbol,
+            side: desiredSide,
+            quantity: Number(extraOpenQty.toFixed(8)),
+            entryPrice: estPrice,
+            marginUsed: extraMargin,
+            leverage,
+            openedAt: nowIso
+          };
+        }
+        targetSession.tvFuturesPositions = posMap;
+        targetSession.profile = {
+          ...targetSession.profile,
+          futuresPaperBalance: nextFutAvail
+        };
+      } else {
+        if (reduceOnly) {
+          return res.status(400).json({
+            success: false,
+            error: `No opposite open Paper Futures position on ${symbol} for reduceOnly webhook close.`
+          });
+        }
+        const reqMargin = roundDec(estTotal / leverage, 2);
+        if (prevFutAvail < reqMargin + fee) {
+          return res.status(400).json({
+            success: false,
+            error: `Insufficient Paper Futures available margin ($${prevFutAvail.toFixed(2)}) for $${(reqMargin + fee).toFixed(2)} required.`
+          });
+        }
+        const nextFutAvail = roundDec(Math.max(0, prevFutAvail - reqMargin - fee), 2);
+        if (existingPos && existingPos.side === desiredSide) {
+          const combinedQty = existingPos.quantity + estQty;
+          const avgPx = combinedQty > 0 ? (existingPos.entryPrice * existingPos.quantity + estPrice * estQty) / combinedQty : estPrice;
+          posMap[symbol] = {
+            ...existingPos,
+            quantity: Number(combinedQty.toFixed(8)),
+            entryPrice: Number(avgPx.toFixed(8)),
+            marginUsed: roundDec(existingPos.marginUsed + reqMargin, 2),
+            leverage
+          };
+        } else {
+          posMap[symbol] = {
+            symbol,
+            side: desiredSide,
+            quantity: Number(estQty.toFixed(8)),
+            entryPrice: estPrice,
+            marginUsed: reqMargin,
+            leverage,
+            openedAt: nowIso
+          };
+        }
+        outcome = "ENTRY";
+        targetSession.tvFuturesPositions = posMap;
+        targetSession.profile = {
+          ...targetSession.profile,
+          futuresPaperBalance: nextFutAvail
+        };
+      }
+    }
+    const venueName = marketType === "FUTURES" ? `AUVYQ_${mode}_FUTURES_SIMULATED` : `AUVYQ_${mode}_SIMULATED`;
     const paperOrd = {
       id: orderId,
       botId: "tv_webhook",
@@ -11946,9 +19157,15 @@ app.post("/api/webhook/tradingview", async (req, res) => {
       timestamp: nowIso,
       isDemo: mode !== "LIVE",
       mode,
-      outcome: side === "BUY" ? "ENTRY" : "WIN",
-      reason: `TradingView Webhook Alert (${mode})`,
-      executionVenue: `AUVYQ_${mode}_SIMULATED`
+      outcome,
+      ...realizedPnl !== void 0 ? { pnl: realizedPnl } : {},
+      ...spreadAtExecution !== void 0 ? { spreadAtExecution } : {},
+      ...spreadPercentAtExecution !== void 0 ? { spreadPercentAtExecution } : {},
+      ...slippageAtExecution !== void 0 ? { slippage: slippageAtExecution } : {},
+      ...slippagePercentAtExecution !== void 0 ? { slippagePercent: slippagePercentAtExecution } : {},
+      ...slippageCostUsdtAtExecution !== void 0 ? { slippageCostUsdt: slippageCostUsdtAtExecution } : {},
+      reason: `TradingView Webhook Alert (${mode} ${marketType})`,
+      executionVenue: venueName
     };
     targetSession.orders = [paperOrd, ...targetSession.orders].slice(0, 350);
     targetSession.serverRevision += 1;
@@ -11958,7 +19175,7 @@ app.post("/api/webhook/tradingview", async (req, res) => {
       {
         id: `srv_tv_${nowMs}`,
         timestamp: nowIso,
-        summary: `TradingView Webhook [${mode} PAPER]: ${side} ${symbol} @ $${estPrice}`
+        summary: `TradingView Webhook [${mode} ${marketType}]: ${side} ${symbol} @ $${estPrice}`
       },
       ...targetSession.recentServerEvents
     ].slice(0, 20);
@@ -11967,13 +19184,13 @@ app.post("/api/webhook/tradingview", async (req, res) => {
     const notifs = targetSession.profile?.notifications;
     if (notifs?.telegramEnabled !== false && notifs?.telegramBotToken && notifs?.telegramChatId) {
       const htmlMsg = `<b>\u{1F6A8} TradingView Webhook Triggered</b>
-Symbol: <code>${symbol}</code>
-Side: <b>${side}</b>
-Price: <code>$${estPrice}</code>
-Mode: <code>${mode}</code>`;
+Symbol: <code>${escapeTelegramHtml(symbol)}</code>
+Side: <b>${escapeTelegramHtml(side)}</b> (${escapeTelegramHtml(marketType)})
+Price: <code>$${escapeTelegramHtml(String(estPrice))}</code>
+Mode: <code>${escapeTelegramHtml(mode)}</code>`;
       await sendServerTelegramHtmlAlert(notifs.telegramBotToken, notifs.telegramChatId, htmlMsg);
     }
-    return res.json({ success: true, orderId, executedPrice: estPrice, venue: `AUVYQ_${mode}_SIMULATED` });
+    return res.json({ success: true, orderId, executedPrice: estPrice, venue: venueName });
   } catch (err) {
     return res.status(500).json({ success: false, error: err?.message || "Webhook processing failed" });
   }
@@ -11985,7 +19202,7 @@ async function startServer() {
       Pragma: "no-cache",
       Expires: "0"
     };
-    app.use((req, res, next) => {
+    app2.use((req, res, next) => {
       if (req.path === "/sw.js" || req.path === "/dev-sw.js" || req.path === "/manifest.webmanifest" || req.path === "/registerSW.js") {
         res.set(devNoStoreHeaders);
       }
@@ -11995,7 +19212,7 @@ async function startServer() {
       server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
       appType: "custom"
     });
-    app.get("/@vite/client", async (_req, res, next) => {
+    app2.get("/@vite/client", async (_req, res, next) => {
       try {
         const result = await vite.transformRequest("/@vite/client");
         if (!result) return next();
@@ -12008,11 +19225,11 @@ async function startServer() {
         next(e);
       }
     });
-    app.use(vite.middlewares);
-    app.use("*", async (req, res, next) => {
+    app2.use(vite.middlewares);
+    app2.use("*", async (req, res, next) => {
       const url = req.originalUrl;
       try {
-        const rawHtml = await fs.promises.readFile(path.resolve(__dirname, "index.html"), "utf-8");
+        const rawHtml = await fs2.promises.readFile(path2.resolve(__dirname, "index.html"), "utf-8");
         const template = await vite.transformIndexHtml(url, rawHtml);
         res.status(200).set({ "Content-Type": "text/html", ...devNoStoreHeaders }).end(template);
       } catch (e) {
@@ -12021,13 +19238,13 @@ async function startServer() {
       }
     });
   } else {
-    const distPath = path.resolve(__dirname, "dist");
+    const distPath = path2.resolve(__dirname, "dist");
     const noStoreHeaders = {
       "Cache-Control": "no-store, no-cache, must-revalidate",
       Pragma: "no-cache",
       Expires: "0"
     };
-    app.use(
+    app2.use(
       express.static(distPath, {
         index: false,
         setHeaders(res, filePath) {
@@ -12035,22 +19252,22 @@ async function startServer() {
             res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
             res.setHeader("Pragma", "no-cache");
             res.setHeader("Expires", "0");
-          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          } else if (filePath.includes(`${path2.sep}assets${path2.sep}`)) {
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           }
         }
       })
     );
-    app.get("*", (req, res) => {
+    app2.get("*", (req, res) => {
       if (req.path.startsWith("/assets/") || /\.(?:js|mjs|css|map|png|svg|ico|webp|woff2?)$/i.test(req.path)) {
         res.status(404).end("Asset not found");
         return;
       }
       res.set(noStoreHeaders);
-      res.sendFile(path.resolve(distPath, "index.html"));
+      res.sendFile(path2.resolve(distPath, "index.html"));
     });
   }
-  app.listen(PORT, "0.0.0.0", () => {
+  app2.listen(PORT, "0.0.0.0", () => {
     console.log(`AUVYQ Trading Bot server running at http://0.0.0.0:${PORT}`);
   });
 }

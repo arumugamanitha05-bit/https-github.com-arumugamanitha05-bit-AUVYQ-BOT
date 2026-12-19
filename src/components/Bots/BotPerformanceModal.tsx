@@ -8,10 +8,10 @@ import {
 } from '../../services/performanceValidationEngine';
 import {
   formatColomboDateTime,
+  getActiveTimeZoneLabel,
   getBotLastActivityIso,
   getBotStartedAtIso,
-  SRI_LANKA_LABEL,
-  SRI_LANKA_OFFSET_LABEL,
+  getTimeZoneOffsetLabel,
 } from '../../services/dateTimeService';
 import {
   AreaChart,
@@ -137,7 +137,7 @@ export const BotPerformanceModal: React.FC<BotPerformanceModalProps> = ({
                     <span>Bot Lifecycle Timestamps</span>
                   </span>
                   <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-400">
-                    {SRI_LANKA_LABEL}
+                    {getActiveTimeZoneLabel()}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -372,7 +372,7 @@ export const BotPerformanceModal: React.FC<BotPerformanceModalProps> = ({
                 <span>Trade Entry &amp; Exit History ({report.completedTrades.length} Completed)</span>
               </h3>
               <span className="text-[11px] font-mono text-cyan-300">
-                {SRI_LANKA_LABEL}
+                {getActiveTimeZoneLabel()}
               </span>
             </div>
 
@@ -384,7 +384,7 @@ export const BotPerformanceModal: React.FC<BotPerformanceModalProps> = ({
                     <strong className="text-emerald-300">
                       {formatColomboDateTime(bot.futuresPosition?.openedAt || bot.openPosition?.openedAt)}
                     </strong>{' '}
-                    ({SRI_LANKA_OFFSET_LABEL}) · Awaiting exit.
+                    ({getTimeZoneOffsetLabel()}) · Awaiting exit.
                   </span>
                 ) : (
                   <span>No completed round-trip trades recorded for this bot yet.</span>

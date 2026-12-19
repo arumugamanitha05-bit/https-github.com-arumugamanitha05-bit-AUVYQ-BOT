@@ -49,13 +49,22 @@ export interface ExternalTradeRecord {
   closedAt?: string;
   strategyTag?: string;
   notes?: string;
+  remotePositionId?: string;
+  executionVenue?: string;
 }
+
+export type Mt5BridgeType = 'METAAPI' | 'EA_WEBHOOK';
 
 export interface ExternalPlatformConnectionConfig {
   serverName?: string;
   loginId?: string;
   accountLabel?: string;
   webhookUrl?: string;
+  bridgeType?: Mt5BridgeType;
+  metaApiAccountId?: string;
+  metaApiRegion?: string;
+  symbolSuffix?: string;
+  brokerConnected?: boolean;
   autoSignalEnabled?: boolean;
   defaultRiskUsd?: number;
   defaultExpirySeconds?: number;

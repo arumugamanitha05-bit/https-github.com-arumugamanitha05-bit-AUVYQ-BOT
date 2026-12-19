@@ -86,7 +86,7 @@ export async function fetchRealCandles(
       : timeframe === '1w'
       ? 24
       : timeframe === '2m'
-      ? Math.min(1000, count * 2)
+      ? Math.min(1000, count * 2 + 2)
       : count;
 
   const finalizeCandles = (raw: Candle[]): Candle[] =>
@@ -154,7 +154,7 @@ export async function fetchLiveSpotCandles(
       : timeframe === '1w'
       ? 24
       : timeframe === '2m'
-      ? Math.min(1000, count * 2)
+      ? Math.min(1000, count * 2 + 2)
       : count;
 
   const finalizeCandles = (raw: Candle[]): Candle[] =>
@@ -438,9 +438,15 @@ export function backtestOverCandles(
     const currCandle = candles[i];
     const prevCandle = candles[i - 1];
     const price = currCandle.close;
+    const analysisTf: TimeframeOption =
+      timeframe === '7D'
+        ? '1h'
+        : timeframe === '30D' || timeframe === '90D'
+        ? '4h'
+        : (timeframe as TimeframeOption);
     const evalAnalysis = analyzeRealMarket({
       symbol,
-      timeframe: '1h',
+      timeframe: analysisTf,
       candles: window,
     });
     const ind = evalAnalysis.indicators;

@@ -331,8 +331,18 @@ export function selectAutoFuturesDeploymentBatch(params: {
       .map((b) => b.pair)
   );
 
-  const eligible = params.candidates.filter((c) => !runningFuturesPairsInMode.has(c.symbol));
-  const selected = eligible.slice(0, targetCount);
+  const seenBatchSymbols = new Set<string>();
+  const eligible: AutoFuturesCandidate[] = [];
+  for (const c of params.candidates) {
+    const normSym = String(c?.symbol || '').trim().toUpperCase();
+    if (!normSym || runningFuturesPairsInMode.has(normSym) || seenBatchSymbols.has(normSym)) {
+      continue;
+    }
+    seenBatchSymbols.add(normSym);
+    eligible.push(c);
+    if (eligible.length >= targetCount) break;
+  }
+  const selected = eligible;
 
   if (selected.length === 0) {
     return {

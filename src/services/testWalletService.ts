@@ -19,6 +19,7 @@ import {
   normalizeDailyLossProtection,
   recordLossOnProtection,
   recordWinOnProtection,
+  resumePreviousDayLossPausedBots,
   toggleBotManualPause,
   triggerCircuitBreakerOnBots,
   resumeCircuitBreakerBots,
@@ -343,7 +344,8 @@ export function validateTestBotBuyAllocation(
 
 export function toggleTestWalletBot(
   state: IsolatedTestWalletState,
-  botId: string
+  botId: string,
+  now: Date = new Date()
 ): { ok: boolean; state: IsolatedTestWalletState; reason?: string } {
   const target = state.bots.find((b) => b.id === botId);
   if (!target) {
@@ -351,7 +353,7 @@ export function toggleTestWalletBot(
   }
 
   if (target.status !== 'RUNNING') {
-    const prot = normalizeDailyLossProtection(state.protection);
+    const prot = normalizeDailyLossProtection(state.protection, now);
     const maxDaily = Math.max(1, prot.maxLossesPerDay || 3);
     const consecLimit = Math.max(1, prot.consecutiveLossLimit || 3);
     if (
@@ -467,8 +469,30 @@ export function evaluateTestWalletTick(
   trippedReason?: string;
 } {
   const nowDate = context?.now || new Date();
-  const normalizedProt = normalizeDailyLossProtection(state.protection, nowDate);
-  const protChangedDay = normalizedProt.lastLossDate !== state.protection.lastLossDate;
+  let normalizedProt = normalizeDailyLossProtection(state.protection, nowDate);
+  const hasTestLossEvidence =
+    (normalizedProt.currentDayLosses || 0) > 0 || (normalizedProt.consecutiveLosses || 0) > 0;
+  if (normalizedProt.isCircuitBreakerTripped && !hasTestLossEvidence) {
+    normalizedProt = {
+      ...normalizedProt,
+      isCircuitBreakerTripped: false,
+      trippedAt: undefined,
+      trippedReason: undefined,
+      trippedMode: undefined,
+    };
+  }
+  const protChangedDay =
+    normalizedProt.lastLossDate !== state.protection.lastLossDate ||
+    Boolean(normalizedProt.isCircuitBreakerTripped) !== Boolean(state.protection.isCircuitBreakerTripped);
+
+  const newDayResume = !normalizedProt.isCircuitBreakerTripped
+    ? resumePreviousDayLossPausedBots({
+        bots: state.bots,
+        protection: normalizedProt,
+        todayOrderLosses: 0,
+        now: nowDate,
+      })
+    : { bots: state.bots, resumedCount: 0, botsChanged: false };
 
   const isBreakerBlocked = (p: DailyLossProtection): boolean => {
     const maxDaily = Math.max(1, p.maxLossesPerDay || 3);
@@ -484,9 +508,9 @@ export function evaluateTestWalletTick(
   const executedOrders: Order[] = [];
   const canceledOrders: Order[] = [];
   let trippedReason: string | undefined;
-  let anyChanged = protChangedDay;
+  let anyChanged = protChangedDay || newDayResume.botsChanged;
 
-  const updatedBots = state.bots.map((bot) => {
+  const updatedBots = newDayResume.bots.map((bot) => {
     if (bot.status !== 'RUNNING') return bot;
     const spotCheck = checkSpotOnlyExecutionEligibility(bot);
     if (!spotCheck.allowed) return bot;

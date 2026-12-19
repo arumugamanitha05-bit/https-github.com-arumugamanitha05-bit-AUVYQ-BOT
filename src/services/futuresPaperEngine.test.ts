@@ -4,14 +4,16 @@ import {
   DEFAULT_FUTURES_PAPER_BALANCE,
   analyzeFuturesBotsProfitability,
   calculateFuturesLiquidationPrice,
+  calculateFuturesPaperAccountSummary,
   checkFuturesPaperEligibility,
   computeFuturesUnrealizedPnl,
   evaluateFuturesPaperBotTick,
   executeQuickExitForFuturesBot,
   optimizeFuturesBotsForProfit,
+  reconcileFuturesPaperPortfolio,
   repairBotsRiskRewardList,
 } from './futuresPaperEngine';
-import { BotModel, CryptoTicker, RealMarketAnalysisResult } from '../types/trading';
+import { BotModel, CryptoTicker, Order, RealMarketAnalysisResult } from '../types/trading';
 
 function makeFuturesBot(overrides: Partial<BotModel> = {}): BotModel {
   return {
@@ -136,7 +138,8 @@ test('Futures Paper LONG opens with Isolated margin, computes Liquidation Price,
   assert.ok(entryRes.updatedBot.futuresPosition);
   assert.equal(entryRes.updatedBot.futuresPosition.marginType, 'ISOLATED');
   assert.equal(entryRes.updatedBot.futuresPosition.marginUsed, 500);
-  assert.equal(entryRes.updatedFuturesMargin, 4500);
+  assert.equal(entryRes.updatedBot.futuresPosition.entryFeeDeductedUpfront, true);
+  assert.equal(entryRes.updatedFuturesMargin, 4499.4);
 
   const expectedLiq = calculateFuturesLiquidationPrice(
     entryRes.updatedBot.futuresPosition.entryPrice,
@@ -189,7 +192,7 @@ test('Futures Paper SHORT profits on falling prices and Liquidation Guard caps d
   assert.equal(entryRes.executedOrders.length, 1);
   assert.equal(entryRes.executedOrders[0].side, 'SELL');
   assert.equal(entryRes.updatedBot.futuresPosition?.side, 'SHORT');
-  assert.equal(entryRes.updatedFuturesMargin, 1600);
+  assert.equal(entryRes.updatedFuturesMargin, 1599.2);
 
   // Price drops -2.5% -> 5x SHORT = +12.5% Margin ROI >= 8% TP
   const tpRes = evaluateFuturesPaperBotTick(
@@ -229,8 +232,8 @@ test('Futures Paper SHORT profits on falling prices and Liquidation Guard caps d
 
   assert.equal(liqRes.executedOrders.length, 1);
   assert.equal(liqRes.executedOrders[0].outcome, 'LOSS');
-  assert.equal(liqRes.pnlChange, -400, 'Isolated liquidation must cap loss strictly at locked margin');
-  assert.equal(liqRes.updatedFuturesMargin, 1600, 'Rest of Futures margin wallet must stay untouched');
+  assert.equal(liqRes.pnlChange, -400.8, 'Isolated liquidation caps loss at locked margin + upfront entry fee');
+  assert.equal(liqRes.updatedFuturesMargin, 1599.2, 'Rest of Futures margin wallet stays untouched after upfront entry fee');
   assert.equal(liqRes.occurredLoss, true);
 });
 
@@ -262,7 +265,7 @@ test('executeQuickExitForFuturesBot immediately market-closes open Futures posit
     now: new Date('2026-11-21T04:00:00Z'),
   });
   assert.ok(entryRes.updatedBot.futuresPosition);
-  assert.equal(entryRes.updatedFuturesMargin, 4500);
+  assert.equal(entryRes.updatedFuturesMargin, 4499.2);
 
   const exitNow = new Date('2026-11-21T04:01:00Z');
   const quickRes = executeQuickExitForFuturesBot(entryRes.updatedBot, makeTicker(3060), {
@@ -538,7 +541,7 @@ test('Futures Multi-TP (TP1 -> TP2 -> TP3) books staged profits and ratchets SL 
   assert.ok(pos0.tp1Price && pos0.tp2Price && pos0.tp3Price);
   assert.ok(pos0.tp1Price < pos0.tp2Price && pos0.tp2Price < pos0.tp3Price);
   assert.ok(pos0.stopLossPrice < pos0.entryPrice);
-  assert.equal(entryRes.updatedFuturesMargin, 1400);
+  assert.equal(entryRes.updatedFuturesMargin, 1398.8);
 
   // 2. Price reaches TP1 -> closes ~40%, keeps runner open, moves SL to Breakeven (> entryPrice)
   const tp1TickPx = Number((pos0.tp1Price + 0.5).toFixed(2));
@@ -1282,9 +1285,9 @@ test('isFuturesBotNeedsProfitOptimization flags legacy 4.5% SL / 2.5% TP1 (40% c
   assert.equal(analyzeFuturesBotsProfitability(upgraded, []).optimizableBotsCount, 0);
 });
 
-test('Futures Stop-Loss clamps offline gap overshoot near stopLossPrice instead of bleeding -12% on a -3.5% SL', () => {
+test('Futures Stop-Loss executes at true gapped market price rather than artificially clamping fills near stopLossPrice', () => {
   const bot = makeFuturesBot({
-    id: 'fut_sl_gap_clamp',
+    id: 'fut_sl_gap_real',
     config: {
       investmentAmount: 300,
       leverage: 2,
@@ -1304,7 +1307,7 @@ test('Futures Stop-Loss clamps offline gap overshoot near stopLossPrice instead 
   });
   assert.ok(entryRes.updatedBot.futuresPosition);
 
-  // Simulate container waking up hours later at -6.7% spot drop (-13.3% leveraged ROI vs -3.5% SL)
+  // Simulate market gapping sharply down to $2800 (-6.7% spot / -13.3% leveraged ROI)
   const gappedRes = evaluateFuturesPaperBotTick(
     entryRes.updatedBot,
     makeTicker(2800, [3000, 2930, 2860, 2800]),
@@ -1317,8 +1320,12 @@ test('Futures Stop-Loss clamps offline gap overshoot near stopLossPrice instead 
   assert.equal(gappedRes.executedOrders.length, 1);
   assert.equal(gappedRes.executedOrders[0].outcome, 'LOSS');
   assert.ok(
-    gappedRes.pnlChange > -14,
-    `Stop-Loss gap clamp must cap loss around -3.5%..4% (-$10.50..-$12), got ${gappedRes.pnlChange}`
+    gappedRes.executedOrders[0].price <= 2800 && gappedRes.executedOrders[0].price >= 2795,
+    `SL gap fill must execute at gapped market price $2800 (+slippage), got ${gappedRes.executedOrders[0].price}`
+  );
+  assert.ok(
+    gappedRes.pnlChange < -35 && gappedRes.pnlChange > -45,
+    `Expected realistic gapped SL loss around -$41 (not clamped -$11), got ${gappedRes.pnlChange}`
   );
 });
 
@@ -1410,6 +1417,700 @@ test('AUTO Futures blocks chasing 24h peak LONG (>=85% range) or 24h bottom SHOR
   });
   assert.equal(blockedKnife.executedOrders.length, 0, 'Must block counter-trend falling-knife LONG during ADX 84 crash');
 });
+
+test('3x + 4% SL Profit Pro bot allows normal 1.95% 15m ATR, strong ADX 40 RSI 68.5 uptrend, ADX 17.4 early breakout, and emits [SCANNING] Guard cleared after emotional filter', () => {
+  const safe3xBot = makeFuturesBot({
+    id: 'fut_3x_safe_unblock',
+    config: {
+      investmentAmount: 400,
+      leverage: 3,
+      marginType: 'ISOLATED',
+      futuresSide: undefined, // AUTO
+      takeProfitPercent: 10,
+      stopLossPercent: 4, // 1.333% price SL distance
+      trailingStopEnabled: true,
+      trailingStopPercent: 0.6,
+      signalCooldownMs: 0,
+    },
+    logs: [
+      {
+        id: 'old_ef_log',
+        timestamp: '2026-12-05T10:00:00Z',
+        level: 'WARN',
+        message: '🧠 [EMOTIONAL FILTER] EXTREME PANIC (78/100) — skipped new entry.',
+      },
+    ],
+  });
+
+  // 1. 1.95% ATR with 3x+4% SL (slPriceDist 1.33% >= 0.45 * 1.95% = 0.88%) + ADX 40 + RSI 68.5 + Score +31 enters LONG (like INJ/USDT / BCH/USDT)
+  const trendChart = makeChart(31, 68.5, true);
+  trendChart.indicators.adx14 = 40;
+  trendChart.indicators.atrPct = 1.95;
+  trendChart.indicators.ema9 = 3030;
+  trendChart.indicators.ema21 = 3010;
+  trendChart.indicators.ema50 = 2970;
+  const trendTicker: CryptoTicker = {
+    ...makeTicker(3035),
+    high24h: 3120,
+    low24h: 2800,
+  };
+  const enteredTrend = evaluateFuturesPaperBotTick(safe3xBot, trendTicker, {
+    availableFuturesMargin: 2000,
+    chartAnalysis: trendChart,
+    now: new Date('2026-12-06T08:00:00Z'),
+  });
+  assert.equal(enteredTrend.executedOrders.length, 1, '3x+4% SL bot must enter strong RSI 68.5 uptrend at 1.95% ATR');
+  assert.equal(enteredTrend.updatedBot.futuresPosition?.side, 'LONG');
+
+  // 2. Early breakout with ADX 17.4 + Score +34 + RSI 58 (like ZEC/USDT) enters LONG instead of stalling on ADX < 18 chop
+  const breakoutChart = makeChart(34, 58, true);
+  breakoutChart.indicators.adx14 = 17.4;
+  breakoutChart.indicators.atrPct = 1.8;
+  breakoutChart.indicators.ema9 = 3025;
+  breakoutChart.indicators.ema21 = 3010;
+  breakoutChart.indicators.ema50 = 2990;
+  const enteredBreakout = evaluateFuturesPaperBotTick(safe3xBot, trendTicker, {
+    availableFuturesMargin: 2000,
+    chartAnalysis: breakoutChart,
+    now: new Date('2026-12-06T08:01:00Z'),
+  });
+  assert.equal(enteredBreakout.executedOrders.length, 1, 'Strong score +34 at ADX 17.4 must pass early breakout guard');
+
+  // 3. Neutral waiting tick right after stale [EMOTIONAL FILTER] log emits [SCANNING] Guard cleared once
+  const neutralChart = makeChart(5, 50, true);
+  neutralChart.indicators.adx14 = 12; // choppy -> wait, do not trade
+  const clearedScan = evaluateFuturesPaperBotTick(safe3xBot, trendTicker, {
+    availableFuturesMargin: 2000,
+    chartAnalysis: neutralChart,
+    now: new Date('2026-12-06T08:02:00Z'),
+  });
+  assert.equal(clearedScan.executedOrders.length, 0);
+  assert.match(clearedScan.updatedBot.logs?.[0]?.message || '', /\[SCANNING\] Guard cleared/);
+});
+
+test('calculateFuturesPaperAccountSummary accurately tracks deducted margin in position, unrealized PnL, and total Futures equity', () => {
+  const openBot = makeFuturesBot({
+    id: 'fut_sum_open',
+    pair: 'ETH/USDT',
+    totalPnL: 120,
+    futuresPosition: {
+      id: 'fpos_sum_1',
+      botId: 'fut_sum_open',
+      symbol: 'ETH/USDT',
+      side: 'LONG',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 300,
+      quantity: 0.3,
+      entryPrice: 3000,
+      entryTotal: 900,
+      entryFee: 0.36,
+      liquidationPrice: 2050,
+      takeProfitPrice: 3100,
+      stopLossPrice: 2900,
+      bestPrice: 3050,
+      openedAt: '2026-12-06T10:00:00Z',
+    },
+  });
+
+  const tickerEth: CryptoTicker = {
+    symbol: 'ETH/USDT',
+    name: 'Ethereum',
+    baseAsset: 'ETH',
+    quoteAsset: 'USDT',
+    price: 3100,
+    change24h: 3.3,
+    high24h: 3120,
+    low24h: 2980,
+    volume24h: 500_000_000,
+    sparkline: [3000, 3050, 3100],
+  };
+
+  // Starting available was 5000 - 300 locked + 120 realized = 4820
+  const summary = calculateFuturesPaperAccountSummary([openBot], 4820, [tickerEth], 'PAPER');
+  assert.equal(summary.availableMargin, 4820);
+  assert.equal(summary.lockedMargin, 300);
+  assert.equal(summary.openPositionsCount, 1);
+  assert.equal(summary.realizedPnl, 120);
+  assert.equal(summary.unrealizedPnl, 29.27); // (3100 - 3000) * 0.3 - entryFee(0.36) - estExitFee(0.372)
+  assert.equal(summary.totalFuturesEquity, 5149.27); // 4820 + 300 + 29.27
+});
+
+test('evaluateFuturesPaperBotTick blocks duplicate TP1 or CLOSE replay when existingOrders already recorded that stage', () => {
+  const bot = makeFuturesBot({
+    id: 'fut_dup_guard',
+    config: {
+      investmentAmount: 300,
+      leverage: 3,
+      marginType: 'ISOLATED',
+      futuresSide: 'LONG',
+      multiTpEnabled: true,
+      tp1Percent: 3.0,
+      tp2Percent: 6.0,
+      tp3Percent: 10.0,
+      tp1ClosePercent: 35,
+      tp2ClosePercent: 35,
+      moveSlOnTp1: true,
+      takeProfitPercent: 10.0,
+      stopLossPercent: 4.0,
+      trailingStopEnabled: false,
+      signalCooldownMs: 0,
+    },
+    futuresPosition: {
+      id: 'fpos_dup_1',
+      botId: 'fut_dup_guard',
+      symbol: 'ETH/USDT',
+      side: 'LONG',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 300,
+      quantity: 0.3,
+      entryPrice: 3000,
+      entryTotal: 900,
+      entryFee: 0.36,
+      liquidationPrice: 2050,
+      takeProfitPrice: 3100,
+      tp1Price: 3030,
+      tp2Price: 3060,
+      tp3Price: 3100,
+      tp1Hit: false, // stale flag, e.g. from older client snapshot
+      stopLossPrice: 2960,
+      bestPrice: 3032,
+      openedAt: '2026-12-06T01:00:00.000Z',
+    },
+  });
+
+  const alreadyRecordedClose: Order = {
+    id: 'ord_fut_cls_existing',
+    botId: 'fut_dup_guard',
+    symbol: 'ETH/USDT',
+    side: 'SELL',
+    type: 'TAKE_PROFIT',
+    price: 3102,
+    amount: 0.3,
+    total: 930.6,
+    fee: 0.37,
+    status: 'FILLED',
+    timestamp: '2026-12-06T02:00:00.000Z',
+    entryTimestamp: '2026-12-06T01:00:00.000Z',
+    isDemo: true,
+    mode: 'PAPER',
+    outcome: 'WIN',
+    pnl: 29.87,
+  };
+
+  const blockedClose = evaluateFuturesPaperBotTick(bot, makeTicker(3105, [3000, 3105]), {
+    availableFuturesMargin: 5000,
+    existingOrders: [alreadyRecordedClose],
+    now: new Date('2026-12-06T02:01:00.000Z'),
+  });
+  assert.equal(blockedClose.executedOrders.length, 0);
+  assert.equal(blockedClose.updatedFuturesMargin, 5000);
+});
+
+test('reconcileFuturesPaperPortfolio deduplicates replay close orders, preserves multi-TP sequence, and sets Avail = Init + PnL - Locked', () => {
+  const botMulti = makeFuturesBot({
+    id: 'bot_multi',
+    pair: 'BTC/USDT',
+    totalPnL: 500, // corrupted
+    winCount: 9,
+    tradesExecuted: 9,
+    futuresPosition: null,
+  });
+  const botDupClose = makeFuturesBot({
+    id: 'bot_dup_close',
+    pair: 'SOL/USDT',
+    status: 'RUNNING',
+    totalPnL: 90, // 3x duplicate +30
+    winCount: 3,
+    tradesExecuted: 3,
+    futuresPosition: {
+      // Zombie position whose openedAt already has a CLOSE order
+      id: 'fpos_zombie',
+      botId: 'bot_dup_close',
+      symbol: 'SOL/USDT',
+      side: 'LONG',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 300,
+      quantity: 2,
+      entryPrice: 150,
+      entryTotal: 300,
+      entryFee: 0.12,
+      liquidationPrice: 102,
+      takeProfitPrice: 155,
+      stopLossPrice: 148,
+      bestPrice: 155,
+      openedAt: '2026-12-06T03:00:00.000Z',
+    },
+  });
+  const botOpen = makeFuturesBot({
+    id: 'bot_open_ok',
+    pair: 'ETH/USDT',
+    futuresPosition: {
+      id: 'fpos_live',
+      botId: 'bot_open_ok',
+      symbol: 'ETH/USDT',
+      side: 'LONG',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 390.14,
+      quantity: 0.3,
+      entryPrice: 3000,
+      entryTotal: 900,
+      entryFee: 0.36,
+      liquidationPrice: 2050,
+      takeProfitPrice: 3100,
+      stopLossPrice: 2960,
+      bestPrice: 3005,
+      openedAt: '2026-12-06T05:00:00.000Z',
+    },
+  });
+
+  const orders: Order[] = [
+    // Legit multi-TP sequence: OPEN -> TP1 -> TP2 -> CLOSE
+    {
+      id: 'ord_fut_open_m1',
+      botId: 'bot_multi',
+      symbol: 'BTC/USDT',
+      side: 'BUY',
+      type: 'MARKET',
+      price: 90000,
+      amount: 0.01,
+      total: 900,
+      fee: 0.36,
+      status: 'FILLED',
+      timestamp: '2026-12-06T01:00:00.000Z',
+      entryTimestamp: '2026-12-06T01:00:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'OPEN',
+    },
+    {
+      id: 'ord_fut_tp1_m1',
+      botId: 'bot_multi',
+      symbol: 'BTC/USDT',
+      side: 'SELL',
+      type: 'TAKE_PROFIT',
+      price: 90900,
+      amount: 0.0035,
+      total: 318.15,
+      fee: 0.12,
+      status: 'FILLED',
+      timestamp: '2026-12-06T01:10:00.000Z',
+      entryTimestamp: '2026-12-06T01:00:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'WIN',
+      pnl: 3.15,
+    },
+    {
+      id: 'ord_fut_tp2_m1',
+      botId: 'bot_multi',
+      symbol: 'BTC/USDT',
+      side: 'SELL',
+      type: 'TAKE_PROFIT',
+      price: 91800,
+      amount: 0.0035,
+      total: 321.3,
+      fee: 0.12,
+      status: 'FILLED',
+      timestamp: '2026-12-06T01:20:00.000Z',
+      entryTimestamp: '2026-12-06T01:00:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'WIN',
+      pnl: 6.3,
+    },
+    {
+      id: 'ord_fut_cls_m1',
+      botId: 'bot_multi',
+      symbol: 'BTC/USDT',
+      side: 'SELL',
+      type: 'TAKE_PROFIT',
+      price: 93000,
+      amount: 0.003,
+      total: 279,
+      fee: 0.11,
+      status: 'FILLED',
+      timestamp: '2026-12-06T01:30:00.000Z',
+      entryTimestamp: '2026-12-06T01:00:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'WIN',
+      pnl: 9.0,
+    },
+    // Duplicate close replays on bot_dup_close (keep first +30, drop +30 replay #2 & #3)
+    {
+      id: 'ord_fut_open_d1',
+      botId: 'bot_dup_close',
+      symbol: 'SOL/USDT',
+      side: 'BUY',
+      type: 'MARKET',
+      price: 150,
+      amount: 2,
+      total: 300,
+      fee: 0.12,
+      status: 'FILLED',
+      timestamp: '2026-12-06T03:00:00.000Z',
+      entryTimestamp: '2026-12-06T03:00:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'OPEN',
+    },
+    {
+      id: 'ord_fut_cls_d1_a',
+      botId: 'bot_dup_close',
+      symbol: 'SOL/USDT',
+      side: 'SELL',
+      type: 'TAKE_PROFIT',
+      price: 165,
+      amount: 2,
+      total: 330,
+      fee: 0.13,
+      status: 'FILLED',
+      timestamp: '2026-12-06T03:30:00.000Z',
+      entryTimestamp: '2026-12-06T03:00:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'WIN',
+      pnl: 30.0,
+    },
+    {
+      id: 'ord_fut_cls_d1_b',
+      botId: 'bot_dup_close',
+      symbol: 'SOL/USDT',
+      side: 'SELL',
+      type: 'TAKE_PROFIT',
+      price: 165,
+      amount: 2,
+      total: 330,
+      fee: 0.13,
+      status: 'FILLED',
+      timestamp: '2026-12-06T03:31:00.000Z',
+      entryTimestamp: '2026-12-06T03:00:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'WIN',
+      pnl: 30.0,
+    },
+    {
+      id: 'ord_fut_cls_d1_c',
+      botId: 'bot_dup_close',
+      symbol: 'SOL/USDT',
+      side: 'SELL',
+      type: 'TAKE_PROFIT',
+      price: 165,
+      amount: 2,
+      total: 330,
+      fee: 0.13,
+      status: 'FILLED',
+      timestamp: '2026-12-06T03:32:00.000Z',
+      entryTimestamp: '2026-12-06T03:00:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'WIN',
+      pnl: 30.0,
+    },
+  ];
+
+  const rec = reconcileFuturesPaperPortfolio({
+    bots: [botMulti, botDupClose, botOpen],
+    orders,
+    profile: {
+      futuresPaperInitialBalance: 5000,
+      futuresPaperBalance: 9999, // inflated
+    },
+  });
+
+  assert.equal(rec.removedDuplicateOrderIds.length, 2);
+  assert.equal(rec.totalRealizedPnl, 48.45); // 3.15 + 6.30 + 9.0 + 30.0
+  assert.equal(rec.lockedMargin, 390.14);
+  assert.equal(rec.futuresPaperBalance, 4658.31); // 5000 + 48.45 - 390.14
+  const healedDupBot = rec.bots.find((b) => b.id === 'bot_dup_close')!;
+  assert.equal(healedDupBot.futuresPosition, null, 'Zombie position already closed in orders must be cleared');
+  assert.equal(healedDupBot.totalPnL, 30);
+  assert.equal(healedDupBot.winCount, 1);
+  const healedMultiBot = rec.bots.find((b) => b.id === 'bot_multi')!;
+  assert.equal(healedMultiBot.totalPnL, 18.45);
+  assert.equal(healedMultiBot.winCount, 3);
+});
+
+test('evaluateFuturesPaperBotTick settles 8-hour UTC funding fees for LONG (pays) and SHORT (receives) and reflects in unrealized/realized PnL', () => {
+  const openedIso = '2026-12-06T07:30:00.000Z';
+  const settleNow = new Date('2026-12-06T08:05:00.000Z'); // Crosses 08:00 UTC boundary once
+  const longBot = makeFuturesBot({
+    id: 'fut_fund_long',
+    config: {
+      investmentAmount: 300,
+      leverage: 3,
+      marginType: 'ISOLATED',
+      futuresSide: 'LONG',
+      takeProfitPercent: 12,
+      stopLossPercent: 8,
+      trailingStopEnabled: false,
+    },
+    futuresPosition: {
+      id: 'fpos_fund_long',
+      botId: 'fut_fund_long',
+      symbol: 'ETH/USDT',
+      side: 'LONG',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 300,
+      quantity: 1, // $3000 notional at $3000
+      entryPrice: 3000,
+      entryTotal: 3000,
+      entryFee: 1.2,
+      liquidationPrice: 2150,
+      takeProfitPrice: 3120,
+      stopLossPrice: 2920,
+      bestPrice: 3000,
+      openedAt: openedIso,
+    },
+  });
+
+  // Positive +0.05% funding: LONG notional $3000 pays -$1.50
+  const longRes = evaluateFuturesPaperBotTick(longBot, makeTicker(3000, [3000, 3000]), {
+    availableFuturesMargin: 4700,
+    fundingRatePct: 0.05,
+    now: settleNow,
+  });
+  assert.equal(longRes.updatedBot.futuresPosition?.accumulatedFundingPnl, -1.5);
+  assert.equal(longRes.updatedBot.futuresPosition?.lastFundingSettledAt, '2026-12-06T08:00:00.000Z');
+  assert.match(longRes.updatedBot.logs[0]?.message || '', /\[FUNDING SETTLED/);
+
+  // Same 08:00 boundary must NOT double-settle on the next tick at 08:10 UTC
+  const noDouble = evaluateFuturesPaperBotTick(longRes.updatedBot, makeTicker(3000, [3000, 3000]), {
+    availableFuturesMargin: 4700,
+    fundingRatePct: 0.05,
+    now: new Date('2026-12-06T08:10:00.000Z'),
+  });
+  assert.equal(noDouble.updatedBot.futuresPosition?.accumulatedFundingPnl, -1.5);
+
+  // SHORT notional $3000 receives +$1.50 on positive +0.05% funding
+  const shortBot = makeFuturesBot({
+    id: 'fut_fund_short',
+    config: {
+      investmentAmount: 300,
+      leverage: 3,
+      marginType: 'ISOLATED',
+      futuresSide: 'SHORT',
+      takeProfitPercent: 12,
+      stopLossPercent: 8,
+      trailingStopEnabled: false,
+    },
+    futuresPosition: {
+      id: 'fpos_fund_short',
+      botId: 'fut_fund_short',
+      symbol: 'ETH/USDT',
+      side: 'SHORT',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 300,
+      quantity: 1,
+      entryPrice: 3000,
+      entryTotal: 3000,
+      entryFee: 1.2,
+      liquidationPrice: 3850,
+      takeProfitPrice: 2880,
+      stopLossPrice: 3080,
+      bestPrice: 3000,
+      openedAt: openedIso,
+    },
+  });
+  const shortRes = evaluateFuturesPaperBotTick(shortBot, makeTicker(3000, [3000, 3000]), {
+    availableFuturesMargin: 4700,
+    fundingRatePct: 0.05,
+    now: settleNow,
+  });
+  assert.equal(shortRes.updatedBot.futuresPosition?.accumulatedFundingPnl, 1.5);
+});
+
+test('evaluateFuturesPaperBotTick triggers Emergency Max Drawdown close and pauses bot when unrealized ROI loss exceeds maxDrawdownPercent', () => {
+  const now = new Date('2026-12-06T10:15:00.000Z');
+  const bot = makeFuturesBot({
+    id: 'fut_dd_guard',
+    config: {
+      investmentAmount: 300,
+      leverage: 3,
+      marginType: 'ISOLATED',
+      futuresSide: 'LONG',
+      takeProfitPercent: 12,
+      stopLossPercent: 10, // wider SL -10% ROI, tighter maxDrawdownPercent 5%
+      maxDrawdownPercent: 5,
+      trailingStopEnabled: false,
+    },
+    futuresPosition: {
+      id: 'fpos_dd_1',
+      botId: 'fut_dd_guard',
+      symbol: 'ETH/USDT',
+      side: 'LONG',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 300,
+      quantity: 0.3,
+      entryPrice: 3000,
+      entryTotal: 900,
+      entryFee: 0.36,
+      liquidationPrice: 2150,
+      takeProfitPrice: 3120,
+      stopLossPrice: 2900, // -10% margin ROI
+      bestPrice: 3000,
+      openedAt: '2026-12-06T10:00:00.000Z',
+    },
+  });
+
+  // Price drops -2% (at 3x leverage => -6% unrealized ROI, breaching 5% maxDrawdownPercent before -10% SL)
+  const ddRes = evaluateFuturesPaperBotTick(bot, makeTicker(2940, [3000, 2940]), {
+    availableFuturesMargin: 4700,
+    now,
+  });
+
+  assert.equal(ddRes.executedOrders.length, 1);
+  assert.equal(ddRes.executedOrders[0].type, 'STOP_LOSS');
+  assert.equal(ddRes.executedOrders[0].outcome, 'LOSS');
+  assert.equal(ddRes.updatedBot.futuresPosition, null);
+  assert.equal(ddRes.updatedBot.status, 'PAUSED');
+  assert.equal(ddRes.updatedBot.pausedBy, 'BOT_LOSS_LIMIT');
+  assert.match(ddRes.updatedBot.pauseReason || '', /Emergency Max Drawdown/);
+});
+
+test('Audit #5: executeQuickExitForFuturesBot settles overdue 8h UTC funding interval before closing', () => {
+  const bot = makeFuturesBot({
+    id: 'fut_qexit_funding',
+    futuresPosition: {
+      id: 'fpos_q_fund',
+      botId: 'fut_qexit_funding',
+      symbol: 'ETH/USDT',
+      side: 'LONG',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 300,
+      quantity: 0.3,
+      entryPrice: 3000,
+      entryTotal: 900,
+      entryFee: 0.36,
+      entryFeeDeductedUpfront: true,
+      liquidationPrice: 2050,
+      takeProfitPrice: 3100,
+      stopLossPrice: 2900,
+      bestPrice: 3000,
+      openedAt: '2026-12-05T23:55:00.000Z',
+      accumulatedFundingPnl: 0,
+      lastFundingSettledAt: '2026-12-05T23:55:00.000Z',
+    },
+  });
+
+  // Quick exit crosses 00:00Z (and 08:00Z = 2 funding intervals) at flat entry price $3000 with +0.05% funding rate
+  const exitRes = executeQuickExitForFuturesBot(bot, makeTicker(3000, [3000, 3000]), {
+    availableFuturesMargin: 4699.64,
+    fundingRatePct: 0.05,
+    now: new Date('2026-12-06T08:05:00.000Z'),
+  });
+
+  assert.equal(exitRes.ok, true);
+  // 0.04% exit slippage (-0.36) - Fees(0.36+0.36=0.72) + Funding(2 * -(900 * 0.0005) = -0.90) => -1.98 net PnL
+  assert.equal(exitRes.pnlChange, -1.98);
+  assert.equal(exitRes.updatedFuturesMargin, 4998.02);
+});
+
+test('Audit #6: Upfront Futures entry fee deducts from workingMargin cleanly even when allocation approaches total wallet', () => {
+  const tightBot = makeFuturesBot({
+    id: 'fut_upfront_cap',
+    config: {
+      investmentAmount: 500,
+      leverage: 5,
+      marginType: 'ISOLATED',
+      futuresSide: 'LONG',
+      takeProfitPercent: 10,
+      stopLossPercent: 4,
+      trailingStopEnabled: false,
+      signalCooldownMs: 0,
+    },
+  });
+
+  const entryRes = evaluateFuturesPaperBotTick(tightBot, makeTicker(3000), {
+    availableFuturesMargin: 500,
+    chartAnalysis: makeChart(25, 53, true),
+    now: new Date('2026-12-07T01:00:00Z'),
+  });
+
+  const pos = entryRes.updatedBot.futuresPosition!;
+  assert.ok(pos);
+  assert.equal(pos.entryFeeDeductedUpfront, true);
+  assert.ok(entryRes.updatedFuturesMargin >= 0 && entryRes.updatedFuturesMargin < 0.02);
+  assert.ok(Math.abs(pos.marginUsed + pos.entryFee + entryRes.updatedFuturesMargin - 500) <= 0.02);
+
+  // Equity & reconciliation must account for upfront entryFee once (no double subtraction)
+  const markMetrics = computeFuturesUnrealizedPnl(pos, 3000);
+  const summary = calculateFuturesPaperAccountSummary(
+    [entryRes.updatedBot],
+    entryRes.updatedFuturesMargin,
+    [makeTicker(3000)],
+    'PAPER'
+  );
+  const expectedEquity = Number(
+    (entryRes.updatedFuturesMargin + pos.marginUsed + pos.entryFee + markMetrics.unrealizedPnl).toFixed(2)
+  );
+  assert.ok(Math.abs(summary.totalFuturesEquity - expectedEquity) <= 0.02);
+
+  const reconciled = reconcileFuturesPaperPortfolio({
+    bots: [entryRes.updatedBot],
+    orders: entryRes.executedOrders,
+    profile: {
+      futuresPaperBalance: entryRes.updatedFuturesMargin,
+      futuresPaperInitialBalance: 500,
+    },
+  });
+  assert.ok(Math.abs(reconciled.futuresPaperBalance - entryRes.updatedFuturesMargin) <= 0.02);
+});
+
+test('Audit #7: Cross Margin widens liquidation threshold with shared wallet collateral and debits excess loss on liquidation', () => {
+  const crossBot = makeFuturesBot({
+    id: 'fut_cross_1',
+    config: {
+      investmentAmount: 300,
+      leverage: 5,
+      marginType: 'CROSS',
+      futuresSide: 'LONG',
+      takeProfitPercent: 15,
+      stopLossPercent: 4,
+      trailingStopEnabled: false,
+      signalCooldownMs: 0,
+    },
+  });
+
+  const isolatedLiq = calculateFuturesLiquidationPrice(3000, 5, 'LONG', 'ISOLATED', 300, 5000);
+  const crossLiq = calculateFuturesLiquidationPrice(3000, 5, 'LONG', 'CROSS', 300, 5000);
+  assert.ok(crossLiq < isolatedLiq, `Cross liq (${crossLiq}) must be significantly lower than Isolated (${isolatedLiq}) with $5000 shared collateral`);
+
+  const entryRes = evaluateFuturesPaperBotTick(crossBot, makeTicker(3000), {
+    availableFuturesMargin: 1500,
+    chartAnalysis: makeChart(25, 53, true),
+    now: new Date('2026-12-08T01:00:00Z'),
+  });
+  const crossPos = entryRes.updatedBot.futuresPosition!;
+  assert.equal(crossPos.marginType, 'CROSS');
+  assert.equal(entryRes.executedOrders[0].executionVenue, 'PAPER_FUTURES_CROSS');
+  assert.ok(crossPos.liquidationPrice < isolatedLiq);
+
+  // Catastrophic gap past Cross liquidation price must settle excess loss from shared collateral
+  const crashRes = evaluateFuturesPaperBotTick(
+    entryRes.updatedBot,
+    makeTicker(1500, [3000, 2400, 1900, 1500]),
+    {
+      availableFuturesMargin: entryRes.updatedFuturesMargin,
+      now: new Date('2026-12-08T02:00:00Z'),
+    }
+  );
+  assert.equal(crashRes.executedOrders.length, 1);
+  assert.equal(crashRes.executedOrders[0].outcome, 'LOSS');
+  assert.ok(crashRes.pnlChange < -300, `Cross loss (${crashRes.pnlChange}) exceeds initial $300 position margin`);
+  assert.ok(crashRes.updatedFuturesMargin < 1200, `Shared wallet must absorb excess Cross loss, remaining ${crashRes.updatedFuturesMargin}`);
+});
+
+
 
 
 

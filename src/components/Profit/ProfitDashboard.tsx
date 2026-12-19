@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   TrendingUp,
   TrendingDown,
@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   Zap,
   ArrowRight,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { BotModel, CryptoTicker, Mode, Order } from '../../types/trading';
 import { ExternalTradeRecord, SidebarSectionId } from '../../types/navigation';
@@ -21,30 +22,55 @@ import {
   analyzeFuturesBotsProfitability,
   computeFuturesUnrealizedPnl,
 } from '../../services/futuresPaperEngine';
+import { MonthlyReportModal } from '../History/MonthlyReportView';
 
 interface ProfitDashboardProps {
   bots: BotModel[];
   orders: Order[];
   tickers?: CryptoTicker[];
   externalTrades: ExternalTradeRecord[];
+  activeMode?: Mode;
   language?: Language;
   onNavigateToSection?: (section: SidebarSectionId) => void;
   onClearHistory?: (scope?: 'ALL' | Mode) => void;
   onOptimizeFuturesBots?: () => void;
+  userId?: string | null;
+  spotInvestedCapital?: number;
+  futuresInvestedCapital?: number;
+  paperSpotEquity?: number;
+  paperFuturesEquity?: number;
+  spotUnrealizedPnl?: number;
 }
+
+const resolveOrderMode = (o: Order): Mode => o.mode || (o.isDemo ? 'PAPER' : 'LIVE');
 
 export const ProfitDashboard: React.FC<ProfitDashboardProps> = ({
   bots,
   orders,
   tickers = [],
   externalTrades,
+  activeMode,
   language = 'en',
   onNavigateToSection,
   onClearHistory,
   onOptimizeFuturesBots,
+  userId,
+  spotInvestedCapital,
+  futuresInvestedCapital,
+  paperSpotEquity,
+  paperFuturesEquity,
+  spotUnrealizedPnl = 0,
 }) => {
-  const [modeFilter, setModeFilter] = useState<'ALL' | Mode>('ALL');
+  const [modeFilter, setModeFilter] = useState<'ALL' | Mode>(activeMode || 'ALL');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [isMonthlyReportOpen, setIsMonthlyReportOpen] = useState(false);
+
+  useEffect(() => {
+    if (activeMode) {
+      setModeFilter(activeMode);
+      setConfirmClear(false);
+    }
+  }, [activeMode]);
 
   const summary = useMemo(
     () =>
@@ -57,6 +83,48 @@ export const ProfitDashboard: React.FC<ProfitDashboardProps> = ({
     [bots, orders, externalTrades, modeFilter]
   );
 
+  const otherModesInfo = useMemo(() => {
+    if (modeFilter === 'ALL') return { count: 0, pnl: 0, modes: [] as Mode[] };
+    const modesWithTrades: Mode[] = [];
+    let count = 0;
+    let pnl = 0;
+    for (const m of ['PAPER', 'DEMO', 'LIVE'] as const) {
+      if (m === modeFilter) continue;
+      const s = buildConsolidatedProfitSummary({ bots, orders, externalTrades, modeFilter: m });
+      if (s.totalTrades > 0 || Math.abs(s.totalRealizedPnl) > 0.001) {
+        modesWithTrades.push(m);
+        count += s.totalTrades;
+        pnl += s.totalRealizedPnl;
+      }
+    }
+    return { count, pnl: Number(pnl.toFixed(2)), modes: modesWithTrades };
+  }, [bots, orders, externalTrades, modeFilter]);
+
+  const hasPaperData = useMemo(
+    () =>
+      orders.some((o) => resolveOrderMode(o) === 'PAPER') ||
+      externalTrades.some((t) => t.status === 'SETTLED' && (t.mode || 'PAPER') === 'PAPER') ||
+      bots.some((b) => (b.mode || 'PAPER') === 'PAPER' && (b.totalPnL !== 0 || b.tradesExecuted > 0)),
+    [orders, externalTrades, bots]
+  );
+
+  const hasScopedResetData = useMemo(() => {
+    if (modeFilter === 'ALL') {
+      return (
+        orders.length > 0 ||
+        summary.totalTrades > 0 ||
+        Math.abs(summary.totalRealizedPnl) > 0.001 ||
+        bots.some((b) => b.totalPnL !== 0 || b.tradesExecuted > 0)
+      );
+    }
+    return (
+      orders.some((o) => resolveOrderMode(o) === modeFilter) ||
+      summary.totalTrades > 0 ||
+      Math.abs(summary.totalRealizedPnl) > 0.001 ||
+      bots.some((b) => (b.mode || 'PAPER') === modeFilter && (b.totalPnL !== 0 || b.tradesExecuted > 0))
+    );
+  }, [modeFilter, orders, summary, bots]);
+
   const futAudit = useMemo(() => {
     const filteredBots =
       modeFilter === 'ALL'
@@ -65,7 +133,7 @@ export const ProfitDashboard: React.FC<ProfitDashboardProps> = ({
     const filteredOrders =
       modeFilter === 'ALL'
         ? orders
-        : orders.filter((o) => (o.mode || 'PAPER') === modeFilter);
+        : orders.filter((o) => resolveOrderMode(o) === modeFilter);
     return analyzeFuturesBotsProfitability(filteredBots, filteredOrders);
   }, [bots, orders, modeFilter]);
 
@@ -116,21 +184,46 @@ export const ProfitDashboard: React.FC<ProfitDashboardProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {onClearHistory &&
-            (summary.totalTrades > 0 ||
-              Math.abs(summary.totalRealizedPnl) > 0.001 ||
-              bots.some((b) => b.totalPnL !== 0 || b.tradesExecuted > 0)) &&
+            hasScopedResetData &&
             (confirmClear ? (
-              <div className="flex items-center gap-1.5 bg-red-950/60 border border-red-500/40 rounded-lg px-2 py-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClearHistory(modeFilter === 'ALL' ? 'PAPER' : modeFilter);
-                    setConfirmClear(false);
-                  }}
-                  className="px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white font-bold font-mono text-xs rounded cursor-pointer"
-                >
-                  Confirm Reset ({modeFilter === 'ALL' ? 'PAPER' : modeFilter})
-                </button>
+              <div className="flex flex-wrap items-center gap-1.5 bg-red-950/60 border border-red-500/40 rounded-lg px-2 py-1">
+                {modeFilter === 'ALL' ? (
+                  <>
+                    {hasPaperData && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearHistory('PAPER');
+                          setConfirmClear(false);
+                        }}
+                        className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold font-mono text-xs rounded cursor-pointer"
+                      >
+                        Reset PAPER Only
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearHistory('ALL');
+                        setConfirmClear(false);
+                      }}
+                      className="px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white font-bold font-mono text-xs rounded cursor-pointer"
+                    >
+                      Confirm Reset ALL
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearHistory(modeFilter);
+                      setConfirmClear(false);
+                    }}
+                    className="px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white font-bold font-mono text-xs rounded cursor-pointer"
+                  >
+                    Confirm Reset ({modeFilter})
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
@@ -147,19 +240,31 @@ export const ProfitDashboard: React.FC<ProfitDashboardProps> = ({
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>
-                  {modeFilter === 'ALL' || modeFilter === 'PAPER'
-                    ? 'Reset Paper History & Profit'
-                    : `Reset ${modeFilter} History`}
+                  {modeFilter === 'ALL'
+                    ? 'Reset History & Profit (ALL)'
+                    : `Reset ${modeFilter} History & Profit`}
                 </span>
               </button>
             ))}
+
+          <button
+            type="button"
+            onClick={() => setIsMonthlyReportOpen(true)}
+            className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{language === 'ta' ? 'Monthly Report (CSV)' : 'Monthly Report (CSV)'}</span>
+          </button>
 
           <div className="flex items-center gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
             {(['ALL', 'PAPER', 'DEMO', 'LIVE'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
-                onClick={() => setModeFilter(m)}
+                onClick={() => {
+                  setModeFilter(m);
+                  setConfirmClear(false);
+                }}
                 className={`px-3 py-1.5 rounded-md text-xs font-mono font-bold transition-colors cursor-pointer ${
                   modeFilter === m
                     ? 'bg-slate-800 text-white border border-slate-700'
@@ -172,6 +277,25 @@ export const ProfitDashboard: React.FC<ProfitDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {modeFilter !== 'ALL' && summary.totalTrades === 0 && otherModesInfo.count > 0 && (
+        <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-300">
+          <span>
+            {language === 'ta'
+              ? `${modeFilter} mode-இல் வர்த்தகங்கள் இல்லை. (${otherModesInfo.modes.join(' / ')}: ${otherModesInfo.count} trades · ${otherModesInfo.pnl >= 0 ? '+' : '-'}$${Math.abs(otherModesInfo.pnl).toFixed(2)})`
+              : `No settled trades in ${modeFilter} mode. (${otherModesInfo.modes.join(' / ')}: ${otherModesInfo.count} trades · ${otherModesInfo.pnl >= 0 ? '+' : '-'}$${Math.abs(otherModesInfo.pnl).toFixed(2)})`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setModeFilter(otherModesInfo.modes[0] || 'ALL')}
+            className="text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+          >
+            {language === 'ta'
+              ? `${otherModesInfo.modes[0] || 'ALL'} பார்`
+              : `View ${otherModesInfo.modes[0] || 'ALL'}`}
+          </button>
+        </div>
+      )}
 
       {/* Top KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -239,6 +363,73 @@ export const ProfitDashboard: React.FC<ProfitDashboardProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Crypto Paper Capital -> Profit -> Total Equity Reconciliation */}
+      {(modeFilter === 'ALL' || modeFilter === 'PAPER') &&
+        spotInvestedCapital !== undefined &&
+        futuresInvestedCapital !== undefined &&
+        paperSpotEquity !== undefined &&
+        paperFuturesEquity !== undefined && (() => {
+          const paperCryptoSummary = buildConsolidatedProfitSummary({
+            bots,
+            orders,
+            externalTrades: [],
+            modeFilter: 'PAPER',
+          });
+          const spotPaperRealized = paperCryptoSummary.platforms.find((p) => p.id === 'CRYPTO_SPOT')?.realizedPnl ?? 0;
+          const futPaperRealized = paperCryptoSummary.platforms.find((p) => p.id === 'CRYPTO_FUTURES')?.realizedPnl ?? 0;
+          const totalInvested = Number((spotInvestedCapital + futuresInvestedCapital).toFixed(2));
+          const totalEquityNow = Number((paperSpotEquity + paperFuturesEquity).toFixed(2));
+          const totalNetDiff = Number((totalEquityNow - totalInvested).toFixed(2));
+          return (
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400">
+                  {language === 'ta'
+                    ? 'Crypto Paper முதலீடு → லாபம் → மொத்த Equity சமன்பாடு'
+                    : 'CRYPTO PAPER CAPITAL → PROFIT → TOTAL EQUITY RECONCILIATION'}
+                </span>
+                <span className="text-[11px] font-mono text-slate-400">
+                  Inv + Realized PnL + Open uPnL = Total Eq (Avail + Locked/In-Trade)
+                </span>
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
+                <div className="p-2.5 bg-slate-950 rounded-lg border border-slate-800">
+                  <span className="text-[10px] text-slate-500 block">NET INVESTED CAPITAL</span>
+                  <strong className="text-white text-sm">${totalInvested.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  <span className="text-[10px] text-slate-400 block mt-0.5">
+                    Spot ${spotInvestedCapital.toFixed(2)} + Fut ${futuresInvestedCapital.toFixed(2)}
+                  </span>
+                </div>
+                <div className="p-2.5 bg-slate-950 rounded-lg border border-slate-800">
+                  <span className="text-[10px] text-slate-500 block">CRYPTO PAPER REALIZED</span>
+                  <strong className={`text-sm ${(spotPaperRealized + futPaperRealized) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                    {(spotPaperRealized + futPaperRealized) >= 0 ? '+' : '-'}${Math.abs(spotPaperRealized + futPaperRealized).toFixed(2)}
+                  </strong>
+                  <span className="text-[10px] text-slate-400 block mt-0.5">
+                    Spot {spotPaperRealized >= 0 ? '+' : '-'}${Math.abs(spotPaperRealized).toFixed(2)} · Fut {futPaperRealized >= 0 ? '+' : '-'}${Math.abs(futPaperRealized).toFixed(2)}
+                  </span>
+                </div>
+                <div className="p-2.5 bg-slate-950 rounded-lg border border-slate-800">
+                  <span className="text-[10px] text-slate-500 block">OPEN UNREALIZED + NET Δ</span>
+                  <strong className={`text-sm ${totalNetDiff >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                    {totalNetDiff >= 0 ? '+' : '-'}${Math.abs(totalNetDiff).toFixed(2)}
+                  </strong>
+                  <span className="text-[10px] text-slate-400 block mt-0.5">
+                    Spot uPnL {spotUnrealizedPnl >= 0 ? '+' : '-'}${Math.abs(spotUnrealizedPnl).toFixed(2)} · Fut uPnL {openFuturesUnrealized >= 0 ? '+' : '-'}${Math.abs(openFuturesUnrealized).toFixed(2)}
+                  </span>
+                </div>
+                <div className="p-2.5 bg-slate-950 rounded-lg border border-cyan-500/30">
+                  <span className="text-[10px] text-cyan-400 block">RECONCILED PAPER EQUITY</span>
+                  <strong className="text-cyan-300 text-sm">${totalEquityNow.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  <span className="text-[10px] text-slate-400 block mt-0.5">
+                    Spot Eq ${paperSpotEquity.toFixed(2)} + Fut Eq ${paperFuturesEquity.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Platform Breakdown Table */}
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
@@ -437,6 +628,17 @@ export const ProfitDashboard: React.FC<ProfitDashboardProps> = ({
           </div>
         );
       })()}
+      <MonthlyReportModal
+        isOpen={isMonthlyReportOpen}
+        onClose={() => setIsMonthlyReportOpen(false)}
+        bots={bots}
+        orders={orders}
+        tickers={tickers}
+        externalTrades={externalTrades}
+        userId={userId}
+        language={language}
+        initialModeFilter={modeFilter}
+      />
     </div>
   );
 };

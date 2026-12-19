@@ -74,7 +74,6 @@ export const STRATEGIES_ORDER: StrategyType[] = [
   'AI_ADAPTIVE',
   'FUTURES_GRID',
   'SCALP',
-  'TRADINGVIEW_WEBHOOK',
 ];
 
 const STRATEGY_LABELS: Record<StrategyType, string> = {
@@ -86,7 +85,6 @@ const STRATEGY_LABELS: Record<StrategyType, string> = {
   AI_ADAPTIVE: 'AI Adaptive',
   FUTURES_GRID: 'Futures Paper (Isolated)',
   SCALP: 'High-Frequency Scalp',
-  TRADINGVIEW_WEBHOOK: 'TradingView Webhook',
 };
 
 const MARKET_CONDITION_COLUMNS: {
@@ -186,14 +184,6 @@ const MARKET_CONDITION_PRIORS: Record<
     BREAKOUT: { pnl: 6.0, winRate: 82, advice: 'Fast volatility expansion drives explosive scalp returns.' },
     HIGH_VOL: { pnl: 4.9, winRate: 75, advice: 'Tight TP and SL protect capital during rapid intraday swings.' },
   },
-  TRADINGVIEW_WEBHOOK: {
-    STRONG_DOWN: { pnl: 4.2, winRate: 72, advice: 'TradingView alert triggers execute external technical setups.' },
-    PULLBACK: { pnl: 4.8, winRate: 75, advice: 'Pine script conditions catch optimal dip entries.' },
-    SIDEWAYS: { pnl: 4.0, winRate: 70, advice: 'Range indicators capture oscillations.' },
-    UPTREND: { pnl: 5.2, winRate: 78, advice: 'Trend-following alerts maximize gains.' },
-    BREAKOUT: { pnl: 5.8, winRate: 80, advice: 'Breakout indicators trigger immediate execution.' },
-    HIGH_VOL: { pnl: 4.5, winRate: 73, advice: 'Volatility filters ensure reliable alert execution.' },
-  },
 };
 
 const TIME_WINDOW_PRIORS: Record<
@@ -263,14 +253,6 @@ const TIME_WINDOW_PRIORS: Record<
     UTC_12_16: { pnl: 6.2, winRate: 84, advice: 'Peak US-EU overlap volume maximizes scalp execution speed.' },
     UTC_16_20: { pnl: 4.5, winRate: 76, advice: 'Afternoon session maintains repeatable intraday scalping wicks.' },
     UTC_20_24: { pnl: 2.8, winRate: 66, advice: 'Calms down ahead of daily close with strict risk lock.' },
-  },
-  TRADINGVIEW_WEBHOOK: {
-    UTC_00_04: { pnl: 3.0, winRate: 68, advice: 'Webhook alerts capture quiet Asian session setups.' },
-    UTC_04_08: { pnl: 3.4, winRate: 70, advice: 'Stable consolidation respects alert thresholds.' },
-    UTC_08_12: { pnl: 5.0, winRate: 79, advice: 'London open liquidity powers alert fills.' },
-    UTC_12_16: { pnl: 6.0, winRate: 82, advice: 'Peak overlap volume ensures optimal webhook execution.' },
-    UTC_16_20: { pnl: 4.2, winRate: 74, advice: 'Afternoon trends maintain alert validity.' },
-    UTC_20_24: { pnl: 2.5, winRate: 65, advice: 'Pre-close quiet period.' },
   },
 };
 

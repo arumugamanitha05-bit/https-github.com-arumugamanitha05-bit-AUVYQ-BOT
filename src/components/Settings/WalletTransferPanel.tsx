@@ -81,15 +81,15 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
   const [selectedWalletId, setSelectedWalletId] = useState<string>('');
   const [transferAsset, setTransferAsset] = useState<'USDT' | 'BTC' | 'ETH' | 'USDC'>('USDT');
   const [transferNetwork, setTransferNetwork] = useState('TRC20');
-  const [transferAmount, setTransferAmount] = useState('500');
+  const [transferAmount, setTransferAmount] = useState('');
   const [transferNote, setTransferNote] = useState('');
   const [transferBusy, setTransferBusy] = useState(false);
   const [transferFilter, setTransferFilter] = useState<'ALL' | TransferDirection>('ALL');
   const [formError, setFormError] = useState<string | null>(null);
 
   const paperBal = profile.paperBalance ?? 25000;
-  const demoBal = profile.demoBalance ?? 32450.2;
-  const liveBal = profile.liveBalance ?? 12500;
+  const demoBal = profile.demoBalance ?? 0;
+  const liveBal = profile.liveBalance ?? 0;
 
   const activeWalletId = useMemo(() => {
     if (selectedWalletId && wallets.some((w) => w.walletId === selectedWalletId)) {
@@ -722,6 +722,7 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
                   required
                   value={transferAmount}
                   onChange={(e) => setTransferAmount(e.target.value)}
+                  placeholder="0.00"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-emerald-300 font-mono tabular-nums focus:outline-none focus:border-emerald-500"
                 />
               </div>

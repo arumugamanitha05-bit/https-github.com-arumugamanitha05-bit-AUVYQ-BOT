@@ -71,7 +71,7 @@ export const DailyLossCircuitBreakerCard: React.FC<DailyLossCircuitBreakerCardPr
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Automatically halts bot trading when 2–3 daily losses occur to protect capital
+                Automatically halts bots on 2–5 daily losses or max daily % equity drop — auto-renews &amp; resumes daily at 00:00
               </p>
             </div>
           </div>

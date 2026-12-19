@@ -157,13 +157,21 @@ export const INITIAL_CRYPTO_NEWS: CryptoNewsItem[] = [
   }
 ];
 
-const STORAGE_KEY = 'auvyq_live_crypto_news_v2';
+const STORAGE_KEY = 'auvyq_live_crypto_news_v3';
 
 export interface LiveNewsFetchResult {
   items: CryptoNewsItem[];
   feedsActive: string[];
   updatedAt: number;
   cached?: boolean;
+}
+
+function hasValidScriptForClient(text: string | undefined, lang: 'ta' | 'si'): boolean {
+  if (!text || !text.trim()) return false;
+  if (lang === 'ta') {
+    return /[\u0B80-\u0BFF]/.test(text) && !/[\u0900-\u0A7F\u0C00-\u0D7F]/.test(text);
+  }
+  return /[\u0D80-\u0DFF]/.test(text) && !/[\u0900-\u0CFF]/.test(text);
 }
 
 export const newsService = {
@@ -179,6 +187,10 @@ export const newsService = {
             .filter((item: any) => item && item.isLive === true && typeof item.title === 'string')
             .map((item: CryptoNewsItem) => ({
               ...item,
+              titleTa: hasValidScriptForClient(item.titleTa, 'ta') ? item.titleTa : undefined,
+              summaryTa: hasValidScriptForClient(item.summaryTa, 'ta') ? item.summaryTa : undefined,
+              titleSi: hasValidScriptForClient(item.titleSi, 'si') ? item.titleSi : undefined,
+              summarySi: hasValidScriptForClient(item.summarySi, 'si') ? item.summarySi : undefined,
               timestamp: formatRelativeTimestamp(item.publishedAt, now),
             }));
         }
@@ -198,7 +210,10 @@ export const newsService = {
         const existingById = new Map(existing.map((it) => [it.id, it]));
         const merged = liveOnly.map((item) => {
           const prev = existingById.get(item.id);
-          if (!prev) return item;
+          // Only reuse cached translations if the English source title & summary match identically
+          if (!prev || prev.title !== item.title || prev.summary !== item.summary) {
+            return item;
+          }
           return {
             ...item,
             titleTa: item.titleTa || prev.titleTa,
@@ -298,6 +313,7 @@ export const newsService = {
     localizedTitle: string;
     localizedFullContent: string;
     fullArticleLoaded: boolean;
+    translationApplied: boolean;
     paragraphCount: number;
   }> {
     const response = await fetch('/api/market/news-article', {
@@ -322,6 +338,7 @@ export const newsService = {
       localizedTitle: String(payload.localizedTitle || item.title),
       localizedFullContent: String(payload.localizedFullContent || payload.fullContent || item.summary),
       fullArticleLoaded: Boolean(payload.fullArticleLoaded),
+      translationApplied: payload.translationApplied !== false,
       paragraphCount: Number(payload.paragraphCount) || 1,
     };
   },
@@ -483,7 +500,7 @@ export const newsService = {
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
         const matchTitle = item.title.toLowerCase().includes(query) || (item.titleTa && item.titleTa.toLowerCase().includes(query)) || (item.titleSi && item.titleSi.toLowerCase().includes(query));
-        const matchSummary = item.summary.toLowerCase().includes(query);
+        const matchSummary = item.summary.toLowerCase().includes(query) || (item.summaryTa && item.summaryTa.toLowerCase().includes(query)) || (item.summarySi && item.summarySi.toLowerCase().includes(query));
         const matchSource = item.source.toLowerCase().includes(query);
         const matchSymbol = item.relatedSymbols.some((s) => s.toLowerCase().includes(query));
         if (!matchTitle && !matchSummary && !matchSource && !matchSymbol) {

@@ -18,6 +18,7 @@ import {
   Upload,
   MessageSquare,
   CandlestickChart,
+  Cpu,
 } from 'lucide-react';
 import {
   AiBotDraft,
@@ -25,6 +26,7 @@ import {
   CryptoNewsItem,
   CryptoTicker,
   Mode,
+  Order,
   StrategyType,
 } from '../../types/trading';
 import { Language } from '../../services/languageService';
@@ -33,6 +35,7 @@ import { AcademyUploadVault } from './AcademyUploadVault';
 import { AcademyTutorChat } from './AcademyTutorChat';
 import { AcademyChartPatterns } from './AcademyChartPatterns';
 import { AcademyRiskChecklist } from './AcademyRiskChecklist';
+import { AcademySmartIntelligence } from './AcademySmartIntelligence';
 import {
   calculatePositionSizing,
   EDUCATION_GLOSSARY,
@@ -54,6 +57,7 @@ interface EducationDashboardProps {
   news?: CryptoNewsItem[];
   tickers?: CryptoTicker[];
   bots?: BotModel[];
+  orders?: Order[];
   isRefreshingNews?: boolean;
   onRefreshNews?: () => void;
   onNavigateToBots?: () => void;
@@ -62,6 +66,7 @@ interface EducationDashboardProps {
 
 type AcademySection =
   | 'labs'
+  | 'intelligence'
   | 'curriculum'
   | 'news'
   | 'uploads'
@@ -75,11 +80,12 @@ type ActiveLab = 'futures' | 'grid' | 'sizing';
 const UI_COPY = {
   en: {
     headerKicker: 'AUVYQ Trading Academy',
-    headerSubtitle: 'Interactive Sandboxes · 6 Core Lessons · Risk & Bot Mastery',
+    headerSubtitle: 'Interactive Sandboxes · 60 Smart Trading Skills · Risk & Bot Mastery',
     headerTitle: 'Crypto & Algorithmic Bot Education Center',
     lessonsCompleted: 'Lessons Completed',
     bestQuizScore: 'Best Quiz Score',
     labsTab: 'Interactive Labs',
+    intelligenceTab: 'Smart Intelligence (60)',
     curriculumTab: 'Curriculum',
     newsTab: 'News Study',
     uploadsTab: 'Uploads & Notes',
@@ -107,6 +113,7 @@ const UI_COPY = {
     lessonsCompleted: 'முடித்த பாடங்கள்',
     bestQuizScore: 'சிறந்த வினாடி வினா மதிப்பெண்',
     labsTab: 'நேரடி பயிற்சி Labs',
+    intelligenceTab: 'Smart Intelligence (60)',
     curriculumTab: 'பாடத்திட்டம் (6)',
     newsTab: 'செய்திப் பாடம்',
     uploadsTab: 'பதிவேற்றம் & குறிப்புகள்',
@@ -134,6 +141,7 @@ const UI_COPY = {
     lessonsCompleted: 'සම්පූර්ණ කළ පාඩම්',
     bestQuizScore: 'හොඳම ප්‍රශ්නාවලි ලකුණු',
     labsTab: 'අන්තර්ක්‍රියාකාරී Labs',
+    intelligenceTab: 'Smart Intelligence (60)',
     curriculumTab: 'පාඩම් මාලාව',
     newsTab: 'පුවත් අධ්‍යයනය',
     uploadsTab: 'ගොනු සහ සටහන්',
@@ -162,6 +170,7 @@ export const EducationDashboard: React.FC<EducationDashboardProps> = ({
   news = [],
   tickers = [],
   bots = [],
+  orders = [],
   isRefreshingNews = false,
   onRefreshNews,
   onNavigateToBots,
@@ -438,6 +447,7 @@ export const EducationDashboard: React.FC<EducationDashboardProps> = ({
             {(
               [
                 { id: 'labs', label: copy.labsTab, icon: Sliders },
+                { id: 'intelligence', label: copy.intelligenceTab, icon: Cpu },
                 { id: 'curriculum', label: copy.curriculumTab, icon: BookOpen },
                 { id: 'news', label: copy.newsTab, icon: Newspaper },
                 { id: 'uploads', label: copy.uploadsTab, icon: Upload },
@@ -1609,6 +1619,7 @@ export const EducationDashboard: React.FC<EducationDashboardProps> = ({
           mode={mode}
           tickers={tickers}
           bots={bots}
+          orders={orders}
           pendingPrompt={pendingTutorPrompt}
           onConsumePendingPrompt={() => setPendingTutorPrompt(null)}
           onDeploySetup={onDeployFromAcademy}
@@ -1629,6 +1640,15 @@ export const EducationDashboard: React.FC<EducationDashboardProps> = ({
       {section === 'checklist' && (
         <AcademyRiskChecklist
           language={language}
+          onAskTutor={handleAskTutorFromAcademy}
+        />
+      )}
+
+      {/* SECTION 10: SMART TRADING INTELLIGENCE (60 SKILLS) */}
+      {section === 'intelligence' && (
+        <AcademySmartIntelligence
+          language={language}
+          tickers={tickers}
           onAskTutor={handleAskTutorFromAcademy}
         />
       )}

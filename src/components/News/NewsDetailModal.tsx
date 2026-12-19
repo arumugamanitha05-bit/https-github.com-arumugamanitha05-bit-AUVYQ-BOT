@@ -20,6 +20,7 @@ import {
 import { CryptoNewsItem, StrategyType } from '../../types/trading';
 import { newsService } from '../../services/newsService';
 import { Language, t } from '../../services/languageService';
+import { sanitizeExternalHttpUrl } from '../../utils/safeUrl';
 
 interface NewsDetailModalProps {
   news: CryptoNewsItem | null;
@@ -70,6 +71,7 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
       try {
         const res = await newsService.fetchFullNewsArticle(news, readerLang);
         if (cancelled || seq !== reqSeqRef.current) return;
+        const canCacheReaderLang = readerLang === 'en' || res.translationApplied;
         setCacheByLang((prev) => ({
           ...prev,
           en: prev.en || {
@@ -77,12 +79,23 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
             fullContent: res.fullContent,
             fullArticleLoaded: res.fullArticleLoaded,
           },
-          [readerLang]: {
-            title: res.localizedTitle || res.title,
-            fullContent: res.localizedFullContent || res.fullContent,
-            fullArticleLoaded: res.fullArticleLoaded,
-          },
+          ...(canCacheReaderLang
+            ? {
+                [readerLang]: {
+                  title: res.localizedTitle || res.title,
+                  fullContent: res.localizedFullContent || res.fullContent,
+                  fullArticleLoaded: res.fullArticleLoaded,
+                },
+              }
+            : {}),
         }));
+        if (readerLang !== 'en' && !res.translationApplied) {
+          setArticleError(
+            readerLang === 'ta'
+              ? 'முழு மொழிபெயர்ப்பு தற்காலிகமாக தாமதமாகிறது — Retry அழுத்தவும்.'
+              : 'සම්පූර්ණ පරිවර්තනය තාවකාලිකව ප්‍රමාද වේ — Retry ඔබන්න.'
+          );
+        }
       } catch (err: any) {
         if (cancelled || seq !== reqSeqRef.current) return;
         setArticleError(err?.message || 'Unable to fetch full article from publisher.');
@@ -302,9 +315,9 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
                     <span>Retry</span>
                   </button>
                 )}
-                {news.url && (
+                {sanitizeExternalHttpUrl(news.url) && (
                   <a
-                    href={news.url}
+                    href={sanitizeExternalHttpUrl(news.url)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 underline"
@@ -448,9 +461,9 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
 
-              {news.url && (
+              {sanitizeExternalHttpUrl(news.url) && (
                 <a
-                  href={news.url}
+                  href={sanitizeExternalHttpUrl(news.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 py-2 px-3 rounded-lg text-xs font-mono transition-colors border border-slate-700"

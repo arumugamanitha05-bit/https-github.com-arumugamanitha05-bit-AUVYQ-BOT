@@ -191,13 +191,16 @@ export function assessMarketPanicState(
     25
   );
 
-  // 3. Volatility Contraction / Range Expansion (max 20 pts)
+  // 3. Volatility Contraction / Range Expansion weighted by downside pressure (max 20 pts)
   const avgVolatilityPct = volCount > 0 ? round1(volSum / volCount) : 0;
-  const volatilityPoints = clamp(
+  const downsideStress =
+    redBreadthPct >= 50 || (btcChange24h !== null && btcChange24h <= -2) ? 1 : 0.25;
+  const rawVolatilityPoints = clamp(
     avgVolatilityPct > 3 ? ((avgVolatilityPct - 3) / 11) * 20 : 0,
     0,
     20
   );
+  const volatilityPoints = clamp(rawVolatilityPoints * downsideStress, 0, 20);
 
   // 4. Crypto News Bearish Sentiment (max 15 pts)
   const newsList = (input.news || []).slice(0, 24);
@@ -499,3 +502,30 @@ export function buildPanicGuardedBotForTick(
 
   return { tickBot: bot, originalStopLoss };
 }
+
+export function isPanicPausedBot(bot: BotModel): boolean {
+  if (!bot || bot.status !== 'PAUSED') return false;
+  const reason = (bot.pauseReason || '').toUpperCase();
+  const lastLog = (bot.logs?.[0]?.message || '').toUpperCase();
+  return (
+    bot.pausedBy === 'CIRCUIT_BREAKER' &&
+    (reason.includes('PANIC') || lastLog.includes('PANIC GUARD'))
+  );
+}
+
+export function shouldAutoResumePanicPausedBot(
+  bot: BotModel,
+  assessment: MarketPanicAssessment,
+  isModeLossBlocked: boolean
+): boolean {
+  if (isModeLossBlocked) return false;
+  if (
+    assessment.level !== 'CALM' ||
+    assessment.shouldBlockNewEntries ||
+    assessment.shouldPauseFutures
+  ) {
+    return false;
+  }
+  return isPanicPausedBot(bot);
+}
+

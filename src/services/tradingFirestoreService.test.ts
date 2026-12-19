@@ -12,12 +12,14 @@ import {
   mergeNotificationPrefs,
   mergeOrdersById,
   mergeTestWalletStates,
+  stripUndefinedDeep,
   toAiChatDoc,
   toIsolatedTestWalletDoc,
   toNotificationPrefsDoc,
   toTradingBotDoc,
   toTradingOrderDoc,
   toWalletSnapshotDoc,
+  upsertWithRaceRecovery,
   UserNotificationPrefsFirestoreDoc,
 } from './tradingFirestoreService';
 import { AiChatMessage, BotModel, IsolatedTestWalletState, Order, UserProfile, WalletAccount } from '../types/trading';
@@ -559,6 +561,35 @@ test('toNotificationPrefsDoc normalizes Telegram credentials and mergeNotificati
   const preserved = mergeNotificationPrefs(localNotifications, emptyCloudDoc);
   assert.equal(preserved.telegramBotToken, '123456789:AAHxyz_1234567890abcdef');
   assert.equal(preserved.telegramChatId, '987654321');
+
+  // Hydrates token saved alone before Chat ID was entered
+  const tokenOnlyLocal: UserProfile['notifications'] = {
+    ...localNotifications,
+    telegramBotToken: '',
+    telegramChatId: '-10011223344',
+  };
+  const tokenOnlyCloud: UserNotificationPrefsFirestoreDoc = {
+    ...cloudDoc,
+    telegramBotToken: '555666777:AAH_TOKEN_ONLY_SAVED',
+    telegramChatId: '',
+  };
+  const mergedTokenOnly = mergeNotificationPrefs(tokenOnlyLocal, tokenOnlyCloud);
+  assert.equal(mergedTokenOnly.telegramBotToken, '555666777:AAH_TOKEN_ONLY_SAVED');
+  assert.equal(mergedTokenOnly.telegramChatId, '-10011223344');
+
+  const localNewerMorning = {
+    ...localNotifications,
+    morningGreetingEnabled: true,
+    lastMorningGreetingDate: '2026-12-10',
+  };
+  const cloudOlderMorning: UserNotificationPrefsFirestoreDoc = {
+    ...cloudDoc,
+    morningGreetingEnabled: false,
+    lastMorningGreetingDate: '2026-12-09',
+  };
+  const mergedMorning = mergeNotificationPrefs(localNewerMorning, cloudOlderMorning);
+  assert.equal(mergedMorning.morningGreetingEnabled, false);
+  assert.equal(mergedMorning.lastMorningGreetingDate, '2026-12-10');
 });
 
 test('mergeBotsById honors statsResetAtMs so stale cloud profits never resurrect zeroed bot PnL', () => {
@@ -670,7 +701,262 @@ test('isNotFoundError detects Firestore No document to update errors without fal
   assert.ok(tracker.deletedBotIds instanceof Set);
 });
 
+test('mergeBotsById never reopens closed Futures/Spot positions or undoes auto-pause when tradesExecuted matches', () => {
+  const closedLocalBot: BotModel = {
+    id: 'bot_fut_closed_local',
+    name: 'NEAR 3x',
+    pair: 'NEAR/USDT',
+    strategy: 'FUTURES_GRID',
+    mode: 'PAPER',
+    status: 'PAUSED',
+    pausedBy: 'TRADE_COMPLETE',
+    pauseReason: 'Auto-paused after WIN',
+    createdTime: '2026-12-06T00:00:00Z',
+    totalPnL: 1.13,
+    pnlPercent: 0.37,
+    winCount: 1,
+    lossCount: 0,
+    tradesExecuted: 2,
+    activeOrdersCount: 0,
+    lastExecutionTimestamp: 1_765_000_000_000,
+    futuresPosition: null,
+    config: { investmentAmount: 300, leverage: 3 },
+    logs: [],
+  };
 
+  const staleCloudWithOpenPos: BotModel = {
+    ...closedLocalBot,
+    status: 'RUNNING',
+    pausedBy: undefined,
+    pauseReason: undefined,
+    lastExecutionTimestamp: 1_765_000_005_000, // Even slightly skewed clock timestamp
+    futuresPosition: {
+      id: 'fpos_stale',
+      botId: 'bot_fut_closed_local',
+      symbol: 'NEAR/USDT',
+      side: 'LONG',
+      leverage: 3,
+      marginType: 'ISOLATED',
+      marginUsed: 300,
+      quantity: 100,
+      entryPrice: 2.5,
+      entryTotal: 250,
+      entryFee: 0.1,
+      liquidationPrice: 1.7,
+      takeProfitPrice: 2.6,
+      stopLossPrice: 2.4,
+      bestPrice: 2.5,
+      openedAt: '2026-12-06T00:00:00Z',
+    },
+  };
 
+  const keptClosed = mergeBotsById([closedLocalBot], [staleCloudWithOpenPos]);
+  assert.equal(keptClosed[0].futuresPosition, null);
+  assert.equal(keptClosed[0].status, 'PAUSED');
 
+  // Conversely, when cloud has the closed position & local still has old open position at equal tradesExecuted, adopt cloud close!
+  const adoptedClosed = mergeBotsById([staleCloudWithOpenPos], [closedLocalBot]);
+  assert.equal(adoptedClosed[0].futuresPosition, null);
+  assert.equal(adoptedClosed[0].status, 'PAUSED');
+});
+
+test('stripUndefinedDeep coerces NaN/Infinity to 0 and strips undefined values', () => {
+  const cleaned = stripUndefinedDeep({
+    pnl: Number.NaN,
+    ratio: Number.POSITIVE_INFINITY,
+    drawdown: Number.NEGATIVE_INFINITY,
+    valid: 12.5,
+    omitted: undefined,
+    nested: { bad: Number.NaN, undef: undefined, ok: 'yes' },
+    arr: [1, undefined, Number.NaN, 3],
+  });
+  assert.deepEqual(cleaned, {
+    pnl: 0,
+    ratio: 0,
+    drawdown: 0,
+    valid: 12.5,
+    nested: { bad: 0, ok: 'yes' },
+    arr: [1, 0, 3],
+  });
+});
+
+test('upsertWithRaceRecovery skips blind offline setDoc and recovers from setDoc permission-denied & updateDoc not-found races', async () => {
+  // 1. Offline + absent from local cache: must return false and NEVER call runSetDoc
+  const knownOffline = new Set<string>();
+  let setCalls = 0;
+  let updateCalls = 0;
+  const offlineMissed = await upsertWithRaceRecovery({
+    knownIds: knownOffline,
+    docId: 'bot_autofut_f9jyob_0',
+    checkServer: async () => {
+      throw { code: 'unavailable', message: 'Failed to get document because the client is offline.' };
+    },
+    checkCache: async () => ({ exists: () => false }),
+    runSetDoc: async () => {
+      setCalls += 1;
+    },
+    runUpdateDoc: async () => {
+      updateCalls += 1;
+    },
+  });
+  assert.equal(offlineMissed, false);
+  assert.equal(setCalls, 0);
+  assert.equal(updateCalls, 0);
+  assert.equal(knownOffline.has('bot_autofut_f9jyob_0'), false);
+
+  // 2. Offline + present in local cache: must add knownId and route to runUpdateDoc
+  const cachedRes = await upsertWithRaceRecovery({
+    knownIds: knownOffline,
+    docId: 'bot_autofut_f9jyob_0',
+    checkServer: async () => {
+      throw { code: 'unavailable', message: 'Network unavailable' };
+    },
+    checkCache: async () => ({ exists: () => true, data: () => ({ status: 'PAUSED' }) }),
+    runSetDoc: async () => {
+      setCalls += 1;
+    },
+    runUpdateDoc: async () => {
+      updateCalls += 1;
+    },
+  });
+  assert.equal(cachedRes, true);
+  assert.equal(setCalls, 0);
+  assert.equal(updateCalls, 1);
+  assert.equal(knownOffline.has('bot_autofut_f9jyob_0'), true);
+
+  // 3. Online setDoc collision (doc actually exists on server -> createdAt mismatch throws permission-denied):
+  //    recheck server confirms doc exists, marks knownId, and transparently falls back to runUpdateDoc.
+  const knownRace = new Set<string>();
+  let raceSetCalls = 0;
+  let raceUpdateCalls = 0;
+  let serverCheckCalls = 0;
+  const racedRes = await upsertWithRaceRecovery({
+    knownIds: knownRace,
+    docId: 'bot_autofut_f9jyob_0',
+    checkServer: async () => {
+      serverCheckCalls += 1;
+      // First pre-check saw cache miss / concurrent create hasn't finished yet; second recheck sees existing doc
+      return serverCheckCalls === 1 ? { exists: () => false } : { exists: () => true };
+    },
+    checkCache: async () => ({ exists: () => false }),
+    runSetDoc: async () => {
+      raceSetCalls += 1;
+      throw { code: 'permission-denied', message: 'Missing or insufficient permissions.' };
+    },
+    runUpdateDoc: async () => {
+      raceUpdateCalls += 1;
+    },
+  });
+  assert.equal(racedRes, true);
+  assert.equal(raceSetCalls, 1);
+  assert.equal(raceUpdateCalls, 1);
+  assert.equal(knownRace.has('bot_autofut_f9jyob_0'), true);
+
+  // 4. Genuine permission-denied when doc does NOT exist on server must still throw
+  await assert.rejects(
+    () =>
+      upsertWithRaceRecovery({
+        knownIds: new Set<string>(),
+        docId: 'bot_forbidden',
+        checkServer: async () => ({ exists: () => false }),
+        checkCache: async () => ({ exists: () => false }),
+        runSetDoc: async () => {
+          throw { code: 'permission-denied', message: 'Missing or insufficient permissions.' };
+        },
+        runUpdateDoc: async () => {},
+      }),
+    (err: { code?: string }) => err?.code === 'permission-denied'
+  );
+
+  // 5. Known doc deleted externally -> updateDoc throws not-found -> clears knownId & falls back to runSetDoc
+  const knownMissing = new Set<string>(['bot_deleted_elsewhere']);
+  let missingSetCalls = 0;
+  let missingUpdateCalls = 0;
+  const recreated = await upsertWithRaceRecovery({
+    knownIds: knownMissing,
+    docId: 'bot_deleted_elsewhere',
+    checkServer: async () => ({ exists: () => false }),
+    checkCache: async () => ({ exists: () => false }),
+    runSetDoc: async () => {
+      missingSetCalls += 1;
+    },
+    runUpdateDoc: async () => {
+      missingUpdateCalls += 1;
+      throw { code: 'not-found', message: 'No document to update' };
+    },
+  });
+  assert.equal(recreated, true);
+  assert.equal(missingUpdateCalls, 1);
+  assert.equal(missingSetCalls, 1);
+  assert.equal(knownMissing.has('bot_deleted_elsewhere'), true);
+
+  // 6. Terminal existing doc is skipped cleanly without calling runSetDoc or runUpdateDoc
+  let termSetCalls = 0;
+  let termUpdateCalls = 0;
+  const knownTerminal = new Set<string>();
+  const skipped = await upsertWithRaceRecovery<{ status?: string }>({
+    knownIds: knownTerminal,
+    docId: 'ord_filled_1',
+    checkServer: async () => ({ exists: () => true, data: () => ({ status: 'FILLED' }) }),
+    checkCache: async () => ({ exists: () => false }),
+    shouldSkipExisting: (data) => data?.status === 'FILLED',
+    runSetDoc: async () => {
+      termSetCalls += 1;
+    },
+    runUpdateDoc: async () => {
+      termUpdateCalls += 1;
+    },
+  });
+  assert.equal(skipped, true);
+  assert.equal(termSetCalls, 0);
+  assert.equal(termUpdateCalls, 0);
+  assert.equal(knownTerminal.has('ord_filled_1'), true);
+});
+
+test('upsertWithRaceRecovery repairs legacy schema docs when updateDoc fails permission-denied and doc exists on server', async () => {
+  const knownIds = new Set<string>(['bot_grid_btc_01']);
+  let repairCalls = 0;
+  let updateCalls = 0;
+
+  const repaired = await upsertWithRaceRecovery({
+    knownIds,
+    docId: 'bot_grid_btc_01',
+    checkServer: async () => ({ exists: () => true, data: () => ({ legacyField: true }) }),
+    checkCache: async () => ({ exists: () => true }),
+    runSetDoc: async () => {},
+    runUpdateDoc: async () => {
+      updateCalls += 1;
+      throw { code: 'permission-denied', message: 'Missing or insufficient permissions.' };
+    },
+    runRepairExistingDoc: async () => {
+      repairCalls += 1;
+    },
+  });
+
+  assert.equal(repaired, true);
+  assert.equal(updateCalls, 1);
+  assert.equal(repairCalls, 1);
+  assert.equal(knownIds.has('bot_grid_btc_01'), true);
+
+  // Genuine unauthorized permission-denied (doc does NOT exist on server) must NOT call repair and must rethrow
+  let unauthRepairCalls = 0;
+  await assert.rejects(
+    () =>
+      upsertWithRaceRecovery({
+        knownIds: new Set<string>(['bot_unauth']),
+        docId: 'bot_unauth',
+        checkServer: async () => ({ exists: () => false }),
+        checkCache: async () => ({ exists: () => false }),
+        runSetDoc: async () => {},
+        runUpdateDoc: async () => {
+          throw { code: 'permission-denied', message: 'Missing or insufficient permissions.' };
+        },
+        runRepairExistingDoc: async () => {
+          unauthRepairCalls += 1;
+        },
+      }),
+    (err: { code?: string }) => err?.code === 'permission-denied'
+  );
+  assert.equal(unauthRepairCalls, 0);
+});
 

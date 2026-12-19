@@ -13,21 +13,25 @@ interface ProfitTickerProps {
   mode: Mode;
   language?: Language;
   netProfitUsd?: number;
+  pnlScope?: 'ALL' | Mode;
   onClick?: () => void;
 }
 
-const MODE_ACCENTS: Record<Mode, { badge: string; label: string }> = {
+const MODE_ACCENTS: Record<Mode, { badge: string; label: string; short: string }> = {
   PAPER: {
     badge: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10',
     label: 'PAPER',
+    short: 'P',
   },
   DEMO: {
     badge: 'text-purple-300 border-purple-500/30 bg-purple-500/10',
     label: 'DEMO',
+    short: 'D',
   },
   LIVE: {
     badge: 'text-amber-300 border-amber-500/35 bg-amber-500/10',
     label: 'LIVE',
+    short: 'L',
   },
 };
 
@@ -36,6 +40,7 @@ export const ProfitTicker: React.FC<ProfitTickerProps> = ({
   mode,
   language = 'en',
   netProfitUsd,
+  pnlScope,
   onClick,
 }) => {
   const snapshot = useMemo(
@@ -90,35 +95,42 @@ export const ProfitTicker: React.FC<ProfitTickerProps> = ({
         : 'border-rose-500/60 bg-rose-950/35'
       : 'border-slate-800 hover:border-slate-700 bg-slate-950/90 hover:bg-slate-900';
 
-  const isConsolidated = netProfitUsd !== undefined && Number.isFinite(netProfitUsd);
-  const badgeStyle = isConsolidated
-    ? 'text-cyan-300 border-cyan-500/30 bg-cyan-500/10'
-    : modeStyle.badge;
-  const badgeLabel = isConsolidated ? 'ALL' : modeStyle.label;
+  const hasCustomPnl = netProfitUsd !== undefined && Number.isFinite(netProfitUsd);
+  const isAllScope = hasCustomPnl && (pnlScope === 'ALL' || !pnlScope);
+  const resolvedScopeStyle = isAllScope
+    ? {
+        badge: 'text-cyan-300 border-cyan-500/30 bg-cyan-500/10',
+        label: 'ALL',
+        short: 'ALL',
+      }
+    : MODE_ACCENTS[pnlScope && pnlScope !== 'ALL' ? pnlScope : mode];
+  const badgeStyle = resolvedScopeStyle.badge;
+  const badgeLabel = resolvedScopeStyle.label;
+  const shortBadgeLabel = resolvedScopeStyle.short;
 
-  const titleLabel = isConsolidated
+  const titleLabel = hasCustomPnl
     ? language === 'ta'
-      ? `மொத்த Net Realized Profit: ${formattedPnl}`
+      ? `${badgeLabel} Net Realized Profit: ${formattedPnl}`
       : language === 'si'
-      ? `මුළු Net Realized Profit: ${formattedPnl}`
-      : `Total Net Realized Profit: ${formattedPnl}`
+      ? `${badgeLabel} මුළු Net Realized Profit: ${formattedPnl}`
+      : `${badgeLabel} Net Realized Profit: ${formattedPnl}`
     : language === 'ta'
     ? `${modeStyle.label} செயல்படும் பாட்கள் (${snapshot.activeBotCount}) · மொத்த Realized PnL: ${formattedPnl}`
     : language === 'si'
     ? `${modeStyle.label} සක්‍රීය බොට් (${snapshot.activeBotCount}) · මුළු Realized PnL: ${formattedPnl}`
     : `${modeStyle.label} Active Bots (${snapshot.activeBotCount}) · Cumulative Realized PnL: ${formattedPnl}`;
 
-  const shortTitle = isConsolidated
+  const shortTitle = isAllScope
     ? language === 'ta'
       ? 'மொத்த லாபம்'
       : language === 'si'
       ? 'මුළු ලාභය'
       : 'NET PNL'
     : language === 'ta'
-    ? 'பாட் லாபம்'
+    ? 'லாபம்'
     : language === 'si'
-    ? 'බොට් ලාභය'
-    : 'BOT PNL';
+    ? 'ලාභය'
+    : 'PNL';
 
   return (
     <button
@@ -129,8 +141,15 @@ export const ProfitTicker: React.FC<ProfitTickerProps> = ({
       data-testid="profit-ticker"
       className={`group flex items-center gap-1 sm:gap-2.5 px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${containerFlashClass}`}
     >
-      {/* Mode indicator + descriptive label */}
+      {/* Mode indicator (compact on mobile so users always see which mode's PnL is shown) */}
       <span
+        data-testid="profit-ticker-scope-mobile"
+        className={`inline-flex sm:hidden items-center px-1 py-0.5 rounded text-[9px] font-mono font-bold tracking-tight border ${badgeStyle}`}
+      >
+        {shortBadgeLabel}
+      </span>
+      <span
+        data-testid="profit-ticker-scope"
         className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider border ${badgeStyle}`}
       >
         {badgeLabel}

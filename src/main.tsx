@@ -28,41 +28,49 @@ if (typeof window !== 'undefined') {
   });
 
   if ('serviceWorker' in navigator) {
-    const hadController = Boolean(navigator.serviceWorker.controller);
-    let lastUpdateCheck = 0;
+    if (import.meta.env.PROD) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let lastUpdateCheck = 0;
 
-    if (hadController) {
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        try {
-          const prevReloadTs = Number(sessionStorage.getItem('auvyq_sw_reload_ts') || '0');
-          if (Date.now() - prevReloadTs < 5000) return;
-          sessionStorage.setItem('auvyq_sw_reload_ts', String(Date.now()));
-        } catch {
-          // ignore
-        }
-        window.location.reload();
-      });
-    }
-
-    registerSW({
-      immediate: true,
-      onRegisteredSW(_swUrl, registration) {
-        if (!registration) return;
-        const triggerUpdate = (force = false) => {
-          const now = Date.now();
-          if (!force && now - lastUpdateCheck < 10000) return;
-          lastUpdateCheck = now;
-          registration.update().catch(() => {});
-        };
-        triggerUpdate(true);
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') triggerUpdate(false);
+      if (hadController) {
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          try {
+            const prevReloadTs = Number(sessionStorage.getItem('auvyq_sw_reload_ts') || '0');
+            if (Date.now() - prevReloadTs < 5000) return;
+            sessionStorage.setItem('auvyq_sw_reload_ts', String(Date.now()));
+          } catch {
+            // ignore
+          }
+          window.location.reload();
         });
-      },
-      onRegisterError() {
-        // Ignore service worker registration errors in restricted webviews/iframes
-      },
-    });
+      }
+
+      registerSW({
+        immediate: true,
+        onRegisteredSW(_swUrl, registration) {
+          if (!registration) return;
+          const triggerUpdate = (force = false) => {
+            const now = Date.now();
+            if (!force && now - lastUpdateCheck < 10000) return;
+            lastUpdateCheck = now;
+            registration.update().catch(() => {});
+          };
+          triggerUpdate(true);
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') triggerUpdate(false);
+          });
+        },
+        onRegisterError() {
+          // Ignore service worker registration errors in restricted webviews/iframes
+        },
+      });
+    } else {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((reg) => {
+          void reg.unregister().catch(() => {});
+        });
+      }).catch(() => {});
+    }
   }
 }
 

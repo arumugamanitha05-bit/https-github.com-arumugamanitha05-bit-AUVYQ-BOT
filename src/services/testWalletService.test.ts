@@ -359,13 +359,13 @@ test('Step 4 Test 17: Three consecutive losing trades trigger safety auto-pause 
   }
 
   // Starting Bot A or Bot B while circuit breaker active MUST be blocked
-  const blockedStart = toggleTestWalletBot(state, TEST_BOT_B_ID);
+  const blockedStart = toggleTestWalletBot(state, TEST_BOT_B_ID, NOW_DATE);
   assert.equal(blockedStart.ok, false);
 
   // Clearing safety pause resets consecutive loss streak and allows manual restart
   state = clearTestWalletSafetyPause(state, false);
   assert.equal(state.protection.isCircuitBreakerTripped, false);
-  const allowedRestart = toggleTestWalletBot(state, TEST_BOT_A_ID);
+  const allowedRestart = toggleTestWalletBot(state, TEST_BOT_A_ID, NOW_DATE);
   assert.equal(allowedRestart.ok, true);
 });
 

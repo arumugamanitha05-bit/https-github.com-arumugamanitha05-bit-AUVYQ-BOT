@@ -39,7 +39,7 @@ import {
   reserveSellOrderAsset,
 } from './walletAccountingEngine';
 import { analyzeRealMarket } from './realMarketAnalysisEngine';
-import { BotModel, Candle, CryptoTicker, DailyLossProtection, Order, RealMarketAnalysisResult, SpotAssetBalance } from '../types/trading';
+import { BotGridOrder, BotModel, Candle, CryptoTicker, DailyLossProtection, Order, RealMarketAnalysisResult, SpotAssetBalance } from '../types/trading';
 
 const mockBot: BotModel = {
   id: 'test_bot_1',
@@ -2444,3 +2444,309 @@ test('reconcileDailyLossCircuitBreaker pauses all 4 running bots when 3 daily lo
   assert.equal(rec3.pausedCount, 0);
   assert.equal(rec3.bots.filter((b) => b.status === 'RUNNING').length, 4);
 });
+
+test('reconcileDailyLossCircuitBreaker resets yesterday 3-loss circuit breaker on new trading day and auto-resumes yesterday loss-paused bots while preserving manual/max-drawdown pauses', () => {
+  const todayNow = new Date('2026-12-12T08:00:00.000Z');
+  const yesterdayPausedTs = '2026-12-11T16:30:00.000Z';
+
+  const yesterdayCbBot: BotModel = {
+    ...mockBot,
+    id: 'b_yesterday_cb',
+    mode: 'PAPER',
+    status: 'PAUSED',
+    pausedBy: 'CIRCUIT_BREAKER',
+    lastLossDate: '2026-12-11',
+    lastActivityAt: yesterdayPausedTs,
+    logs: [
+      {
+        id: 'log_cb_1',
+        timestamp: yesterdayPausedTs,
+        level: 'WARN',
+        message: '🛑 [CIRCUIT BREAKER] Daily Loss Limit (3/3 losses). Bot paused.',
+      },
+    ],
+  };
+
+  const yesterdayBotLossLimitBot: BotModel = {
+    ...mockBot,
+    id: 'b_yesterday_bot_loss',
+    mode: 'PAPER',
+    status: 'PAUSED',
+    pausedBy: 'BOT_LOSS_LIMIT',
+    lastLossDate: '2026-12-11',
+    lastActivityAt: yesterdayPausedTs,
+    logs: [
+      {
+        id: 'log_bl_1',
+        timestamp: yesterdayPausedTs,
+        level: 'WARN',
+        message: '🛑 [BOT PAUSED] Reached 3/3 losses today.',
+      },
+    ],
+  };
+
+  const manualPausedBot: BotModel = {
+    ...mockBot,
+    id: 'b_user_manual',
+    mode: 'PAPER',
+    status: 'PAUSED',
+    pausedBy: 'USER',
+    lastActivityAt: yesterdayPausedTs,
+    logs: [
+      {
+        id: 'log_usr_1',
+        timestamp: yesterdayPausedTs,
+        level: 'INFO',
+        message: '⏸️ Bot manually paused by user.',
+      },
+    ],
+  };
+
+  const maxDrawdownBot: BotModel = {
+    ...mockBot,
+    id: 'b_fut_dd',
+    mode: 'PAPER',
+    strategy: 'FUTURES_GRID',
+    status: 'PAUSED',
+    pausedBy: 'CIRCUIT_BREAKER',
+    lastActivityAt: yesterdayPausedTs,
+    logs: [
+      {
+        id: 'log_dd_1',
+        timestamp: yesterdayPausedTs,
+        level: 'WARN',
+        message: '🛑 [BOT PAUSED] Max Drawdown 20% breached.',
+      },
+    ],
+  };
+
+  // Case A: Previous day protection still has lastLossDate='2026-12-11' & isCircuitBreakerTripped=true
+  const yesterdayTrippedProt: DailyLossProtection = {
+    enabled: true,
+    maxLossesPerDay: 3,
+    currentDayLosses: 3,
+    consecutiveLosses: 3,
+    consecutiveLossLimit: 3,
+    autoPauseBots: true,
+    lastLossDate: '2026-12-11',
+    isCircuitBreakerTripped: true,
+    trippedAt: '22:00:00',
+    trippedReason: 'Daily limit reached (3/3 losses)',
+    trippedMode: 'PAPER',
+  };
+
+  const recNewDay = reconcileDailyLossCircuitBreaker({
+    bots: [yesterdayCbBot, yesterdayBotLossLimitBot, manualPausedBot, maxDrawdownBot],
+    protection: yesterdayTrippedProt,
+    orders: [],
+    now: todayNow,
+    timeZone: 'Asia/Colombo',
+  });
+
+  assert.equal(recNewDay.protection.isCircuitBreakerTripped, false, 'New day must clear yesterday circuit breaker lock');
+  assert.equal(recNewDay.protection.currentDayLosses, 0);
+  assert.equal(recNewDay.protection.consecutiveLosses, 0);
+  assert.equal(recNewDay.resumedCount, 2, 'Both yesterday loss-paused bots must auto-resume');
+  assert.equal(recNewDay.bots.find((b) => b.id === 'b_yesterday_cb')?.status, 'RUNNING');
+  assert.equal(recNewDay.bots.find((b) => b.id === 'b_yesterday_bot_loss')?.status, 'RUNNING');
+  assert.equal(recNewDay.bots.find((b) => b.id === 'b_user_manual')?.status, 'PAUSED', 'Manual pause stays PAUSED');
+  assert.equal(recNewDay.bots.find((b) => b.id === 'b_fut_dd')?.status, 'PAUSED', 'Max drawdown pause stays PAUSED');
+
+  // Case B: Orphaned lock where lastLossDate was already rolled over to today ('2026-12-12') with 0 losses today,
+  // yet isCircuitBreakerTripped remained stuck true and yesterday's paused bot still stayed PAUSED
+  const orphanedProt: DailyLossProtection = {
+    enabled: true,
+    maxLossesPerDay: 3,
+    currentDayLosses: 0,
+    consecutiveLosses: 0,
+    consecutiveLossLimit: 3,
+    autoPauseBots: true,
+    lastLossDate: '2026-12-12',
+    isCircuitBreakerTripped: true,
+    trippedAt: '22:00:00',
+    trippedReason: 'Daily limit reached (3/3 losses)',
+  };
+
+  // Even if bot.lastActivityAt got bumped today (e.g. by sync), explicit pause log proves it was paused yesterday
+  const syncedYesterdayCbBot: BotModel = {
+    ...yesterdayCbBot,
+    lastActivityAt: '2026-12-12T04:00:00.000Z',
+  };
+
+  const recOrphaned = reconcileDailyLossCircuitBreaker({
+    bots: [syncedYesterdayCbBot, manualPausedBot],
+    protection: orphanedProt,
+    orders: [],
+    now: todayNow,
+    timeZone: 'Asia/Colombo',
+  });
+
+  assert.equal(recOrphaned.protection.isCircuitBreakerTripped, false, 'Orphaned lock with 0 losses today must heal');
+  assert.equal(recOrphaned.resumedCount, 1);
+  assert.equal(recOrphaned.bots.find((b) => b.id === 'b_yesterday_cb')?.status, 'RUNNING');
+  assert.equal(recOrphaned.bots.find((b) => b.id === 'b_user_manual')?.status, 'PAUSED');
+});
+
+test('reconcileDailyLossCircuitBreaker enforces Portfolio % Daily Loss Limit in real time and auto-renews next day', () => {
+  const sameDayNow = new Date('2026-12-14T10:00:00.000Z');
+  const nextDayNow = new Date('2026-12-14T18:35:00.000Z'); // 2026-12-15 00:05 in Asia/Colombo (UTC+5:30)
+
+  const runningBot: BotModel = {
+    id: 'b_pct_guard',
+    name: 'ETH Momentum',
+    pair: 'ETH/USDT',
+    strategy: 'GRID',
+    status: 'RUNNING',
+    mode: 'PAPER',
+    config: {
+      investmentAmount: 200,
+      takeProfitPercent: 4,
+      stopLossPercent: 2,
+      gridCount: 5,
+    },
+    activeOrdersCount: 0,
+    activeGridOrders: [],
+    totalPnL: -60,
+    pnlPercent: -30,
+    tradesExecuted: 1,
+    winCount: 0,
+    lossCount: 1,
+    createdTime: '2026-12-14T02:00:00.000Z',
+    lastActivityAt: '2026-12-14T09:50:00.000Z',
+    logs: [],
+  };
+
+  // Start-of-day equity = $940 current + $60 loss = $1,000 -> -6.00% daily loss >= 5% maxDailyLossLimit
+  const orders: Order[] = [
+    {
+      id: 'ord_big_pct_loss_1',
+      botId: 'b_pct_guard',
+      symbol: 'ETH/USDT',
+      side: 'SELL',
+      type: 'STOP_LOSS',
+      price: 2900,
+      amount: 1,
+      total: 2900,
+      fee: 2.9,
+      status: 'FILLED',
+      timestamp: '2026-12-14T09:50:00.000Z',
+      exitTimestamp: '2026-12-14T09:50:00.000Z',
+      isDemo: true,
+      mode: 'PAPER',
+      outcome: 'LOSS',
+      pnl: -60,
+    },
+  ];
+
+  const baseProt: DailyLossProtection = {
+    enabled: true,
+    maxLossesPerDay: 3, // Only 1 loss today, so count limit NOT hit
+    currentDayLosses: 1,
+    consecutiveLosses: 1,
+    consecutiveLossLimit: 3,
+    autoPauseBots: true,
+    lastLossDate: '2026-12-14',
+    isCircuitBreakerTripped: false,
+  };
+
+  const tripRec = reconcileDailyLossCircuitBreaker({
+    bots: [runningBot],
+    protection: baseProt,
+    orders,
+    fallbackMode: 'PAPER',
+    now: sameDayNow,
+    timeZone: 'Asia/Colombo',
+    profile: {
+      paperBalance: 940,
+      futuresPaperBalance: 0,
+      demoBalance: 0,
+      liveBalance: 0,
+      maxDailyLossLimit: 5,
+    },
+  });
+
+  assert.equal(tripRec.trippedNow, true, 'Single -6% realized loss must trip 5% portfolio loss limit');
+  assert.equal(tripRec.protection.isCircuitBreakerTripped, true);
+  assert.match(tripRec.protection.trippedReason || '', /Daily portfolio loss limit reached.*-6\.00% \/ 5% max/);
+  assert.equal(tripRec.bots[0].status, 'PAUSED');
+  assert.equal(tripRec.bots[0].pausedBy, 'CIRCUIT_BREAKER');
+
+  // Next trading day (2026-12-15 00:05 Asia/Colombo) auto-resets lock and resumes paused bot
+  const renewRec = reconcileDailyLossCircuitBreaker({
+    bots: tripRec.bots,
+    protection: tripRec.protection,
+    orders,
+    fallbackMode: 'PAPER',
+    now: nextDayNow,
+    timeZone: 'Asia/Colombo',
+    profile: {
+      paperBalance: 940,
+      futuresPaperBalance: 0,
+      demoBalance: 0,
+      liveBalance: 0,
+      maxDailyLossLimit: 5,
+    },
+  });
+
+  assert.equal(renewRec.protection.isCircuitBreakerTripped, false, 'New day must clear portfolio % loss lock');
+  assert.equal(renewRec.protection.currentDayLosses, 0);
+  assert.equal(renewRec.protection.lastLossDate, '2026-12-15');
+  assert.equal(renewRec.resumedCount, 1);
+  assert.equal(renewRec.bots[0].status, 'RUNNING');
+});
+
+test('manuallyCancelBotOrder handles PARTIALLY_FILLED orders and refuses to revert terminal FILLED orders', () => {
+  const partialOrder: BotGridOrder = {
+    id: 'ord_partial_1',
+    side: 'BUY',
+    type: 'LIMIT',
+    price: 70000,
+    amount: 0.01,
+    total: 700,
+    status: 'PARTIALLY_FILLED',
+    filledQuantity: 0.004,
+    remainingQuantity: 0.006,
+    createdAt: '2026-12-16T10:00:00.000Z',
+  };
+  const filledOrder: BotGridOrder = {
+    id: 'ord_filled_1',
+    side: 'BUY',
+    type: 'LIMIT',
+    price: 69000,
+    amount: 0.01,
+    total: 690,
+    status: 'FILLED',
+    filledQuantity: 0.01,
+    remainingQuantity: 0,
+    createdAt: '2026-12-16T09:00:00.000Z',
+  };
+  const openOrder: BotGridOrder = {
+    id: 'ord_open_1',
+    side: 'SELL',
+    type: 'LIMIT',
+    price: 72000,
+    amount: 0.01,
+    total: 720,
+    status: 'OPEN',
+    remainingQuantity: 0.01,
+    createdAt: '2026-12-16T10:01:00.000Z',
+  };
+
+  const bot: BotModel = {
+    ...mockBot,
+    id: 'b_cancel_guard',
+    activeOrdersCount: 2,
+    activeGridOrders: [partialOrder, filledOrder, openOrder],
+    logs: [],
+  };
+
+  const afterIgnore = manuallyCancelBotOrder(bot, 'ord_filled_1');
+  assert.equal(afterIgnore, bot, 'Terminal FILLED order must not be canceled or altered');
+
+  const afterCancelPartial = manuallyCancelBotOrder(bot, 'ord_partial_1');
+  assert.equal(afterCancelPartial.activeOrdersCount, 1);
+  const canceledPartial = (afterCancelPartial.activeGridOrders || []).find((o) => o.id === 'ord_partial_1');
+  assert.equal(canceledPartial?.status, 'CANCELED');
+  assert.equal(canceledPartial?.remainingQuantity, 0);
+});
+

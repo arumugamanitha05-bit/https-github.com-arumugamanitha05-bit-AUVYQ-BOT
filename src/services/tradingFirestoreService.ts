@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   onSnapshot,
   orderBy,
@@ -80,6 +81,9 @@ export function stripUndefinedDeep<T>(input: T, maxKeys = 64, maxArray = 100): T
   if (input === null || input === undefined) {
     return null as T;
   }
+  if (typeof input === 'number') {
+    return (Number.isFinite(input) ? input : 0) as unknown as T;
+  }
   if (Array.isArray(input)) {
     return input
       .slice(0, maxArray)
@@ -92,7 +96,7 @@ export function stripUndefinedDeep<T>(input: T, maxKeys = 64, maxArray = 100): T
     for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
       if (v === undefined) continue;
       if (count >= maxKeys) break;
-      out[k] = typeof v === 'object' && v !== null ? stripUndefinedDeep(v, maxKeys, maxArray) : v;
+      out[k] = stripUndefinedDeep(v, maxKeys, maxArray);
       count += 1;
     }
     return out as T;
@@ -284,6 +288,8 @@ export interface UserNotificationPrefsFirestoreDoc {
   soundEnabled: boolean;
   priceMoveAlertEnabled: boolean;
   priceMoveThresholdPct: number;
+  morningGreetingEnabled: boolean;
+  lastMorningGreetingDate?: string;
   updatedAtIso: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -465,7 +471,7 @@ export function fromTradingBotDoc(docData: TradingBotFirestoreDoc): BotModel {
           ...(rawFutPos as unknown as FuturesPosition),
           side: rawFutPos.side === 'SHORT' ? 'SHORT' : 'LONG',
           leverage,
-          marginType: 'ISOLATED',
+          marginType: rawFutPos.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
           entryPrice: Number.isFinite(entryPrice) ? entryPrice : 0,
           quantity: Number.isFinite(quantity) ? quantity : 0,
           entryTotal: Number.isFinite(entryTotal) ? entryTotal : 0,
@@ -812,16 +818,90 @@ export function mergeBotsById(
       });
       continue;
     }
-    const cloudProgress = (cb.tradesExecuted || 0) * 1000 + (cb.logs?.length || 0);
-    const localProgress = (existing.tradesExecuted || 0) * 1000 + (existing.logs?.length || 0);
+    const existingTrades = existing.tradesExecuted || 0;
+    const cloudTrades = cb.tradesExecuted || 0;
+    const isHardPaused = (bot: BotModel): boolean =>
+      bot.status === 'PAUSED' &&
+      (bot.pausedBy === 'TRADE_COMPLETE' ||
+        bot.pausedBy === 'BOT_LOSS_LIMIT' ||
+        bot.pausedBy === 'CIRCUIT_BREAKER' ||
+        bot.pauseReason === 'TRADE_COMPLETE' ||
+        bot.pauseReason === 'BOT_LOSS_LIMIT' ||
+        bot.pauseReason === 'CIRCUIT_BREAKER' ||
+        String(bot.pauseReason || '').startsWith('Auto-paused'));
+
+    const existingLastActMs = Date.parse(existing.lastActivityAt || '') || 0;
+    const cloudLastActMs = Date.parse(cb.lastActivityAt || '') || 0;
+    const cloudStartedMs = Date.parse(cb.startedAt || '') || 0;
+    const existingStartedMs = Date.parse(existing.startedAt || '') || 0;
+
+    const localClosedPos =
+      cloudTrades <= existingTrades &&
+      ((!existing.futuresPosition && Boolean(cb.futuresPosition)) ||
+        (!existing.openPosition && Boolean(cb.openPosition)));
+    const cloudClosedPos =
+      cloudTrades >= existingTrades &&
+      ((!cb.futuresPosition && Boolean(existing.futuresPosition)) ||
+        (!cb.openPosition && Boolean(existing.openPosition)));
+
+    const existingTpScore =
+      (existing.futuresPosition?.tp1Hit ? 1 : 0) + (existing.futuresPosition?.tp2Hit ? 2 : 0);
+    const cloudTpScore =
+      (cb.futuresPosition?.tp1Hit ? 1 : 0) + (cb.futuresPosition?.tp2Hit ? 2 : 0);
+    const sameOpenFutPos =
+      Boolean(existing.futuresPosition?.id) &&
+      existing.futuresPosition?.id === cb.futuresPosition?.id;
+    const localMoreFutProgress =
+      cloudTrades === existingTrades && sameOpenFutPos && existingTpScore > cloudTpScore;
+    const cloudMoreFutProgress =
+      cloudTrades === existingTrades && sameOpenFutPos && cloudTpScore > existingTpScore;
+
+    const explicitCloudResumeAfterPause =
+      cloudStartedMs > existingLastActMs + 500 && cloudLastActMs >= existingLastActMs;
+    const explicitLocalResumeAfterPause =
+      existingStartedMs > cloudLastActMs + 500 && existingLastActMs >= cloudLastActMs;
+
+    const localAutoPaused =
+      cloudTrades === existingTrades &&
+      isHardPaused(existing) &&
+      cb.status === 'RUNNING' &&
+      !explicitCloudResumeAfterPause;
+    const cloudAutoPaused =
+      cloudTrades === existingTrades &&
+      isHardPaused(cb) &&
+      existing.status === 'RUNNING' &&
+      !explicitLocalResumeAfterPause;
+
+    const mergedKeys = Array.from(
+      new Set([...(existing.processedSignalKeys || []), ...(cb.processedSignalKeys || [])])
+    ).slice(-120);
+
+    if (localClosedPos || localAutoPaused || localMoreFutProgress) {
+      if (mergedKeys.length > (existing.processedSignalKeys?.length || 0)) {
+        byId.set(cb.id, { ...existing, processedSignalKeys: mergedKeys });
+      }
+      continue;
+    }
+
+    const cloudProgress = cloudTrades * 1000 + (cb.logs?.length || 0);
+    const localProgress = existingTrades * 1000 + (existing.logs?.length || 0);
     const cloudTs = cb.lastExecutionTimestamp || 0;
     const localTs = existing.lastExecutionTimestamp || 0;
-    if (cloudTs > localTs || (cloudTs === localTs && cloudProgress > localProgress)) {
+    if (
+      cloudClosedPos ||
+      cloudAutoPaused ||
+      cloudMoreFutProgress ||
+      cloudTs > localTs ||
+      (cloudTs === localTs && cloudProgress > localProgress)
+    ) {
       byId.set(cb.id, {
         ...existing,
         ...cb,
+        processedSignalKeys: mergedKeys,
         logs: (cb.logs?.length || 0) >= (existing.logs?.length || 0) ? cb.logs : existing.logs,
       });
+    } else if (mergedKeys.length > (existing.processedSignalKeys?.length || 0)) {
+      byId.set(cb.id, { ...existing, processedSignalKeys: mergedKeys });
     }
   }
   return Array.from(byId.values());
@@ -943,6 +1023,7 @@ export function mergeTestWalletStates(
 export interface TradingSyncTracker {
   knownBotIds: Set<string>;
   deletedBotIds?: Set<string>;
+  botSyncGeneration?: number;
   botSignatures: Map<string, string>;
   knownOrderIds: Set<string>;
   terminalOrderIds: Set<string>;
@@ -962,6 +1043,7 @@ export function createTradingSyncTracker(): TradingSyncTracker {
   return {
     knownBotIds: new Set<string>(),
     deletedBotIds: new Set<string>(),
+    botSyncGeneration: 0,
     botSignatures: new Map<string, string>(),
     knownOrderIds: new Set<string>(),
     terminalOrderIds: new Set<string>(),
@@ -1024,6 +1106,150 @@ export function isOfflineOrUnavailableError(error: unknown): boolean {
   );
 }
 
+function isPermissionDeniedError(error: unknown): boolean {
+  const code = (error as { code?: string })?.code;
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown })?.message === 'string'
+        ? (error as { message: string }).message
+        : String(error);
+  const msg = rawMessage.toLowerCase();
+  return (
+    code === 'permission-denied' ||
+    msg.includes('permission-denied') ||
+    msg.includes('missing or insufficient permissions')
+  );
+}
+
+export interface UpsertRecoveryHooks<TExisting = Record<string, unknown>> {
+  knownIds: Set<string>;
+  docId: string;
+  checkServer: () => Promise<{ exists: () => boolean; data?: () => TExisting | undefined } | null>;
+  checkCache: () => Promise<{ exists: () => boolean; data?: () => TExisting | undefined } | null>;
+  runSetDoc: () => Promise<void>;
+  runUpdateDoc: () => Promise<void>;
+  runRepairExistingDoc?: () => Promise<void>;
+  shouldSkipExisting?: (existingData: TExisting | undefined) => boolean;
+}
+
+/**
+ * Safely writes a Firestore doc without ever issuing a colliding setDoc (createdAt overwrite)
+ * on an already-existing server document when local cache / another tab raced ahead.
+ * Returns `false` if offline & uncertain so signature isn't marked synced prematurely.
+ */
+export async function upsertWithRaceRecovery<TExisting = Record<string, unknown>>(
+  hooks: UpsertRecoveryHooks<TExisting>
+): Promise<boolean> {
+  const {
+    knownIds,
+    docId,
+    checkServer,
+    checkCache,
+    runSetDoc,
+    runUpdateDoc,
+    runRepairExistingDoc,
+    shouldSkipExisting,
+  } = hooks;
+  let existsRemote = knownIds.has(docId);
+
+  if (!existsRemote) {
+    try {
+      const snap = await checkServer();
+      existsRemote = Boolean(snap?.exists());
+      if (existsRemote) {
+        knownIds.add(docId);
+        if (shouldSkipExisting?.(snap?.data?.())) {
+          return true;
+        }
+      }
+    } catch (serverErr) {
+      if (!isOfflineOrUnavailableError(serverErr)) throw serverErr;
+      const cacheSnap = await checkCache().catch(() => null);
+      if (cacheSnap?.exists()) {
+        existsRemote = true;
+        knownIds.add(docId);
+        if (shouldSkipExisting?.(cacheSnap.data?.())) {
+          return true;
+        }
+      } else {
+        // Offline and absent from local cache: cannot confirm whether doc already exists on server.
+        // Skip blind setDoc so we don't queue an invalid createdAt overwrite; retry once online.
+        return false;
+      }
+    }
+  }
+
+  const updateOrRepair = async (err: unknown): Promise<boolean> => {
+    if (!isPermissionDeniedError(err)) throw err;
+    if (shouldSkipExisting || runRepairExistingDoc) {
+      const recheck = await checkServer().catch(() => null);
+      if (recheck?.exists()) {
+        if (shouldSkipExisting?.(recheck.data?.())) {
+          return true;
+        }
+        if (runRepairExistingDoc) {
+          await runRepairExistingDoc();
+          knownIds.add(docId);
+          return true;
+        }
+      }
+    }
+    throw err;
+  };
+
+  if (!existsRemote) {
+    try {
+      await runSetDoc();
+      knownIds.add(docId);
+      return true;
+    } catch (setErr) {
+      if (!isPermissionDeniedError(setErr)) throw setErr;
+      const recheck = await checkServer().catch(() => null);
+      if (!recheck?.exists()) throw setErr;
+      knownIds.add(docId);
+      if (shouldSkipExisting?.(recheck.data?.())) {
+        return true;
+      }
+      try {
+        await runUpdateDoc();
+        return true;
+      } catch (fallbackUpdateErr) {
+        return updateOrRepair(fallbackUpdateErr);
+      }
+    }
+  }
+
+  try {
+    await runUpdateDoc();
+    return true;
+  } catch (updateErr) {
+    if (isNotFoundError(updateErr)) {
+      knownIds.delete(docId);
+      try {
+        await runSetDoc();
+        knownIds.add(docId);
+        return true;
+      } catch (retrySetErr) {
+        if (!isPermissionDeniedError(retrySetErr)) throw retrySetErr;
+        const recheck = await checkServer().catch(() => null);
+        if (!recheck?.exists()) throw retrySetErr;
+        knownIds.add(docId);
+        if (shouldSkipExisting?.(recheck.data?.())) {
+          return true;
+        }
+        try {
+          await runUpdateDoc();
+          return true;
+        } catch (fallbackUpdateErr) {
+          return updateOrRepair(fallbackUpdateErr);
+        }
+      }
+    }
+    return updateOrRepair(updateErr);
+  }
+}
+
 async function runSerializedSync(
   tracker: TradingSyncTracker,
   channelKey: string,
@@ -1048,7 +1274,7 @@ async function runSerializedSync(
 export function subscribeToUserTradingBots(
   uid: string,
   tracker: TradingSyncTracker,
-  onData: (bots: BotModel[]) => void,
+  onData: (bots: BotModel[], meta?: { fromCache: boolean }) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const cleanUid = sanitizeFirestoreId(uid, 'user');
@@ -1067,7 +1293,6 @@ export function subscribeToUserTradingBots(
         const data = docSnap.data() as TradingBotFirestoreDoc;
         remoteIds.add(data.botId);
         tracker.knownBotIds.add(data.botId);
-        tracker.deletedBotIds?.delete(data.botId);
         bots.push(fromTradingBotDoc(data));
       });
       for (const prevId of Array.from(tracker.knownBotIds)) {
@@ -1076,7 +1301,7 @@ export function subscribeToUserTradingBots(
           tracker.botSignatures.delete(prevId);
         }
       }
-      onData(bots);
+      onData(bots, { fromCache: Boolean(snapshot.metadata?.fromCache) });
     },
     (error) => {
       if (isOfflineOrUnavailableError(error)) return;
@@ -1180,11 +1405,14 @@ export async function syncTradingBotsToFirestore(
   tracker?: TradingSyncTracker | null
 ): Promise<void> {
   const safeTracker = tracker || createTradingSyncTracker();
+  const scheduledGen = safeTracker.botSyncGeneration || 0;
   return runSerializedSync(safeTracker, 'tradingBots', async () => {
     if (isBrowserOffline()) return;
+    if ((safeTracker.botSyncGeneration || 0) !== scheduledGen) return;
     const cleanUid = sanitizeFirestoreId(uid, 'user');
 
     for (const bot of bots) {
+      if ((safeTracker.botSyncGeneration || 0) !== scheduledGen) return;
       const payload = toTradingBotDoc(cleanUid, bot);
       if (safeTracker.deletedBotIds?.has(payload.botId)) {
         continue;
@@ -1199,23 +1427,22 @@ export async function syncTradingBotsToFirestore(
       const path = `users/${cleanUid}/tradingBots/${payload.botId}`;
       const docRef = doc(db, path);
       try {
-        let existsRemote = safeTracker.knownBotIds.has(payload.botId);
-        if (!existsRemote) {
-          const snap = await getDoc(docRef);
-          existsRemote = snap.exists();
-          if (existsRemote) safeTracker.knownBotIds.add(payload.botId);
+        if ((safeTracker.botSyncGeneration || 0) !== scheduledGen || safeTracker.deletedBotIds?.has(payload.botId)) {
+          continue;
         }
-
-        if (!existsRemote) {
-          await setDoc(docRef, {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          safeTracker.knownBotIds.add(payload.botId);
-        } else {
-          try {
-            await updateDoc(docRef, {
+        const written = await upsertWithRaceRecovery({
+          knownIds: safeTracker.knownBotIds,
+          docId: payload.botId,
+          checkServer: () => getDocFromServer(docRef),
+          checkCache: () => getDoc(docRef),
+          runSetDoc: () =>
+            setDoc(docRef, {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }),
+          runUpdateDoc: () =>
+            updateDoc(docRef, {
               name: payload.name,
               pair: payload.pair,
               strategy: payload.strategy,
@@ -1237,19 +1464,19 @@ export async function syncTradingBotsToFirestore(
               runtimeState: payload.runtimeState,
               recentLogs: payload.recentLogs,
               updatedAt: serverTimestamp(),
-            });
-          } catch (updateErr) {
-            if (!isNotFoundError(updateErr)) throw updateErr;
-            safeTracker.knownBotIds.delete(payload.botId);
+            }),
+          runRepairExistingDoc: async () => {
+            await deleteDoc(docRef);
             await setDoc(docRef, {
               ...payload,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
-            safeTracker.knownBotIds.add(payload.botId);
-          }
+          },
+        });
+        if (written) {
+          safeTracker.botSignatures.set(payload.botId, sig);
         }
-        safeTracker.botSignatures.set(payload.botId, sig);
       } catch (error) {
         if (isOfflineOrUnavailableError(error)) return;
         handleFirestoreError(error, OperationType.WRITE, path);
@@ -1267,6 +1494,7 @@ export async function deleteTradingBotFromFirestore(
   const cleanBotId = sanitizeFirestoreId(botId, 'bot');
   const path = `users/${cleanUid}/tradingBots/${cleanBotId}`;
   if (tracker) {
+    tracker.botSyncGeneration = (tracker.botSyncGeneration || 0) + 1;
     if (!tracker.deletedBotIds) tracker.deletedBotIds = new Set<string>();
     tracker.deletedBotIds.add(cleanBotId);
     tracker.knownBotIds.delete(cleanBotId);
@@ -1289,6 +1517,126 @@ export async function deleteTradingBotFromFirestore(
     return runSerializedSync(tracker, 'tradingBots', execDelete);
   }
   return execDelete();
+}
+
+export async function deleteTradingBotsBatchFromFirestore(
+  uid: string,
+  botIds: string[],
+  tracker?: TradingSyncTracker | null
+): Promise<number> {
+  const cleanUid = sanitizeFirestoreId(uid, 'user');
+  const path = `users/${cleanUid}/tradingBots`;
+  const cleanIds = Array.from(
+    new Set(
+      (botIds || [])
+        .filter((id) => typeof id === 'string' && id.trim().length > 0)
+        .map((id) => sanitizeFirestoreId(id, 'bot'))
+    )
+  );
+  if (cleanIds.length === 0) return 0;
+
+  if (tracker) {
+    tracker.botSyncGeneration = (tracker.botSyncGeneration || 0) + 1;
+    if (!tracker.deletedBotIds) tracker.deletedBotIds = new Set<string>();
+    for (const cleanBotId of cleanIds) {
+      tracker.deletedBotIds.add(cleanBotId);
+      tracker.knownBotIds.delete(cleanBotId);
+      tracker.botSignatures.delete(cleanBotId);
+    }
+  }
+
+  const execBatchDelete = async (): Promise<number> => {
+    if (isBrowserOffline()) return 0;
+    let deletedCount = 0;
+    try {
+      for (let i = 0; i < cleanIds.length; i += 400) {
+        const chunk = cleanIds.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const cleanBotId of chunk) {
+          batch.delete(doc(db, `${path}/${cleanBotId}`));
+        }
+        await batch.commit();
+        for (const cleanBotId of chunk) {
+          tracker?.knownBotIds.delete(cleanBotId);
+          tracker?.botSignatures.delete(cleanBotId);
+        }
+        deletedCount += chunk.length;
+      }
+      return deletedCount;
+    } catch (error) {
+      if (isOfflineOrUnavailableError(error) || isNotFoundError(error)) return deletedCount;
+      handleFirestoreError(error, OperationType.DELETE, path);
+      return deletedCount;
+    }
+  };
+
+  if (tracker) {
+    let deleted = 0;
+    await runSerializedSync(tracker, 'tradingBots', async () => {
+      deleted = await execBatchDelete();
+    });
+    return deleted;
+  }
+  return execBatchDelete();
+}
+
+export async function deleteAllTradingBotsFromFirestore(
+  uid: string,
+  tracker?: TradingSyncTracker | null
+): Promise<number> {
+  const cleanUid = sanitizeFirestoreId(uid, 'user');
+  const path = `users/${cleanUid}/tradingBots`;
+  if (tracker) {
+    tracker.botSyncGeneration = (tracker.botSyncGeneration || 0) + 1;
+    if (!tracker.deletedBotIds) tracker.deletedBotIds = new Set<string>();
+    for (const knownId of Array.from(tracker.knownBotIds)) {
+      tracker.deletedBotIds.add(knownId);
+    }
+    tracker.knownBotIds.clear();
+    tracker.botSignatures.clear();
+  }
+
+  const execDeleteAll = async (): Promise<number> => {
+    if (isBrowserOffline()) return 0;
+    try {
+      const q = query(collection(db, path), where('uid', '==', cleanUid));
+      const snap = await getDocs(q);
+      const docIds = snap.docs.map((d) => d.id);
+      if (docIds.length === 0) return 0;
+      if (tracker) {
+        if (!tracker.deletedBotIds) tracker.deletedBotIds = new Set<string>();
+        docIds.forEach((id) => tracker.deletedBotIds!.add(id));
+      }
+      let deletedCount = 0;
+      for (let i = 0; i < docIds.length; i += 400) {
+        const chunk = docIds.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const cleanBotId of chunk) {
+          batch.delete(doc(db, `${path}/${cleanBotId}`));
+        }
+        await batch.commit();
+        for (const cleanBotId of chunk) {
+          tracker?.knownBotIds.delete(cleanBotId);
+          tracker?.botSignatures.delete(cleanBotId);
+        }
+        deletedCount += chunk.length;
+      }
+      return deletedCount;
+    } catch (error) {
+      if (isOfflineOrUnavailableError(error) || isNotFoundError(error)) return 0;
+      handleFirestoreError(error, OperationType.DELETE, path);
+      return 0;
+    }
+  };
+
+  if (tracker) {
+    let deleted = 0;
+    await runSerializedSync(tracker, 'tradingBots', async () => {
+      deleted = await execDeleteAll();
+    });
+    return deleted;
+  }
+  return execDeleteAll();
 }
 
 export async function syncTradingOrdersToFirestore(
@@ -1316,66 +1664,52 @@ export async function syncTradingOrdersToFirestore(
 
       const path = `users/${cleanUid}/tradingOrders/${payload.orderId}`;
       const docRef = doc(db, path);
+      const buildOrderUpdatePatch = () => ({
+        price: payload.price,
+        amount: payload.amount,
+        total: payload.total,
+        fee: payload.fee,
+        status: payload.status,
+        outcome: payload.outcome,
+        pnl: payload.pnl,
+        filledQuantity: payload.filledQuantity,
+        remainingQuantity: payload.remainingQuantity,
+        averageFillPrice: payload.averageFillPrice,
+        slippageCostUsdt: payload.slippageCostUsdt,
+        spreadPercentAtExecution: payload.spreadPercentAtExecution,
+        reason: payload.reason,
+        entryTimestamp: payload.entryTimestamp ?? null,
+        exitTimestamp: payload.exitTimestamp ?? null,
+        updatedAt: serverTimestamp(),
+      });
       try {
-        let existsRemote = tracker.knownOrderIds.has(payload.orderId);
-        let remoteStatus: OrderStatus | undefined;
-
-        if (!existsRemote) {
-          const snap = await getDoc(docRef);
-          existsRemote = snap.exists();
-          if (existsRemote) {
-            tracker.knownOrderIds.add(payload.orderId);
-            remoteStatus = (snap.data() as Partial<TradingOrderFirestoreDoc>)?.status;
-            if (remoteStatus && TERMINAL_ORDER_STATUSES.has(remoteStatus)) {
+        const written = await upsertWithRaceRecovery<Partial<TradingOrderFirestoreDoc>>({
+          knownIds: tracker.knownOrderIds,
+          docId: payload.orderId,
+          checkServer: () => getDocFromServer(docRef),
+          checkCache: () => getDoc(docRef),
+          shouldSkipExisting: (existingData) => {
+            if (existingData?.status && TERMINAL_ORDER_STATUSES.has(existingData.status)) {
               tracker.terminalOrderIds.add(payload.orderId);
               tracker.orderSignatures.set(payload.orderId, sig);
-              continue;
+              return true;
             }
-          }
-        }
-
-        if (!existsRemote) {
-          await setDoc(docRef, {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          tracker.knownOrderIds.add(payload.orderId);
-        } else {
-          try {
-            await updateDoc(docRef, {
-              price: payload.price,
-              amount: payload.amount,
-              total: payload.total,
-              fee: payload.fee,
-              status: payload.status,
-              outcome: payload.outcome,
-              pnl: payload.pnl,
-              filledQuantity: payload.filledQuantity,
-              remainingQuantity: payload.remainingQuantity,
-              averageFillPrice: payload.averageFillPrice,
-              slippageCostUsdt: payload.slippageCostUsdt,
-              spreadPercentAtExecution: payload.spreadPercentAtExecution,
-              reason: payload.reason,
-              entryTimestamp: payload.entryTimestamp ?? null,
-              exitTimestamp: payload.exitTimestamp ?? null,
-              updatedAt: serverTimestamp(),
-            });
-          } catch (updateErr) {
-            if (!isNotFoundError(updateErr)) throw updateErr;
-            tracker.knownOrderIds.delete(payload.orderId);
-            await setDoc(docRef, {
+            return false;
+          },
+          runSetDoc: () =>
+            setDoc(docRef, {
               ...payload,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
-            });
-            tracker.knownOrderIds.add(payload.orderId);
-          }
-        }
+            }),
+          runUpdateDoc: () => updateDoc(docRef, buildOrderUpdatePatch()),
+        });
 
-        tracker.orderSignatures.set(payload.orderId, sig);
-        if (TERMINAL_ORDER_STATUSES.has(payload.status)) {
-          tracker.terminalOrderIds.add(payload.orderId);
+        if (written) {
+          tracker.orderSignatures.set(payload.orderId, sig);
+          if (TERMINAL_ORDER_STATUSES.has(payload.status)) {
+            tracker.terminalOrderIds.add(payload.orderId);
+          }
         }
       } catch (error) {
         if (isOfflineOrUnavailableError(error)) return;
@@ -1427,7 +1761,12 @@ export async function deleteRegularTradingOrdersFromFirestore(
       snap.forEach((docSnap) => {
         const data = docSnap.data() as Partial<TradingOrderFirestoreDoc>;
         if (!data?.isTestWalletOrder) {
-          const docMode: Mode = data?.mode === 'DEMO' || data?.mode === 'LIVE' ? data.mode : 'PAPER';
+          const docMode: Mode =
+            data?.mode === 'DEMO' || data?.mode === 'LIVE' || data?.mode === 'PAPER'
+              ? data.mode
+              : data?.isDemo === false
+              ? 'LIVE'
+              : 'PAPER';
           if (targetMode === 'ALL' || docMode === targetMode) {
             targetIds.add(docSnap.id);
           }
@@ -1486,23 +1825,19 @@ export async function syncIsolatedTestWalletToFirestore(
     const path = `users/${cleanUid}/testWallets/${payload.testWalletId}`;
     const docRef = doc(db, path);
     try {
-      let existsRemote = tracker.knownTestWalletIds.has(payload.testWalletId);
-      if (!existsRemote) {
-        const snap = await getDoc(docRef);
-        existsRemote = snap.exists();
-        if (existsRemote) tracker.knownTestWalletIds.add(payload.testWalletId);
-      }
-
-      if (!existsRemote) {
-        await setDoc(docRef, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        tracker.knownTestWalletIds.add(payload.testWalletId);
-      } else {
-        try {
-          await updateDoc(docRef, {
+      const written = await upsertWithRaceRecovery({
+        knownIds: tracker.knownTestWalletIds,
+        docId: payload.testWalletId,
+        checkServer: () => getDocFromServer(docRef),
+        checkCache: () => getDoc(docRef),
+        runSetDoc: () =>
+          setDoc(docRef, {
+            ...payload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        runUpdateDoc: () =>
+          updateDoc(docRef, {
             initialBalanceUsdt: payload.initialBalanceUsdt,
             unallocatedReserveFloorUsdt: payload.unallocatedReserveFloorUsdt,
             totalCash: payload.totalCash,
@@ -1518,19 +1853,19 @@ export async function syncIsolatedTestWalletToFirestore(
             createdAtIso: payload.createdAtIso,
             updatedAtIso: payload.updatedAtIso,
             updatedAt: serverTimestamp(),
-          });
-        } catch (updateErr) {
-          if (!isNotFoundError(updateErr)) throw updateErr;
-          tracker.knownTestWalletIds.delete(payload.testWalletId);
+          }),
+        runRepairExistingDoc: async () => {
+          await deleteDoc(docRef);
           await setDoc(docRef, {
             ...payload,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          tracker.knownTestWalletIds.add(payload.testWalletId);
-        }
+        },
+      });
+      if (written) {
+        tracker.testWalletSignatures.set(payload.testWalletId, sig);
       }
-      tracker.testWalletSignatures.set(payload.testWalletId, sig);
     } catch (error) {
       if (isOfflineOrUnavailableError(error)) return;
       handleFirestoreError(error, OperationType.WRITE, path);
@@ -1556,23 +1891,19 @@ export async function syncWalletSnapshotToFirestore(
     const path = `users/${cleanUid}/walletSnapshots/${payload.modeId}`;
     const docRef = doc(db, path);
     try {
-      let existsRemote = tracker.knownWalletSnapshotIds.has(payload.modeId);
-      if (!existsRemote) {
-        const snap = await getDoc(docRef);
-        existsRemote = snap.exists();
-        if (existsRemote) tracker.knownWalletSnapshotIds.add(payload.modeId);
-      }
-
-      if (!existsRemote) {
-        await setDoc(docRef, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        tracker.knownWalletSnapshotIds.add(payload.modeId);
-      } else {
-        try {
-          await updateDoc(docRef, {
+      const written = await upsertWithRaceRecovery({
+        knownIds: tracker.knownWalletSnapshotIds,
+        docId: payload.modeId,
+        checkServer: () => getDocFromServer(docRef),
+        checkCache: () => getDoc(docRef),
+        runSetDoc: () =>
+          setDoc(docRef, {
+            ...payload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        runUpdateDoc: () =>
+          updateDoc(docRef, {
             initialDeposit: payload.initialDeposit,
             totalCash: payload.totalCash,
             availableUsdt: payload.availableUsdt,
@@ -1583,19 +1914,19 @@ export async function syncWalletSnapshotToFirestore(
             cashReservations: payload.cashReservations,
             recentLedger: payload.recentLedger,
             updatedAt: serverTimestamp(),
-          });
-        } catch (updateErr) {
-          if (!isNotFoundError(updateErr)) throw updateErr;
-          tracker.knownWalletSnapshotIds.delete(payload.modeId);
+          }),
+        runRepairExistingDoc: async () => {
+          await deleteDoc(docRef);
           await setDoc(docRef, {
             ...payload,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          tracker.knownWalletSnapshotIds.add(payload.modeId);
-        }
+        },
+      });
+      if (written) {
+        tracker.walletSnapshotSignatures.set(payload.modeId, sig);
       }
-      tracker.walletSnapshotSignatures.set(payload.modeId, sig);
     } catch (error) {
       if (isOfflineOrUnavailableError(error)) return;
       handleFirestoreError(error, OperationType.WRITE, path);
@@ -1768,52 +2099,41 @@ export async function syncAiChatHistoryToFirestore(
 
     const path = `users/${cleanUid}/aiChats/${payload.chatId}`;
     const docRef = doc(db, path);
-    const writeOnce = async () => {
-      let existsRemote = tracker.knownAiChatIds!.has(payload.chatId);
-      if (!existsRemote) {
-        const snap = await getDoc(docRef);
-        existsRemote = snap.exists();
-        if (existsRemote) tracker.knownAiChatIds!.add(payload.chatId);
-      }
-
-      if (!existsRemote) {
-        await setDoc(docRef, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        tracker.knownAiChatIds!.add(payload.chatId);
-      } else {
-        try {
-          await updateDoc(docRef, {
+    const writeOnce = async (): Promise<boolean> =>
+      upsertWithRaceRecovery({
+        knownIds: tracker.knownAiChatIds!,
+        docId: payload.chatId,
+        checkServer: () => getDocFromServer(docRef),
+        checkCache: () => getDoc(docRef),
+        runSetDoc: () =>
+          setDoc(docRef, {
+            ...payload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        runUpdateDoc: () =>
+          updateDoc(docRef, {
             messages: payload.messages,
             updatedAtIso: payload.updatedAtIso,
             resetAtIso: payload.resetAtIso,
             updatedAt: serverTimestamp(),
-          });
-        } catch (updateErr) {
-          if (!isNotFoundError(updateErr)) throw updateErr;
-          tracker.knownAiChatIds!.delete(payload.chatId);
-          await setDoc(docRef, {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          tracker.knownAiChatIds!.add(payload.chatId);
-        }
-      }
-    };
+          }),
+      });
 
     try {
-      await writeOnce();
-      tracker.aiChatSignatures.set(payload.chatId, sig);
+      const written = await writeOnce();
+      if (written) {
+        tracker.aiChatSignatures.set(payload.chatId, sig);
+      }
     } catch (error) {
       const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
       if (msg.includes('missing stream token') && !isBrowserOffline()) {
         await new Promise((resolve) => setTimeout(resolve, 400));
         try {
-          await writeOnce();
-          tracker.aiChatSignatures.set(payload.chatId, sig);
+          const written = await writeOnce();
+          if (written) {
+            tracker.aiChatSignatures.set(payload.chatId, sig);
+          }
           return;
         } catch (retryError) {
           if (isOfflineOrUnavailableError(retryError)) return;
@@ -1850,6 +2170,8 @@ export function toNotificationPrefsDoc(
     soundEnabled: notifications?.soundEnabled !== false,
     priceMoveAlertEnabled: notifications?.priceMoveAlertEnabled !== false,
     priceMoveThresholdPct: clampNum(notifications?.priceMoveThresholdPct, 0.5, 50, 3.5),
+    morningGreetingEnabled: notifications?.morningGreetingEnabled !== false,
+    lastMorningGreetingDate: clampStr(notifications?.lastMorningGreetingDate || '', 32),
     updatedAtIso: new Date().toISOString(),
   };
 }
@@ -1863,14 +2185,17 @@ export function mergeNotificationPrefs(
   const localChatId = normalizeTelegramChatId(localNotifications?.telegramChatId);
   const cloudToken = normalizeTelegramBotToken(cloudDoc.telegramBotToken);
   const cloudChatId = normalizeTelegramChatId(cloudDoc.telegramChatId);
+  const cloudMorningDate = clampStr(cloudDoc.lastMorningGreetingDate || '', 32);
+  const localMorningDate = clampStr(localNotifications?.lastMorningGreetingDate || '', 32);
+  const latestMorningDate =
+    cloudMorningDate > localMorningDate ? cloudMorningDate : localMorningDate;
 
-  // If local already has non-empty Telegram credentials and cloud is empty, keep local so user edits never get wiped
-  const useCloudCreds = Boolean(cloudToken && cloudChatId) || (!localToken && !localChatId);
+  // Preserve non-empty local credentials when cloud is empty, and hydrate independently if cloud has either field
   return {
     ...localNotifications,
     telegramEnabled: cloudDoc.telegramEnabled,
-    telegramBotToken: useCloudCreds ? cloudToken : localToken,
-    telegramChatId: useCloudCreds ? cloudChatId : localChatId,
+    telegramBotToken: cloudToken || localToken,
+    telegramChatId: cloudChatId || localChatId,
     telegramWebhook: cloudDoc.telegramWebhook || localNotifications.telegramWebhook || '',
     tradeExecuted: cloudDoc.tradeExecuted,
     stopLossTriggered: cloudDoc.stopLossTriggered,
@@ -1880,6 +2205,8 @@ export function mergeNotificationPrefs(
     soundEnabled: cloudDoc.soundEnabled,
     priceMoveAlertEnabled: cloudDoc.priceMoveAlertEnabled,
     priceMoveThresholdPct: cloudDoc.priceMoveThresholdPct,
+    morningGreetingEnabled: cloudDoc.morningGreetingEnabled !== false,
+    lastMorningGreetingDate: latestMorningDate,
   };
 }
 
@@ -1940,6 +2267,8 @@ export async function syncNotificationPrefsToFirestore(
       soundEnabled: payload.soundEnabled,
       priceMoveAlertEnabled: payload.priceMoveAlertEnabled,
       priceMoveThresholdPct: payload.priceMoveThresholdPct,
+      morningGreetingEnabled: payload.morningGreetingEnabled,
+      lastMorningGreetingDate: payload.lastMorningGreetingDate,
     });
 
     if (tracker.prefSignatures.get(DEFAULT_NOTIFICATION_PREF_ID) === sig) {
@@ -1949,23 +2278,19 @@ export async function syncNotificationPrefsToFirestore(
     const path = `users/${cleanUid}/preferences/${DEFAULT_NOTIFICATION_PREF_ID}`;
     const docRef = doc(db, path);
     try {
-      let existsRemote = tracker.knownPrefIds.has(DEFAULT_NOTIFICATION_PREF_ID);
-      if (!existsRemote) {
-        const snap = await getDoc(docRef);
-        existsRemote = snap.exists();
-        if (existsRemote) tracker.knownPrefIds.add(DEFAULT_NOTIFICATION_PREF_ID);
-      }
-
-      if (!existsRemote) {
-        await setDoc(docRef, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        tracker.knownPrefIds.add(DEFAULT_NOTIFICATION_PREF_ID);
-      } else {
-        try {
-          await updateDoc(docRef, {
+      const written = await upsertWithRaceRecovery({
+        knownIds: tracker.knownPrefIds,
+        docId: DEFAULT_NOTIFICATION_PREF_ID,
+        checkServer: () => getDocFromServer(docRef),
+        checkCache: () => getDoc(docRef),
+        runSetDoc: () =>
+          setDoc(docRef, {
+            ...payload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        runUpdateDoc: () =>
+          updateDoc(docRef, {
             telegramEnabled: payload.telegramEnabled,
             telegramBotToken: payload.telegramBotToken,
             telegramChatId: payload.telegramChatId,
@@ -1978,21 +2303,15 @@ export async function syncNotificationPrefsToFirestore(
             soundEnabled: payload.soundEnabled,
             priceMoveAlertEnabled: payload.priceMoveAlertEnabled,
             priceMoveThresholdPct: payload.priceMoveThresholdPct,
+            morningGreetingEnabled: payload.morningGreetingEnabled,
+            lastMorningGreetingDate: payload.lastMorningGreetingDate,
             updatedAtIso: payload.updatedAtIso,
             updatedAt: serverTimestamp(),
-          });
-        } catch (updateErr) {
-          if (!isNotFoundError(updateErr)) throw updateErr;
-          tracker.knownPrefIds.delete(DEFAULT_NOTIFICATION_PREF_ID);
-          await setDoc(docRef, {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          tracker.knownPrefIds.add(DEFAULT_NOTIFICATION_PREF_ID);
-        }
+          }),
+      });
+      if (written) {
+        tracker.prefSignatures.set(DEFAULT_NOTIFICATION_PREF_ID, sig);
       }
-      tracker.prefSignatures.set(DEFAULT_NOTIFICATION_PREF_ID, sig);
     } catch (error) {
       if (isOfflineOrUnavailableError(error)) return;
       handleFirestoreError(error, OperationType.WRITE, path);

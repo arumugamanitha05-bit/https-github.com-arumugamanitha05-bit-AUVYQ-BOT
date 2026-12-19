@@ -8,8 +8,7 @@ export type StrategyType =
   | 'MACD_CROSS'
   | 'AI_ADAPTIVE'
   | 'FUTURES_GRID'
-  | 'SCALP'
-  | 'TRADINGVIEW_WEBHOOK';
+  | 'SCALP';
 
 export type BotStatus = 'RUNNING' | 'PAUSED' | 'STOPPED';
 
@@ -263,6 +262,7 @@ export interface WalletAccount {
   cashReservations: Record<string, CashReservation>;
   ledger: WalletLedgerEntry[];
   appliedTransactionKeys: string[];
+  appliedTransactionHashes?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -288,12 +288,13 @@ export interface FuturesPosition {
   symbol: string;
   side: 'LONG' | 'SHORT';
   leverage: number;
-  marginType: 'ISOLATED';
+  marginType: 'ISOLATED' | 'CROSS';
   marginUsed: number;
   quantity: number;
   entryPrice: number;
   entryTotal: number;
   entryFee: number;
+  entryFeeDeductedUpfront?: boolean;
   liquidationPrice: number;
   takeProfitPrice: number;
   stopLossPrice: number;
@@ -306,6 +307,8 @@ export interface FuturesPosition {
   tp3Price?: number;
   tp1Hit?: boolean;
   tp2Hit?: boolean;
+  accumulatedFundingPnl?: number;
+  lastFundingSettledAt?: string;
 }
 
 export type BotPauseSource = 'USER' | 'CIRCUIT_BREAKER' | 'PANIC' | 'BOT_LOSS_LIMIT' | 'TRADE_COMPLETE';
@@ -577,9 +580,12 @@ export interface UserProfile {
     telegramWebhook?: string;
     priceMoveAlertEnabled?: boolean;
     priceMoveThresholdPct?: number;
+    morningGreetingEnabled?: boolean;
+    lastMorningGreetingDate?: string;
   };
   theme: 'dark' | 'light';
   language?: 'en' | 'ta' | 'si';
+  timezone?: string;
   // Referral Program
   referralCode?: string;
   referralPoints?: number;
@@ -617,6 +623,7 @@ export interface AutoSpotPilotConfig {
   capitalPerBot: number;
   strategyPreference: 'AUTO' | 'GRID' | 'REAL_SMART_CONFLUENCE' | 'MACD_CROSS' | 'DCA' | 'RSI_MOMENTUM';
   lastAutoLaunchAt?: number;
+  updatedAt?: number;
 }
 
 export interface AutoFuturesPilotConfig {
@@ -628,6 +635,7 @@ export interface AutoFuturesPilotConfig {
   sidePreference: 'AUTO' | 'LONG' | 'SHORT' | 'NEUTRAL';
   lastAutoLaunchAt?: number;
   userSetLeverage?: boolean;
+  updatedAt?: number;
 }
 
 export interface AutoSpotCandidate {
@@ -766,6 +774,16 @@ export interface FirebaseUserAccount {
   updatedAt?: any;
 }
 
+export interface EmailRegistrationLockRecord {
+  emailKey: string;
+  normalizedEmail: string;
+  ownerUid: string;
+  approvedUid: string;
+  accountStatus: AccountStatus | 'DELETED';
+  createdAt?: any;
+  updatedAt?: any;
+}
+
 export interface FirestoreReferralRecord {
   referralId: string;
   referrerCode: string;
@@ -785,7 +803,7 @@ export interface AdminAuditLogRecord {
   actorEmail: string;
   targetUid: string;
   targetEmail: string;
-  action: 'APPROVED' | 'SUSPENDED' | 'DEACTIVATED' | 'BLOCKED' | 'PROMOTED_ADMIN';
+  action: 'APPROVED' | 'SUSPENDED' | 'DEACTIVATED' | 'BLOCKED' | 'PROMOTED_ADMIN' | 'DELETED';
   reason: string;
   createdAt?: any;
 }

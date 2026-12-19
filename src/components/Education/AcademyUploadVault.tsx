@@ -31,6 +31,7 @@ import {
   readFileAsDataUrlFallback,
   saveMediaBlob,
 } from '../../services/mediaBlobStore';
+import { sanitizeSafeNavigationUrl } from '../../utils/safeUrl';
 
 interface AcademyUploadVaultProps {
   language: Language;
@@ -587,9 +588,9 @@ export const AcademyUploadVault: React.FC<AcademyUploadVaultProps> = ({
                     {new Date(activeItem.createdAt).toLocaleDateString()}
                   </span>
                   <div className="flex items-center gap-2">
-                    {activeMediaUrl && isPdfItem(activeItem) && (
+                    {sanitizeSafeNavigationUrl(activeMediaUrl) && isPdfItem(activeItem) && (
                       <a
-                        href={activeMediaUrl}
+                        href={sanitizeSafeNavigationUrl(activeMediaUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/25"

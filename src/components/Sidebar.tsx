@@ -27,6 +27,7 @@ import {
   Trophy,
   Bot,
   Radar,
+  LogOut,
 } from 'lucide-react';
 import { BotSubMode, SidebarSectionId } from '../types/navigation';
 import { Language } from '../services/languageService';
@@ -51,6 +52,8 @@ interface SidebarProps {
   isSuperAdmin?: boolean;
   totalUsersCount?: number;
   pendingUsersCount?: number;
+  userEmail?: string | null;
+  onSignOut?: () => void;
 }
 
 interface BotGroupMeta {
@@ -94,6 +97,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isSuperAdmin = false,
   totalUsersCount = 0,
   pendingUsersCount = 0,
+  userEmail,
+  onSignOut,
 }) => {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     'crypto-futures': true,
@@ -589,6 +594,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
       </div>
+
+      {/* Pinned Sign Out Footer */}
+      {onSignOut && (
+        <div className="shrink-0 border-t border-slate-800/80 p-2.5 space-y-1.5 bg-slate-950/95">
+          {!compact && userEmail && (
+            <div className="px-2 text-[10px] font-mono text-slate-400 truncate" title={userEmail}>
+              {userEmail}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobile();
+              onSignOut();
+            }}
+            title={language === 'ta' ? 'வெளியேறு (Sign Out)' : 'Sign Out'}
+            aria-label="Sign Out"
+            className={`w-full flex items-center ${
+              compact ? 'justify-center px-2' : 'gap-2.5 px-2.5'
+            } py-2 rounded-lg text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-colors cursor-pointer`}
+          >
+            <LogOut className="w-4 h-4 shrink-0 text-rose-400" />
+            {!compact && (
+              <span className="whitespace-nowrap truncate">
+                {language === 'ta' ? 'வெளியேறு (Sign Out)' : language === 'si' ? 'ඉවත් වන්න (Sign Out)' : 'Sign Out'}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
     </div>
   );
 

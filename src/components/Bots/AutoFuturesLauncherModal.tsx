@@ -129,9 +129,17 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
   const [isScanning, setIsScanning] = useState<boolean>(false);
 
   const [desiredCount, setDesiredCount] = useState<number>(pilotConfig?.maxConcurrentBots || 2);
-  const [capitalPerBot, setCapitalPerBot] = useState<number>(pilotConfig?.capitalPerBot || 300);
+  const [capitalPerBot, setCapitalPerBot] = useState<number>(() => {
+    if (mode !== 'PAPER' && availableBalance <= 0) return 0;
+    if (pilotConfig?.capitalPerBot && (mode === 'PAPER' || availableBalance >= pilotConfig.capitalPerBot)) {
+      return pilotConfig.capitalPerBot;
+    }
+    return mode === 'PAPER' ? 300 : Math.min(300, Math.floor(availableBalance / 2));
+  });
   const [leverage, setLeverage] = useState<number>(Math.max(1, Math.min(10, pilotConfig?.leverage || 3)));
-  const [marginType, setMarginType] = useState<'ISOLATED' | 'CROSS'>('ISOLATED');
+  const [marginType, setMarginType] = useState<'ISOLATED' | 'CROSS'>(
+    pilotConfig?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED'
+  );
   const [sidePreference, setSidePreference] = useState<AutoFuturesPilotConfig['sidePreference']>(
     pilotConfig?.sidePreference || 'AUTO'
   );
@@ -171,12 +179,18 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
       setScanSource(res.source);
       setScannedContractsCount(res.scannedContracts);
 
-      const maxAffordable = Math.floor(Math.max(0, availableBalance) / Math.max(50, capitalPerBot));
-      const autoLimit = Math.min(countToPick, Math.max(1, maxAffordable || countToPick));
-      const autoPicked = res.candidates
-        .filter((c) => !runningFuturesPairs.has(c.symbol))
-        .slice(0, autoLimit)
-        .map((c) => c.symbol);
+      const effectiveCap = mode === 'PAPER' ? Math.max(50, capitalPerBot || 300) : Math.max(50, capitalPerBot || 0);
+      const maxAffordable = availableBalance > 0 ? Math.floor(availableBalance / effectiveCap) : 0;
+      const autoLimit =
+        mode !== 'PAPER' && availableBalance < 50
+          ? 0
+          : Math.min(countToPick, Math.max(1, maxAffordable || countToPick));
+      const autoPicked = autoLimit > 0
+        ? res.candidates
+            .filter((c) => !runningFuturesPairs.has(c.symbol))
+            .slice(0, autoLimit)
+            .map((c) => c.symbol)
+        : [];
       setSelectedSymbols(autoPicked);
     } finally {
       setIsScanning(false);
@@ -186,10 +200,16 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
   useEffect(() => {
     if (isOpen) {
       setPilotEnabled(Boolean(pilotConfig?.enabled));
-      if (pilotConfig?.capitalPerBot) setCapitalPerBot(pilotConfig.capitalPerBot);
+      if (mode !== 'PAPER' && availableBalance <= 0) {
+        setCapitalPerBot(0);
+      } else if (pilotConfig?.capitalPerBot) {
+        setCapitalPerBot(pilotConfig.capitalPerBot);
+      } else if (mode === 'PAPER' && capitalPerBot <= 0) {
+        setCapitalPerBot(300);
+      }
       if (pilotConfig?.maxConcurrentBots) setDesiredCount(pilotConfig.maxConcurrentBots);
       if (pilotConfig?.leverage) setLeverage(Math.max(1, Math.min(10, pilotConfig.leverage)));
-      setMarginType('ISOLATED');
+      setMarginType(pilotConfig?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED');
       if (pilotConfig?.sidePreference) setSidePreference(pilotConfig.sidePreference);
       void runScan(
         pilotConfig?.sidePreference || sidePreference,
@@ -197,16 +217,20 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
         pilotConfig?.maxConcurrentBots || desiredCount
       );
     }
-  }, [isOpen]);
+  }, [isOpen, mode, availableBalance]);
 
   if (!isOpen) return null;
 
-  const safeCapital = Math.max(50, Number(capitalPerBot) || 300);
+  const safeCapital =
+    mode === 'PAPER'
+      ? Math.max(50, Number(capitalPerBot) || 300)
+      : Math.max(0, Number(capitalPerBot) || 0);
   const safeLeverage = Math.max(1, Math.min(10, Math.round(leverage || 3)));
   const requiresFuturesKey = mode === 'DEMO' || mode === 'LIVE';
   const missingFuturesKey = requiresFuturesKey && !connectedFuturesExchangeName;
   const totalRequiredUsdt = selectedSymbols.length * safeCapital;
-  const insufficientBalance = availableBalance < 50 || totalRequiredUsdt > availableBalance + 0.01;
+  const insufficientBalance =
+    availableBalance < 50 || safeCapital < 50 || totalRequiredUsdt > availableBalance + 0.01;
 
   const handleDesiredCountChange = (count: number) => {
     setDesiredCount(count);
@@ -228,7 +252,7 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
       maxConcurrentBots: desiredCount,
       capitalPerBot: safeCapital,
       leverage: safeLeverage,
-      marginType: 'ISOLATED',
+      marginType,
       sidePreference,
       userSetLeverage: true,
     });
@@ -242,7 +266,7 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
       maxConcurrentBots: desiredCount,
       capitalPerBot: safeCapital,
       leverage: safeLeverage,
-      marginType: 'ISOLATED',
+      marginType,
       sidePreference,
       lastAutoLaunchAt: Date.now(),
       userSetLeverage: true,
@@ -251,7 +275,7 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
       selectedCandidates: picked,
       capitalPerBot: safeCapital,
       leverage: safeLeverage,
-      marginType: 'ISOLATED',
+      marginType,
       sidePreference,
     });
     onClose();
@@ -348,10 +372,12 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
-                  min={50}
+                  min={mode === 'PAPER' ? 50 : 0}
                   step={50}
                   value={capitalPerBot}
-                  onChange={(e) => setCapitalPerBot(Math.max(50, Number(e.target.value) || 50))}
+                  onChange={(e) =>
+                    setCapitalPerBot(Math.max(mode === 'PAPER' ? 50 : 0, Number(e.target.value) || 0))
+                  }
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white font-bold focus:outline-none focus:border-amber-500"
                 />
                 {[200, 300, 500].map((preset) => (
@@ -384,7 +410,7 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
                       maxConcurrentBots: desiredCount,
                       capitalPerBot: safeCapital,
                       leverage: nextLev,
-                      marginType: 'ISOLATED',
+                      marginType,
                       sidePreference,
                       userSetLeverage: true,
                     });
@@ -397,9 +423,35 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Margin Guard</label>
-                <div className="w-full bg-emerald-950/40 border border-emerald-500/40 rounded-lg px-2 py-1.5 text-xs font-mono text-emerald-300 font-bold text-center">
-                  ISOLATED (Safe)
+                <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Margin Mode</label>
+                <div className="grid grid-cols-2 gap-1">
+                  {(['ISOLATED', 'CROSS'] as const).map((mType) => (
+                    <button
+                      key={mType}
+                      type="button"
+                      onClick={() => {
+                        setMarginType(mType);
+                        onSavePilotConfig({
+                          enabled: pilotEnabled,
+                          maxConcurrentBots: desiredCount,
+                          capitalPerBot: safeCapital,
+                          leverage: safeLeverage,
+                          marginType: mType,
+                          sidePreference,
+                          userSetLeverage: true,
+                        });
+                      }}
+                      className={`py-1.5 rounded-lg text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
+                        marginType === mType
+                          ? mType === 'CROSS'
+                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {mType}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>

@@ -6,9 +6,14 @@ import {
   ensureUtcIso,
   formatColomboDateTime,
   formatColomboTime,
+  formatLiveClockDateTime,
+  getActiveTimeZone,
   getBotLastActivityIso,
   getBotStartedAtIso,
   getColomboDateKey,
+  getTimeZoneOffsetLabel,
+  getTimeZoneShortLabel,
+  setActiveTimeZone,
   toUtcIso,
 } from './dateTimeService';
 
@@ -76,4 +81,112 @@ test('getBotStartedAtIso and getBotLastActivityIso resolve lifecycle timestamps 
     futuresPosition: null,
   });
   assert.equal(lastAct, '2026-11-29T08:00:00.000Z');
+});
+
+test('setActiveTimeZone switches active timezone and formatLiveClockDateTime formats selected timezone cleanly', () => {
+  try {
+    const appliedDubai = setActiveTimeZone('Asia/Dubai');
+    assert.equal(appliedDubai, 'Asia/Dubai');
+    assert.equal(getActiveTimeZone(), 'Asia/Dubai');
+    assert.equal(getTimeZoneShortLabel('Asia/Dubai'), 'UAE');
+    assert.ok(getTimeZoneOffsetLabel('Asia/Dubai').includes('UTC+4'), `Got ${getTimeZoneOffsetLabel('Asia/Dubai')}`);
+
+    const clockDubai = formatLiveClockDateTime(new Date('2026-12-12T10:00:00.000Z'), 'Asia/Dubai');
+    assert.ok(clockDubai.dateStr.includes('12 Dec 2026'), `Expected 12 Dec 2026, got ${clockDubai.dateStr}`);
+    assert.ok(clockDubai.timeStr.includes('02:00:00 PM') || clockDubai.timeStr.includes('2:00:00 PM'), `Expected 2:00:00 PM DXB, got ${clockDubai.timeStr}`);
+
+    // Invalid timezone falls back cleanly to Sri Lanka default
+    const invalidFallback = setActiveTimeZone('Invalid/Zone_Test');
+    assert.equal(invalidFallback, 'Asia/Colombo');
+  } finally {
+    setActiveTimeZone('Asia/Colombo');
+  }
+});
+
+import {
+  TIMEZONE_OPTIONS,
+  formatChartTimestamp,
+  normalizeUtcOffsetId,
+  subscribeActiveTimeZoneChange,
+} from './dateTimeService';
+
+test('pure UTC offsets (UTC+5:30, UTC+6:00, UTC-5:30) format accurately without country labels', () => {
+  try {
+    const ids = TIMEZONE_OPTIONS.map((o) => o.id);
+    assert.ok(ids.includes('UTC+5:30'));
+    assert.ok(ids.includes('UTC+6:00'));
+    assert.ok(ids.includes('UTC-5:30'));
+    assert.equal(TIMEZONE_OPTIONS.some((o) => /Sri Lanka|India|Dubai|Singapore/i.test(o.label)), false);
+
+    assert.equal(normalizeUtcOffsetId('Asia/Colombo'), 'UTC+5:30');
+    assert.equal(normalizeUtcOffsetId('UTC -5:30'), 'UTC-5:30');
+
+    const utcTs = Date.UTC(2026, 11, 13, 12, 0, 0); // 12:00 UTC
+
+    assert.equal(setActiveTimeZone('UTC+5:30'), 'UTC+5:30');
+    assert.ok(formatColomboTime(utcTs).includes('05:30:00 PM'));
+    assert.equal(formatChartTimestamp(utcTs, { compact: true, timeZone: 'UTC+5:30' }), '17:30');
+
+    assert.equal(setActiveTimeZone('UTC+6:00'), 'UTC+6:00');
+    assert.ok(formatColomboTime(utcTs).includes('06:00:00 PM'));
+    assert.equal(formatChartTimestamp(utcTs, { compact: true, timeZone: 'UTC+6:00' }), '18:00');
+
+    assert.equal(setActiveTimeZone('UTC-5:30'), 'UTC-5:30');
+    assert.ok(formatColomboTime(utcTs).includes('06:30:00 AM'));
+    assert.equal(formatChartTimestamp(utcTs, { compact: true, timeZone: 'UTC-5:30' }), '06:30');
+  } finally {
+    setActiveTimeZone('Asia/Colombo');
+  }
+});
+
+test('setActiveTimeZone never invokes subscriber listeners synchronously during the same call stack', async () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const listeners = new Map<string, Set<(evt: Event) => void>>();
+  const dispatched: Array<{ type: string; detail: unknown }> = [];
+
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      setItem: () => {},
+      getItem: () => null,
+    },
+    addEventListener: (type: string, cb: (evt: Event) => void) => {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(cb);
+    },
+    removeEventListener: (type: string, cb: (evt: Event) => void) => {
+      listeners.get(type)?.delete(cb);
+    },
+    dispatchEvent: (evt: Event) => {
+      const detail = (evt as CustomEvent<string>).detail;
+      dispatched.push({ type: evt.type, detail });
+      listeners.get(evt.type)?.forEach((cb) => cb(evt));
+      return true;
+    },
+    setTimeout: (cb: () => void, ms?: number) => globalThis.setTimeout(cb, ms),
+  };
+
+  try {
+    setActiveTimeZone('UTC+5:30');
+    await new Promise((r) => globalThis.setTimeout(r, 15));
+    dispatched.length = 0;
+
+    const observed: string[] = [];
+    const unsub = subscribeActiveTimeZoneChange((tz) => observed.push(tz));
+
+    // Unchanged value should not emit at all
+    setActiveTimeZone('UTC+5:30');
+    assert.equal(observed.length, 0);
+
+    // Changed value updates active state synchronously but notifies listeners asynchronously
+    setActiveTimeZone('UTC+6:00');
+    assert.equal(getActiveTimeZone(), 'UTC+6:00');
+    assert.equal(observed.length, 0);
+
+    await new Promise((r) => globalThis.setTimeout(r, 15));
+    assert.deepEqual(observed, ['UTC+6:00']);
+    unsub();
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+    setActiveTimeZone('Asia/Colombo');
+  }
 });

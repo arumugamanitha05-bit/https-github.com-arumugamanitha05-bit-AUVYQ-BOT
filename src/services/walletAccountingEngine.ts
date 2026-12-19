@@ -22,6 +22,40 @@ function createTxId(prefix: string = 'tx'): string {
   return `${prefix}_${Date.now()}_${txSeq.toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
 }
 
+/**
+ * Deterministic 64-bit dual FNV-1a fingerprint for compact idempotency key archival.
+ * Preserves duplicate-transaction detection after appliedTransactionKeys list trimming.
+ */
+export function hashIdempotencyKey(key: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < key.length; i += 1) {
+    const code = key.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (code + i) & 0xff;
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return `h_${h1.toString(36)}_${h2.toString(36)}`;
+}
+
+export function hasAppliedTransactionKey(wallet: WalletAccount, idKey: string): boolean {
+  if (!idKey) return false;
+  if (Array.isArray(wallet.appliedTransactionKeys) && wallet.appliedTransactionKeys.includes(idKey)) {
+    return true;
+  }
+  if (
+    Array.isArray(wallet.appliedTransactionHashes) &&
+    wallet.appliedTransactionHashes.includes(hashIdempotencyKey(idKey))
+  ) {
+    return true;
+  }
+  if (Array.isArray(wallet.ledger) && wallet.ledger.some((e) => e?.idempotencyKey === idKey)) {
+    return true;
+  }
+  return false;
+}
+
 // =============================================================================
 // 1. DECIMAL-SAFE FIXED-POINT ARITHMETIC (10^8 PRECISION)
 // =============================================================================
@@ -496,6 +530,9 @@ export function bootstrapWalletAccount(params: {
       cashReservations: { ...(w.cashReservations || {}) },
       ledger: [...(w.ledger || [])],
       appliedTransactionKeys: [...(w.appliedTransactionKeys || [])],
+      ...(Array.isArray(w.appliedTransactionHashes)
+        ? { appliedTransactionHashes: [...w.appliedTransactionHashes] }
+        : {}),
     };
   }
 
@@ -521,6 +558,274 @@ export function bootstrapWalletAccount(params: {
   };
 }
 
+/**
+ * Ensures Spot holdings in `wallet.holdings` are never silently missing when Spot bots
+ * in the same mode hold active `openPosition` quantities (or backed `OPEN` SELL grid orders).
+ */
+export function reconcileSpotWalletWithOpenBots(
+  wallet: WalletAccount,
+  bots: BotModel[] = [],
+  now: Date = new Date()
+): WalletAccount {
+  if (!Array.isArray(bots) || bots.length === 0) return wallet;
+  const nowIso = now.toISOString();
+  const requiredByAsset = new Map<
+    string,
+    { totalQty: number; totalCost: number; totalFee: number; lockedSellQty: number }
+  >();
+
+  for (const bot of bots) {
+    if (!bot || bot.strategy === 'FUTURES_GRID') continue;
+    const botMode: Mode = bot.mode || 'PAPER';
+    if (botMode !== wallet.mode) continue;
+    const pos = bot.openPosition;
+    if (!pos || pos.quantity <= ZERO_TOLERANCE) continue;
+
+    const baseAsset = (pos.baseAsset || bot.pair.split('/')[0] || '').toUpperCase();
+    if (!baseAsset) continue;
+
+    let botSellLocked = 0;
+    for (const go of bot.activeGridOrders || []) {
+      if (go.side === 'SELL' && (go.status === 'OPEN' || go.status === 'PARTIALLY_FILLED')) {
+        const rem = Math.max(0, go.remainingQuantity ?? subDec(go.requestedQuantity ?? go.amount, go.filledQuantity ?? 0, 8));
+        botSellLocked = addDec(botSellLocked, rem, 8);
+      }
+    }
+
+    const prev = requiredByAsset.get(baseAsset) || {
+      totalQty: 0,
+      totalCost: 0,
+      totalFee: 0,
+      lockedSellQty: 0,
+    };
+    const posCost = pos.entryTotal > 0 ? pos.entryTotal : mulDec(pos.entryPrice, pos.quantity, 8);
+    requiredByAsset.set(baseAsset, {
+      totalQty: addDec(prev.totalQty, pos.quantity, 8),
+      totalCost: addDec(prev.totalCost, posCost, 8),
+      totalFee: addDec(prev.totalFee, pos.entryFee || 0, 8),
+      lockedSellQty: addDec(prev.lockedSellQty, Math.min(pos.quantity, botSellLocked), 8),
+    });
+  }
+
+  if (requiredByAsset.size === 0) return wallet;
+
+  let changed = false;
+  const nextHoldings = cloneWalletHoldings(wallet.holdings);
+
+  for (const [asset, req] of requiredByAsset.entries()) {
+    const existing = nextHoldings[asset]
+      ? normalizeSpotAssetBalance(asset, nextHoldings[asset], nowIso)
+      : normalizeSpotAssetBalance(asset, null, nowIso);
+    const existingTotal = existing.totalQuantity ?? 0;
+    const existingLocked = existing.lockedQuantity ?? 0;
+    const targetTotal = Math.max(existingTotal, req.totalQty);
+    const targetLocked = Math.min(targetTotal, Math.max(existingLocked, req.lockedSellQty));
+
+    if (
+      existingTotal + ZERO_TOLERANCE < req.totalQty ||
+      (req.lockedSellQty > existingLocked + ZERO_TOLERANCE && existingTotal >= req.totalQty - ZERO_TOLERANCE)
+    ) {
+      const avgBasis =
+        existing.averageCostBasis && existing.averageCostBasis > ZERO_TOLERANCE
+          ? existing.averageCostBasis
+          : req.totalQty > ZERO_TOLERANCE
+          ? divDec(req.totalCost, req.totalQty, 8)
+          : 0;
+      const nextFree = Math.max(0, subDec(targetTotal, targetLocked, 8));
+      const nextFeePool = Math.max(existing.remainingEntryFee ?? 0, req.totalFee);
+      nextHoldings[asset] = {
+        asset,
+        freeQuantity: nextFree,
+        lockedQuantity: targetLocked,
+        totalQuantity: targetTotal,
+        averageCostBasis: avgBasis,
+        remainingEntryFee: nextFeePool,
+        updatedAt: existing.updatedAt || nowIso,
+        available: nextFree,
+        reserved: targetLocked,
+        averageCost: avgBasis > ZERO_TOLERANCE ? avgBasis : undefined,
+      };
+      changed = true;
+    }
+  }
+
+  if (!changed) return wallet;
+  return {
+    ...wallet,
+    holdings: nextHoldings,
+  };
+}
+
+/**
+ * Computes true net USDT capital deposited/configured for a wallet (e.g., $50,000 initial - $49,000 manual adjustment = $1,000),
+ * excluding trading cashflows (BUY_FILL/SELL_FILL/FEES).
+ */
+export function getWalletNetInvestedUsdt(wallet?: WalletAccount | null): number {
+  if (!wallet) return 0;
+  const ledger = Array.isArray(wallet.ledger) ? wallet.ledger : [];
+  if (ledger.some((e) => String(e?.idempotencyKey || '').startsWith('carry:'))) {
+    return roundDec(Math.max(0, wallet.initialDeposit || 0), 2);
+  }
+  const hasInitialTx = ledger.some((e) => e.type === 'INITIAL_DEPOSIT');
+  let baseline = hasInitialTx
+    ? 0
+    : roundDec(Math.max(0, wallet.preLedgerBaselineCash ?? wallet.initialDeposit ?? 0), 8);
+  for (const tx of ledger) {
+    if (
+      tx.type === 'INITIAL_DEPOSIT' ||
+      tx.type === 'DEPOSIT' ||
+      tx.type === 'WITHDRAWAL' ||
+      tx.type === 'BALANCE_ADJUSTMENT'
+    ) {
+      baseline = addDec(baseline, tx.cashDelta || 0, 8);
+    }
+  }
+  return roundDec(Math.max(0, baseline), 2);
+}
+
+/**
+ * Idempotently reconciles missing BUY_FILL cash deductions when a Spot bot opened a position after
+ * the wallet baseline/last balance adjustment without recording the corresponding ledger entry
+ * (e.g. a Spot holding restored on reload while availableUsdt stayed un-deducted).
+ */
+export function reconcileMissingSpotBuyFillEntries(
+  wallet: WalletAccount,
+  bots: BotModel[] = [],
+  orders: Order[] = [],
+  now: Date = new Date()
+): WalletAccount {
+  const ledger = Array.isArray(wallet.ledger) ? wallet.ledger : [];
+  if (ledger.length === 0 || ledger.length >= 400) return wallet;
+  if (!Array.isArray(bots) || bots.length === 0) return wallet;
+
+  let baselineCutoffMs = Date.parse(wallet.createdAt || '') || 0;
+  for (const tx of ledger) {
+    if (
+      tx.type === 'INITIAL_DEPOSIT' ||
+      tx.type === 'DEPOSIT' ||
+      tx.type === 'WITHDRAWAL' ||
+      tx.type === 'BALANCE_ADJUSTMENT'
+    ) {
+      const txMs = Date.parse(tx.timestamp || '') || 0;
+      if (txMs > baselineCutoffMs) baselineCutoffMs = txMs;
+    }
+  }
+
+  let working = wallet;
+  let changed = false;
+
+  for (const bot of bots) {
+    if (!bot || bot.strategy === 'FUTURES_GRID') continue;
+    const botMode: Mode = bot.mode || 'PAPER';
+    if (botMode !== working.mode) continue;
+    const pos = bot.openPosition;
+    if (!pos || pos.quantity <= ZERO_TOLERANCE || !pos.entryOrderId) continue;
+
+    const entryOrderId = pos.entryOrderId;
+    const reconcileKey = `reconcile_buy_fill:${entryOrderId}`;
+    const originalKey = `buy_fill:${entryOrderId}`;
+    if (
+      hasAppliedTransactionKey(working, originalKey) ||
+      hasAppliedTransactionKey(working, reconcileKey) ||
+      working.ledger.some((e) => e.orderId === entryOrderId)
+    ) {
+      continue;
+    }
+
+    const matchingOrder = (orders || []).find(
+      (o) =>
+        o &&
+        o.id === entryOrderId &&
+        o.side === 'BUY' &&
+        (o.status === 'FILLED' || o.status === 'PARTIALLY_FILLED')
+    );
+    const tradeTs = Date.parse(matchingOrder?.timestamp || pos.openedAt || '') || 0;
+    if (!Number.isFinite(tradeTs) || tradeTs <= baselineCutoffMs) {
+      continue;
+    }
+
+    const principal = roundDec(
+      pos.entryTotal > 0 ? pos.entryTotal : mulDec(pos.entryPrice, pos.quantity, 8),
+      8
+    );
+    const entryFee = roundDec(Math.max(0, pos.entryFee || matchingOrder?.fee || 0), 8);
+    const totalCost = addDec(principal, entryFee, 8);
+    if (totalCost <= ZERO_TOLERANCE || working.availableUsdt + ZERO_TOLERANCE < totalCost) {
+      continue;
+    }
+
+    const nextAvailable = Math.max(0, subDec(working.availableUsdt, totalCost, 8));
+    const cashAfterPrincipal = subDec(working.totalCash, principal, 8);
+    const availAfterPrincipal = subDec(working.availableUsdt, principal, 8);
+    const nextTotalCash = addDec(nextAvailable, working.reservedUsdt, 8);
+    const entryTsIso = matchingOrder?.timestamp || pos.openedAt || now.toISOString();
+    const baseAsset = (pos.baseAsset || bot.pair.split('/')[0] || 'BTC').toUpperCase();
+    const symbol = pos.symbol || bot.pair || `${baseAsset}/USDT`;
+
+    const buyEntry: WalletLedgerEntry = {
+      txId: createTxId('tx_rec_buy'),
+      idempotencyKey: reconcileKey,
+      timestamp: entryTsIso,
+      mode: working.mode,
+      type: 'BUY_FILL',
+      asset: baseAsset,
+      symbol,
+      orderId: entryOrderId,
+      botId: bot.id,
+      cashDelta: -principal,
+      availableCashDelta: -principal,
+      reservedCashDelta: 0,
+      assetDelta: 0,
+      freeAssetDelta: 0,
+      lockedAssetDelta: 0,
+      price: pos.entryPrice,
+      quantity: pos.quantity,
+      principal,
+      balanceAfter: Math.max(0, cashAfterPrincipal),
+      availableAfter: Math.max(0, availAfterPrincipal),
+      reservedAfter: working.reservedUsdt,
+      note: `Reconciled Spot BUY ${pos.quantity} ${baseAsset} @ $${pos.entryPrice} (-$${formatCurrency(principal)} USDT)`,
+    };
+
+    const entries: WalletLedgerEntry[] = [buyEntry];
+    if (entryFee > ZERO_TOLERANCE) {
+      entries.push({
+        txId: createTxId('tx_rec_bfee'),
+        idempotencyKey: `${reconcileKey}:fee`,
+        timestamp: entryTsIso,
+        mode: working.mode,
+        type: 'BUY_FEE',
+        asset: 'USDT',
+        symbol,
+        orderId: entryOrderId,
+        botId: bot.id,
+        cashDelta: -entryFee,
+        availableCashDelta: -entryFee,
+        reservedCashDelta: 0,
+        assetDelta: 0,
+        freeAssetDelta: 0,
+        lockedAssetDelta: 0,
+        price: pos.entryPrice,
+        quantity: pos.quantity,
+        fee: entryFee,
+        balanceAfter: nextTotalCash,
+        availableAfter: nextAvailable,
+        reservedAfter: working.reservedUsdt,
+        note: `Reconciled Spot BUY fee (-$${entryFee.toFixed(4)} USDT)`,
+      });
+    }
+
+    const cloned = cloneWalletAccount(working);
+    cloned.availableUsdt = nextAvailable;
+    cloned.totalCash = nextTotalCash;
+    cloned.totalFeesPaid = addDec(cloned.totalFeesPaid, entryFee, 8);
+    working = appendEntriesAndMarkKey(cloned, entries, reconcileKey, now.toISOString());
+    changed = true;
+  }
+
+  return changed ? working : wallet;
+}
+
 export function cloneWalletAccount(wallet: WalletAccount): WalletAccount {
   return {
     ...wallet,
@@ -528,6 +833,9 @@ export function cloneWalletAccount(wallet: WalletAccount): WalletAccount {
     cashReservations: { ...wallet.cashReservations },
     ledger: [...wallet.ledger],
     appliedTransactionKeys: [...wallet.appliedTransactionKeys],
+    ...(Array.isArray(wallet.appliedTransactionHashes)
+      ? { appliedTransactionHashes: [...wallet.appliedTransactionHashes] }
+      : {}),
   };
 }
 
@@ -589,19 +897,25 @@ export interface WalletTxResult {
 export function compactWalletLedgerForStorage(
   wallet: WalletAccount,
   maxRecentEntries: number = 400,
-  maxIdempotencyKeys: number = 1000
+  maxIdempotencyKeys: number = 1000,
+  maxArchivedHashes: number = 10000
 ): WalletAccount {
   const ledgerLen = wallet.ledger?.length ?? 0;
   const keysLen = wallet.appliedTransactionKeys?.length ?? 0;
-  if (ledgerLen <= maxRecentEntries && keysLen <= maxIdempotencyKeys) {
+  const existingHashesLen = wallet.appliedTransactionHashes?.length ?? 0;
+  if (ledgerLen <= maxRecentEntries && keysLen <= maxIdempotencyKeys && existingHashesLen <= maxArchivedHashes) {
     return wallet;
   }
 
   let nextLedger = wallet.ledger || [];
   let nextPreLedgerBaseline = wallet.preLedgerBaselineCash;
+  const evictedKeysToArchive: string[] = [];
 
   if (maxRecentEntries <= 0) {
     // Emergency minimal mode: empty ledger with exact totalCash baseline so reconciliation holds
+    for (const tx of nextLedger) {
+      if (tx?.idempotencyKey) evictedKeysToArchive.push(tx.idempotencyKey);
+    }
     nextLedger = [];
     nextPreLedgerBaseline = roundDec(wallet.totalCash, 8);
   } else if (ledgerLen > maxRecentEntries) {
@@ -615,6 +929,7 @@ export function compactWalletLedgerForStorage(
     let headRealizedPnl = 0;
     let headFees = 0;
     for (const tx of head) {
+      if (tx?.idempotencyKey) evictedKeysToArchive.push(tx.idempotencyKey);
       if (tx.type === 'INITIAL_DEPOSIT') headHadInitial = true;
       headCashSum = addDec(headCashSum, tx.cashDelta || 0, 8);
       if (tx.type === 'REALIZED_PNL' && typeof tx.realizedPnl === 'number') {
@@ -674,16 +989,40 @@ export function compactWalletLedgerForStorage(
     nextLedger = [...compactedHead, ...tail];
   }
 
-  const nextKeys =
-    keysLen > maxIdempotencyKeys
-      ? (wallet.appliedTransactionKeys || []).slice(-maxIdempotencyKeys)
-      : wallet.appliedTransactionKeys || [];
+  let nextKeys = wallet.appliedTransactionKeys || [];
+  if (keysLen > maxIdempotencyKeys) {
+    const keyCutoff = keysLen - maxIdempotencyKeys;
+    const evictedKeys = nextKeys.slice(0, keyCutoff);
+    for (const k of evictedKeys) {
+      if (k) evictedKeysToArchive.push(k);
+    }
+    nextKeys = nextKeys.slice(keyCutoff);
+  }
+
+  let nextHashes = Array.isArray(wallet.appliedTransactionHashes)
+    ? wallet.appliedTransactionHashes
+    : [];
+  if (evictedKeysToArchive.length > 0 || nextHashes.length > maxArchivedHashes) {
+    const hashSet = new Set(nextHashes);
+    for (const k of evictedKeysToArchive) {
+      if (k && !k.startsWith('carry:') && !k.startsWith('carry_pnl:')) {
+        hashSet.add(hashIdempotencyKey(k));
+      }
+    }
+    const merged = Array.from(hashSet);
+    nextHashes = maxArchivedHashes > 0 && merged.length > maxArchivedHashes
+      ? merged.slice(-maxArchivedHashes)
+      : maxArchivedHashes === 0
+      ? []
+      : merged;
+  }
 
   return {
     ...wallet,
     preLedgerBaselineCash: nextPreLedgerBaseline,
     ledger: nextLedger,
     appliedTransactionKeys: nextKeys,
+    ...(nextHashes.length > 0 ? { appliedTransactionHashes: nextHashes } : {}),
   };
 }
 
@@ -718,7 +1057,7 @@ export function adjustWalletCash(
 ): WalletTxResult {
   const nowIso = (params.now || new Date()).toISOString();
   const idKey = params.idempotencyKey || `adj:${wallet.mode}:${nowIso}:${params.amountDelta}:${createTxId('k')}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: 'Duplicate wallet cash adjustment rejected.', wallet, entriesAdded: [] };
   }
 
@@ -788,7 +1127,7 @@ export function reserveBuyOrderCash(
 ): WalletTxResult {
   const nowIso = (params.now || new Date()).toISOString();
   const idKey = params.idempotencyKey || `buy_reserve:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate BUY reservation ignored for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
   if (wallet.cashReservations[params.orderId]) {
@@ -889,7 +1228,7 @@ export function cancelBuyOrderReservation(
 ): WalletTxResult {
   const nowIso = (params.now || new Date()).toISOString();
   const idKey = params.idempotencyKey || `buy_cancel:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate cancel release ignored for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
 
@@ -957,7 +1296,7 @@ export function executeSpotBuy(
 ): WalletTxResult {
   const nowIso = (params.now || new Date()).toISOString();
   const idKey = params.idempotencyKey || `buy_fill:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate BUY transaction rejected for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
 
@@ -1155,7 +1494,7 @@ export function reserveSellOrderAsset(
 ): WalletTxResult {
   const nowIso = (params.now || new Date()).toISOString();
   const idKey = params.idempotencyKey || `sell_reserve:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate SELL reservation ignored for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
 
@@ -1232,7 +1571,7 @@ export function cancelSellOrderReservation(
 ): WalletTxResult {
   const nowIso = (params.now || new Date()).toISOString();
   const idKey = params.idempotencyKey || `sell_cancel:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate SELL cancel release ignored for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
 
@@ -1306,7 +1645,7 @@ export function executeSpotSell(
 ): WalletTxResult {
   const nowIso = (params.now || new Date()).toISOString();
   const idKey = params.idempotencyKey || `sell_fill:${params.orderId}`;
-  if (wallet.appliedTransactionKeys.includes(idKey)) {
+  if (hasAppliedTransactionKey(wallet, idKey)) {
     return { ok: false, duplicate: true, reason: `Duplicate SELL transaction rejected for ${params.orderId}.`, wallet, entriesAdded: [] };
   }
 
@@ -1848,5 +2187,249 @@ export function reconcileWalletAccount(params: {
     unrealizedPnl: equity.unrealizedPnl,
     discrepancies,
     checkedAt,
+  };
+}
+
+/**
+ * Releases orphaned BUY cash reservations (belonging to deleted or inactive bots)
+ * and unlocks excess Spot SELL locked quantities that are no longer backed by any active bot order.
+ */
+export function reconcileOrphanedWalletLocks(
+  wallet: WalletAccount,
+  activeBots: BotModel[] = [],
+  options?: {
+    deletedBotIds?: Set<string>;
+    releaseAllUnbackedReservations?: boolean;
+    now?: Date;
+  }
+): {
+  wallet: WalletAccount;
+  changed: boolean;
+  releasedReserveUsdt: number;
+  unlockedAssetsCount: number;
+} {
+  const now = options?.now || new Date();
+  const nowIso = now.toISOString();
+  const deletedBotIds = options?.deletedBotIds || new Set<string>();
+  const releaseAllUnbacked = Boolean(options?.releaseAllUnbackedReservations);
+
+  const modeBots = (Array.isArray(activeBots) ? activeBots : []).filter(
+    (b) => b && b.strategy !== 'FUTURES_GRID' && (b.mode || 'PAPER') === wallet.mode
+  );
+  const modeBotIds = new Set(modeBots.map((b) => b.id));
+  const activeBuyOrderIds = new Set<string>();
+  const requiredSellLockedByAsset = new Map<string, number>();
+
+  for (const bot of modeBots) {
+    const baseAsset = (bot.openPosition?.baseAsset || bot.pair.split('/')[0] || '').toUpperCase();
+    for (const ord of bot.activeGridOrders || []) {
+      if (ord.status !== 'OPEN' && ord.status !== 'PARTIALLY_FILLED') continue;
+      if (ord.side === 'BUY') {
+        activeBuyOrderIds.add(ord.id);
+      } else if (ord.side === 'SELL' && baseAsset) {
+        const rem = Math.max(
+          0,
+          ord.remainingQuantity ?? subDec(ord.requestedQuantity ?? ord.amount, ord.filledQuantity ?? 0, 8)
+        );
+        if (rem > ZERO_TOLERANCE) {
+          requiredSellLockedByAsset.set(
+            baseAsset,
+            addDec(requiredSellLockedByAsset.get(baseAsset) || 0, rem, 8)
+          );
+        }
+      }
+    }
+  }
+
+  let working = wallet;
+  let changed = false;
+  let releasedReserveUsdt = 0;
+
+  for (const res of Object.values(working.cashReservations || {})) {
+    const belongsToDeletedBot = Boolean(res.botId && deletedBotIds.has(res.botId));
+    const botMissing = Boolean(res.botId && !modeBotIds.has(res.botId));
+    const orderUnbacked = releaseAllUnbacked && !activeBuyOrderIds.has(res.orderId);
+    if (!belongsToDeletedBot && !botMissing && !orderUnbacked) continue;
+
+    const rel = cancelBuyOrderReservation(working, {
+      orderId: res.orderId,
+      idempotencyKey: `orphan_rel:${res.orderId}:${now.getTime()}`,
+      reason: belongsToDeletedBot
+        ? `Released cash reservation upon deleting bot`
+        : `Released orphaned cash reservation (no active bot order)`,
+      now,
+    });
+    if (rel.ok && rel.entriesAdded.length > 0) {
+      working = rel.wallet;
+      releasedReserveUsdt = addDec(releasedReserveUsdt, res.amount, 8);
+      changed = true;
+    }
+  }
+
+  let unlockedAssetsCount = 0;
+  const nextHoldings = cloneWalletHoldings(working.holdings);
+  let holdingsChanged = false;
+
+  for (const [asset, raw] of Object.entries(nextHoldings)) {
+    const norm = normalizeSpotAssetBalance(asset, raw, nowIso);
+    const totalQty = norm.totalQuantity ?? 0;
+    const lockedQty = norm.lockedQuantity ?? 0;
+    const reqLocked = Math.min(totalQty, requiredSellLockedByAsset.get(asset.toUpperCase()) || 0);
+    if (lockedQty > reqLocked + ZERO_TOLERANCE) {
+      const nextFree = Math.max(0, subDec(totalQty, reqLocked, 8));
+      nextHoldings[asset] = {
+        ...norm,
+        freeQuantity: nextFree,
+        lockedQuantity: reqLocked,
+        totalQuantity: totalQty,
+        available: nextFree,
+        reserved: reqLocked,
+        updatedAt: nowIso,
+      };
+      holdingsChanged = true;
+      unlockedAssetsCount += 1;
+    }
+  }
+
+  if (holdingsChanged) {
+    working = {
+      ...working,
+      holdings: nextHoldings,
+      updatedAt: nowIso,
+    };
+    changed = true;
+  }
+
+  return {
+    wallet: working,
+    changed,
+    releasedReserveUsdt: roundDec(releasedReserveUsdt, 2),
+    unlockedAssetsCount,
+  };
+}
+
+/**
+ * Unlocks and sells Spot holdings (all or filtered target assets) back to available USDT
+ * using live market prices and balanced Spot SELL accounting.
+ */
+export function liquidateSpotHoldingsToUsdt(
+  wallet: WalletAccount,
+  params: {
+    tickers: CryptoTicker[];
+    targetAssets?: string[];
+    maxQuantityByAsset?: Record<string, number>;
+    feeRate?: number;
+    reasonPrefix?: string;
+    now?: Date;
+  }
+): {
+  wallet: WalletAccount;
+  soldAssets: Array<{
+    asset: string;
+    symbol: string;
+    quantity: number;
+    price: number;
+    proceedsUsdt: number;
+    feeUsdt: number;
+    realizedPnl: number;
+  }>;
+  totalProceedsUsdt: number;
+  changed: boolean;
+} {
+  const now = params.now || new Date();
+  const nowIso = now.toISOString();
+  const targetSet =
+    params.targetAssets && params.targetAssets.length > 0
+      ? new Set(params.targetAssets.map((a) => a.toUpperCase()))
+      : null;
+
+  let working = cloneWalletAccount(wallet);
+  const soldAssets: Array<{
+    asset: string;
+    symbol: string;
+    quantity: number;
+    price: number;
+    proceedsUsdt: number;
+    feeUsdt: number;
+    realizedPnl: number;
+  }> = [];
+  let totalProceedsUsdt = 0;
+
+  const entries = Object.entries(working.holdings || {});
+  for (const [assetKey, rawHolding] of entries) {
+    const asset = assetKey.toUpperCase();
+    if (targetSet && !targetSet.has(asset)) continue;
+    const norm = normalizeSpotAssetBalance(asset, rawHolding, nowIso);
+    const totalQty = norm.totalQuantity ?? 0;
+    if (totalQty <= ZERO_TOLERANCE) continue;
+
+    const cap = params.maxQuantityByAsset?.[asset];
+    const sellQty = cap !== undefined ? Math.min(totalQty, Math.max(0, cap)) : totalQty;
+    if (sellQty <= ZERO_TOLERANCE) continue;
+
+    const symbol = `${asset}/USDT`;
+    const ticker = (params.tickers || []).find(
+      (t) => t.symbol === symbol || t.baseAsset?.toUpperCase() === asset
+    );
+    const sellPrice = roundDec(
+      ticker?.price && ticker.price > 0
+        ? ticker.price
+        : (norm.averageCostBasis ?? norm.averageCost ?? 0),
+      8
+    );
+    if (sellPrice <= ZERO_TOLERANCE) continue;
+
+    // Ensure the quantity to sell is unlocked into freeQuantity before executing Spot market SELL
+    if ((norm.freeQuantity ?? 0) + ZERO_TOLERANCE < sellQty) {
+      const nextFree = Math.min(totalQty, Math.max(norm.freeQuantity ?? 0, sellQty));
+      const nextLocked = Math.max(0, subDec(totalQty, nextFree, 8));
+      working.holdings[assetKey] = {
+        ...norm,
+        freeQuantity: nextFree,
+        lockedQuantity: nextLocked,
+        totalQuantity: totalQty,
+        available: nextFree,
+        reserved: nextLocked,
+        updatedAt: nowIso,
+      };
+    }
+
+    const orderId = `ord_liq_${asset}_${now.getTime()}_${Math.random().toString(36).slice(2, 6)}`;
+    const sellRes = executeSpotSell(working, {
+      orderId,
+      symbol,
+      price: sellPrice,
+      quantity: sellQty,
+      feeRate: params.feeRate ?? SPOT_FEE_RATE,
+      fromReserved: false,
+      idempotencyKey: `liq_sell:${orderId}`,
+      now,
+    });
+    if (sellRes.ok) {
+      working = sellRes.wallet;
+      const proceedsEntry = sellRes.entriesAdded.find((e) => e.type === 'SELL_PROCEEDS');
+      const feeEntry = sellRes.entriesAdded.find((e) => e.type === 'SELL_FEE');
+      const pnlEntry = sellRes.entriesAdded.find((e) => e.type === 'REALIZED_PNL');
+      const proceeds = proceedsEntry?.principal ?? mulDec(sellPrice, sellQty, 8);
+      const fee = feeEntry?.fee ?? 0;
+      const netCash = subDec(proceeds, fee, 8);
+      totalProceedsUsdt = addDec(totalProceedsUsdt, netCash, 8);
+      soldAssets.push({
+        asset,
+        symbol,
+        quantity: sellQty,
+        price: sellPrice,
+        proceedsUsdt: roundDec(netCash, 2),
+        feeUsdt: roundDec(fee, 6),
+        realizedPnl: roundDec(pnlEntry?.realizedPnl ?? 0, 2),
+      });
+    }
+  }
+
+  return {
+    wallet: working,
+    soldAssets,
+    totalProceedsUsdt: roundDec(totalProceedsUsdt, 2),
+    changed: soldAssets.length > 0,
   };
 }

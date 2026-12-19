@@ -37,7 +37,6 @@ export const SUPPORTED_SPOT_STRATEGIES: StrategyType[] = [
   'MACD_CROSS',
   'AI_ADAPTIVE',
   'SCALP',
-  'TRADINGVIEW_WEBHOOK',
 ];
 
 export const STRATEGY_DISPLAY_LABELS: Record<StrategyType, string> = {
@@ -48,7 +47,6 @@ export const STRATEGY_DISPLAY_LABELS: Record<StrategyType, string> = {
   MACD_CROSS: 'MACD Cross',
   AI_ADAPTIVE: 'AI Adaptive',
   SCALP: 'High-Frequency Scalp',
-  TRADINGVIEW_WEBHOOK: 'TradingView Webhook',
   FUTURES_GRID: 'Futures Grid (Disabled in Spot Phase)',
 };
 

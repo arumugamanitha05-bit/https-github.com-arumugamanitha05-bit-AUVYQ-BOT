@@ -105,11 +105,14 @@ export function enforceFuturesConfigSafety(config: BotConfig): BotConfig {
       ? Number(rawFinalTp.toFixed(2))
       : DEFAULT_FUTURES_TAKE_PROFIT_ROI_PCT;
 
+  const safeMarginType: 'ISOLATED' | 'CROSS' =
+    config.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED';
+
   if (!multiTp) {
     return {
       ...config,
       leverage: safeLev,
-      marginType: 'ISOLATED',
+      marginType: safeMarginType,
       stopLossPercent: safeSl,
       takeProfitPercent: safeFinalTp,
       trailingStopEnabled: config.trailingStopEnabled ?? true,
@@ -139,7 +142,7 @@ export function enforceFuturesConfigSafety(config: BotConfig): BotConfig {
   return {
     ...config,
     leverage: safeLev,
-    marginType: 'ISOLATED',
+    marginType: safeMarginType,
     stopLossPercent: safeSl,
     takeProfitPercent: tp3,
     multiTpEnabled: true,
@@ -233,14 +236,24 @@ export function repairBotsRiskRewardList(bots: BotModel[]): { bots: BotModel[]; 
 export function calculateFuturesLiquidationPrice(
   entryPrice: number,
   leverage: number,
-  side: 'LONG' | 'SHORT'
+  side: 'LONG' | 'SHORT',
+  marginType: 'ISOLATED' | 'CROSS' = 'ISOLATED',
+  marginUsed: number = 0,
+  availableMargin: number = 0
 ): number {
   const safeEntry = Math.max(entryPrice, 1e-8);
   const safeLev = Math.max(MIN_FUTURES_LEVERAGE, leverage);
-  const moveFraction = FUTURES_MAINTENANCE_BUFFER / safeLev;
-  const rawLiq =
-    side === 'LONG' ? safeEntry * (1 - moveFraction) : safeEntry * (1 + moveFraction);
-  return roundPx(Math.max(1e-8, rawLiq), safeEntry);
+  const collateralFactor =
+    marginType === 'CROSS' && marginUsed > 0
+      ? (marginUsed + Math.max(0, availableMargin)) / marginUsed
+      : 1;
+  const moveFraction = (FUTURES_MAINTENANCE_BUFFER * collateralFactor) / safeLev;
+  if (side === 'LONG') {
+    const rawLong = safeEntry * (1 - moveFraction);
+    return marginType === 'CROSS' && rawLong <= 0 ? 0 : roundPx(Math.max(1e-8, rawLong), safeEntry);
+  }
+  const rawShort = safeEntry * (1 + moveFraction);
+  return roundPx(Math.max(1e-8, rawShort), safeEntry);
 }
 
 export function calculateFuturesTargetPrices(params: {
@@ -249,6 +262,9 @@ export function calculateFuturesTargetPrices(params: {
   side: 'LONG' | 'SHORT';
   takeProfitRoiPct: number;
   stopLossRoiPct: number;
+  marginType?: 'ISOLATED' | 'CROSS';
+  marginUsed?: number;
+  availableMargin?: number;
   tp1RoiPct?: number;
   tp2RoiPct?: number;
   tp3RoiPct?: number;
@@ -260,7 +276,19 @@ export function calculateFuturesTargetPrices(params: {
   tp2Price?: number;
   tp3Price?: number;
 } {
-  const { entryPrice, leverage, side, takeProfitRoiPct, stopLossRoiPct, tp1RoiPct, tp2RoiPct, tp3RoiPct } = params;
+  const {
+    entryPrice,
+    leverage,
+    side,
+    takeProfitRoiPct,
+    stopLossRoiPct,
+    marginType = 'ISOLATED',
+    marginUsed = 0,
+    availableMargin = 0,
+    tp1RoiPct,
+    tp2RoiPct,
+    tp3RoiPct,
+  } = params;
   const effectiveTp3 = tp3RoiPct ?? takeProfitRoiPct;
   const calcTpPx = (roi: number) => {
     const move = Math.max(0.002, roi / Math.max(1, leverage) / 100);
@@ -278,7 +306,14 @@ export function calculateFuturesTargetPrices(params: {
   return {
     takeProfitPrice: roundPx(Math.max(1e-8, rawTp), entryPrice),
     stopLossPrice: roundPx(Math.max(1e-8, rawSl), entryPrice),
-    liquidationPrice: calculateFuturesLiquidationPrice(entryPrice, leverage, side),
+    liquidationPrice: calculateFuturesLiquidationPrice(
+      entryPrice,
+      leverage,
+      side,
+      marginType,
+      marginUsed,
+      availableMargin
+    ),
     tp1Price: hasMulti ? calcTpPx(tp1RoiPct ?? effectiveTp3 * 0.34) : undefined,
     tp2Price: hasMulti ? calcTpPx(tp2RoiPct ?? effectiveTp3 * 0.67) : undefined,
     tp3Price: hasMulti ? roundPx(Math.max(1e-8, rawTp), entryPrice) : undefined,
@@ -296,12 +331,19 @@ export function computeFuturesUnrealizedPnl(
     return { unrealizedPnl: 0, marginRoiPercent: 0, liquidationDistancePct: 0 };
   }
   const entryFee = Number(position.entryFee ?? 0);
+  const fundingPnl = Number(position.accumulatedFundingPnl ?? 0);
   const marginUsed = Number(position.marginUsed ?? 0);
   const liqPx = Number(position.liquidationPrice ?? 0);
   const dir = position.side === 'SHORT' ? -1 : 1;
   const grossPnl = dir * quantity * (safeMark - entryPrice);
   const estExitFee = quantity * safeMark * FUTURES_TAKER_FEE_RATE;
-  const netPnl = roundDec(grossPnl - (Number.isFinite(entryFee) ? entryFee : 0) - estExitFee, 2);
+  const netPnl = roundDec(
+    grossPnl -
+      (Number.isFinite(entryFee) ? entryFee : 0) -
+      estExitFee +
+      (Number.isFinite(fundingPnl) ? fundingPnl : 0),
+    2
+  );
   const roi = marginUsed > 0 && Number.isFinite(marginUsed) ? roundDec((netPnl / marginUsed) * 100, 2) : 0;
   const rawLiqDist =
     liqPx > 0 && Number.isFinite(liqPx)
@@ -346,10 +388,12 @@ export function checkFuturesPaperEligibility(
 export interface FuturesPaperEvaluationContext {
   availableFuturesMargin: number;
   chartAnalysis?: RealMarketAnalysisResult | null;
+  fundingRatePct?: number;
   blockNewEntries?: boolean;
   panicBlockReason?: string;
   allowRealExchangeMode?: boolean;
   executionVenueTag?: string;
+  existingOrders?: Order[];
   now?: Date;
 }
 
@@ -360,6 +404,53 @@ export interface FuturesPaperEvaluationResult {
   updatedFuturesMargin: number;
   pnlChange: number;
   occurredLoss: boolean;
+}
+
+const EIGHT_HOURS_MS = 8 * 60 * 60 * 1000;
+
+export function settleFuturesFundingForPosition(
+  pos: FuturesPosition,
+  markPrice: number,
+  fundingRatePct: number | undefined,
+  nowMs: number
+): {
+  updatedPos: FuturesPosition;
+  intervalsCrossed: number;
+  fundingDelta: number;
+  ratePct: number;
+} {
+  const lastSettledMs = Date.parse(pos.lastFundingSettledAt || pos.openedAt || '') || nowMs;
+  if (!(lastSettledMs > 0) || nowMs <= lastSettledMs) {
+    return { updatedPos: pos, intervalsCrossed: 0, fundingDelta: 0, ratePct: 0 };
+  }
+  const firstBoundaryMs = (Math.floor(lastSettledMs / EIGHT_HOURS_MS) + 1) * EIGHT_HOURS_MS;
+  if (nowMs < firstBoundaryMs) {
+    return { updatedPos: pos, intervalsCrossed: 0, fundingDelta: 0, ratePct: 0 };
+  }
+  const intervalsCrossed = Math.min(
+    24,
+    Math.floor((nowMs - firstBoundaryMs) / EIGHT_HOURS_MS) + 1
+  );
+  const ratePct =
+    typeof fundingRatePct === 'number' && Number.isFinite(fundingRatePct)
+      ? Math.max(-0.75, Math.min(0.75, fundingRatePct))
+      : 0.01;
+  const notional = pos.quantity * markPrice;
+  const perSettlementDelta = (pos.side === 'LONG' ? -1 : 1) * notional * (ratePct / 100);
+  const fundingDelta = roundDec(perSettlementDelta * intervalsCrossed, 4);
+  const lastBoundaryIso = new Date(
+    firstBoundaryMs + (intervalsCrossed - 1) * EIGHT_HOURS_MS
+  ).toISOString();
+  return {
+    updatedPos: {
+      ...pos,
+      accumulatedFundingPnl: roundDec((pos.accumulatedFundingPnl ?? 0) + fundingDelta, 4),
+      lastFundingSettledAt: lastBoundaryIso,
+    },
+    intervalsCrossed,
+    fundingDelta,
+    ratePct,
+  };
 }
 
 export function evaluateFuturesPaperBotTick(
@@ -374,12 +465,18 @@ export function evaluateFuturesPaperBotTick(
   let workingMargin = Math.max(0, roundDec(context.availableFuturesMargin, 2));
 
   const botMode: Mode = bot.mode || 'PAPER';
+  const configuredMarginMode: 'ISOLATED' | 'CROSS' =
+    bot.futuresPosition?.marginType === 'CROSS' || bot.config?.marginType === 'CROSS'
+      ? 'CROSS'
+      : 'ISOLATED';
   const defaultVenue =
     context.executionVenueTag ||
     (botMode === 'LIVE'
       ? 'EXCHANGE_FUTURES_MAINNET'
       : botMode === 'DEMO'
       ? 'EXCHANGE_FUTURES_TESTNET'
+      : configuredMarginMode === 'CROSS'
+      ? 'PAPER_FUTURES_CROSS'
       : 'PAPER_FUTURES_ISOLATED');
   const modeTag = botMode === 'PAPER' ? 'PAPER FUTURES' : `${botMode} FUTURES`;
 
@@ -505,6 +602,35 @@ export function evaluateFuturesPaperBotTick(
   let nextPausedBy: BotModel['pausedBy'] = bot.pausedBy;
   let nextPauseReason = bot.pauseReason;
   let nextPausedMode = bot.pausedMode;
+  let nextProcessedKeys = [...(bot.processedSignalKeys || [])];
+  const existingOrders = context.existingOrders || [];
+
+  const markFutKey = (key: string) => {
+    if (!nextProcessedKeys.includes(key)) {
+      nextProcessedKeys = [...nextProcessedKeys, key].slice(-120);
+    }
+  };
+
+  const hasExistingStageOrderForPos = (
+    pos: FuturesPosition,
+    stage: 'TP1' | 'TP2' | 'CLOSE'
+  ): boolean => {
+    const posEntryIso = toUtcIso(pos.openedAt);
+    if (!posEntryIso) return false;
+    return existingOrders.some((o) => {
+      if (!o || o.botId !== bot.id || o.outcome === 'OPEN' || o.outcome === 'ENTRY') return false;
+      if (toUtcIso(o.entryTimestamp) !== posEntryIso) return false;
+      if (stage === 'TP1') {
+        return String(o.id || '').includes('_fut_tp1_') || String(o.reason || '').includes('TP1 Hit');
+      }
+      if (stage === 'TP2') {
+        return String(o.id || '').includes('_fut_tp2_') || String(o.reason || '').includes('TP2 Hit');
+      }
+      const isTp1 = String(o.id || '').includes('_fut_tp1_') || String(o.reason || '').includes('TP1 Hit');
+      const isTp2 = String(o.id || '').includes('_fut_tp2_') || String(o.reason || '').includes('TP2 Hit');
+      return !isTp1 && !isTp2 && (o.outcome === 'WIN' || o.outcome === 'LOSS');
+    });
+  };
 
   const tickSig = `${currentPrice}|${(ticker.sparkline || []).slice(-6).join(',')}`;
   const isDuplicateTick = bot.lastProcessedTickSignature === tickSig;
@@ -516,6 +642,22 @@ export function evaluateFuturesPaperBotTick(
     liquidated: boolean = false
   ) => {
     if (!nextPos) return;
+    const clsKey = `fut_cls:${nextPos.id}`;
+    if (nextProcessedKeys.includes(clsKey) || hasExistingStageOrderForPos(nextPos, 'CLOSE')) {
+      markFutKey(clsKey);
+      nextPos = null;
+      nextTrailFloorPx = undefined;
+      closedThisTick = true;
+      if (safeConfig.autoPauseOnTradeClose === true) {
+        nextStatus = 'PAUSED';
+        nextPausedBy = 'TRADE_COMPLETE';
+        nextPausedMode = botMode;
+        nextPauseReason = nextPauseReason || 'Auto-paused after Profit close';
+      }
+      return;
+    }
+    markFutKey(clsKey);
+
     const execPrice =
       nextPos.side === 'LONG'
         ? roundPx(rawExitPrice * (1 - FUTURES_SLIPPAGE_RATE), rawExitPrice)
@@ -523,13 +665,38 @@ export function evaluateFuturesPaperBotTick(
     const dir = nextPos.side === 'LONG' ? 1 : -1;
     const exitNotional = roundDec(execPrice * nextPos.quantity, 2);
     const exitFee = roundDec(exitNotional * FUTURES_TAKER_FEE_RATE, 4);
+    const fundingPnl = Number.isFinite(nextPos.accumulatedFundingPnl) ? Number(nextPos.accumulatedFundingPnl) : 0;
     const rawPricePnl = dir * nextPos.quantity * (execPrice - nextPos.entryPrice);
-    const netPnl = liquidated
-      ? -roundDec(nextPos.marginUsed, 2)
-      : roundDec(rawPricePnl - nextPos.entryFee - exitFee, 2);
+    const isCrossPos = nextPos.marginType === 'CROSS';
+    const upfrontFeeCredit = nextPos.entryFeeDeductedUpfront ? roundDec(nextPos.entryFee || 0, 2) : 0;
+    let netPnl = liquidated
+      ? isCrossPos
+        ? -roundDec(nextPos.marginUsed + upfrontFeeCredit + workingMargin, 2)
+        : -roundDec(nextPos.marginUsed + upfrontFeeCredit, 2)
+      : roundDec(rawPricePnl - nextPos.entryFee - exitFee + fundingPnl, 2);
 
-    const returnedMargin = liquidated ? 0 : Math.max(0, roundDec(nextPos.marginUsed + netPnl, 2));
-    workingMargin = roundDec(workingMargin + returnedMargin, 2);
+    if (liquidated) {
+      if (isCrossPos) {
+        workingMargin = 0;
+      }
+    } else {
+      const cashDelta = roundDec(nextPos.marginUsed + upfrontFeeCredit + netPnl, 2);
+      if (cashDelta >= 0) {
+        workingMargin = roundDec(workingMargin + cashDelta, 2);
+      } else if (isCrossPos) {
+        const excessLoss = Math.abs(cashDelta);
+        if (workingMargin >= excessLoss) {
+          workingMargin = roundDec(workingMargin - excessLoss, 2);
+        } else {
+          // Cross margin exhausted remaining shared wallet equity
+          netPnl = -roundDec(nextPos.marginUsed + upfrontFeeCredit + workingMargin, 2);
+          workingMargin = 0;
+        }
+      } else {
+        // Isolated position cannot lose more than its locked margin (+ upfront entry fee)
+        netPnl = -roundDec(nextPos.marginUsed + upfrontFeeCredit, 2);
+      }
+    }
 
     pnlDelta = addDec(pnlDelta, netPnl, 2);
     if (netPnl >= 0) {
@@ -567,14 +734,14 @@ export function evaluateFuturesPaperBotTick(
       requestedPrice: rawExitPrice,
       averageFillPrice: execPrice,
       executionVenue: defaultVenue,
-      reason: `🔥 [${modeTag} ${nextPos.leverage}x ${nextPos.side}] ${closeReason} · ROI ${roiOnMargin >= 0 ? '+' : ''}${roiOnMargin.toFixed(1)}% (${netPnl >= 0 ? '+' : ''}$${netPnl.toFixed(2)})`,
+      reason: `🔥 [${modeTag} ${nextPos.leverage}x ${nextPos.marginType || 'ISOLATED'} ${nextPos.side}] ${closeReason} · ROI ${roiOnMargin >= 0 ? '+' : ''}${roiOnMargin.toFixed(1)}% (${netPnl >= 0 ? '+' : ''}$${netPnl.toFixed(2)})`,
     });
 
     newLogs.push({
       id: createFutId('l_fut_cls'),
       timestamp: nowIso,
       level: liquidated ? 'ERROR' : netPnl >= 0 ? 'SUCCESS' : 'WARN',
-      message: `${liquidated ? '💥' : netPnl >= 0 ? '✅' : '🛑'} [${nextPos.leverage}x ${nextPos.side} ${liquidated ? 'LIQUIDATED' : 'CLOSED'}] ${closeReason} @ $${execPrice.toLocaleString()} · Net ${netPnl >= 0 ? '+' : ''}$${netPnl.toFixed(2)} (${roiOnMargin >= 0 ? '+' : ''}${roiOnMargin.toFixed(1)}% Margin ROI)`,
+      message: `${liquidated ? '💥' : netPnl >= 0 ? '✅' : '🛑'} [${nextPos.leverage}x ${nextPos.marginType || 'ISOLATED'} ${nextPos.side} ${liquidated ? 'LIQUIDATED' : 'CLOSED'}] ${closeReason} @ $${execPrice.toLocaleString()} · Net ${netPnl >= 0 ? '+' : ''}$${netPnl.toFixed(2)} (${roiOnMargin >= 0 ? '+' : ''}${roiOnMargin.toFixed(1)}% Margin ROI)`,
     });
 
     nextPos = null;
@@ -606,6 +773,15 @@ export function evaluateFuturesPaperBotTick(
     tpDetailReason: string
   ) => {
     if (!nextPos || nextPos.quantity <= FUTURES_EPSILON) return;
+    const tpStageNorm = tpStageTag.toUpperCase() === 'TP2' ? 'TP2' : 'TP1';
+    const tpKey = `fut_${tpStageTag.toLowerCase()}:${nextPos.id}`;
+    if (nextProcessedKeys.includes(tpKey) || hasExistingStageOrderForPos(nextPos, tpStageNorm)) {
+      markFutKey(tpKey);
+      if (tpStageNorm === 'TP1') nextPos.tp1Hit = true;
+      if (tpStageNorm === 'TP2') nextPos.tp2Hit = true;
+      return;
+    }
+
     const amtDecimals = getAmountDecimals(rawExitPrice);
     const closeQty = Math.min(
       nextPos.quantity,
@@ -618,10 +794,15 @@ export function evaluateFuturesPaperBotTick(
       closePosition(rawExitPrice, tpDetailReason, 'TAKE_PROFIT', false);
       return;
     }
+    markFutKey(tpKey);
 
     const ratio = Math.min(1, closeQty / nextPos.quantity);
     const releasedMargin = roundDec(nextPos.marginUsed * ratio, 2);
     const allocatedEntryFee = roundDec(nextPos.entryFee * ratio, 4);
+    const allocatedFunding = roundDec(
+      (Number.isFinite(nextPos.accumulatedFundingPnl) ? Number(nextPos.accumulatedFundingPnl) : 0) * ratio,
+      4
+    );
     const execPrice =
       nextPos.side === 'LONG'
         ? roundPx(rawExitPrice * (1 - FUTURES_SLIPPAGE_RATE), rawExitPrice)
@@ -630,9 +811,10 @@ export function evaluateFuturesPaperBotTick(
     const exitNotional = roundDec(execPrice * closeQty, 2);
     const exitFee = roundDec(exitNotional * FUTURES_TAKER_FEE_RATE, 4);
     const rawPricePnl = dir * closeQty * (execPrice - nextPos.entryPrice);
-    const netPnl = roundDec(rawPricePnl - allocatedEntryFee - exitFee, 2);
+    const netPnl = roundDec(rawPricePnl - allocatedEntryFee - exitFee + allocatedFunding, 2);
 
-    const returnedMargin = Math.max(0, roundDec(releasedMargin + netPnl, 2));
+    const upfrontPartialCredit = nextPos.entryFeeDeductedUpfront ? allocatedEntryFee : 0;
+    const returnedMargin = Math.max(0, roundDec(releasedMargin + upfrontPartialCredit + netPnl, 2));
     workingMargin = roundDec(workingMargin + returnedMargin, 2);
 
     pnlDelta = addDec(pnlDelta, netPnl, 2);
@@ -653,6 +835,11 @@ export function evaluateFuturesPaperBotTick(
       marginUsed: Math.max(0, roundDec(nextPos.marginUsed - releasedMargin, 2)),
       entryTotal: roundDec(remainingQty * nextPos.entryPrice, 2),
       entryFee: Math.max(0, roundDec(nextPos.entryFee - allocatedEntryFee, 4)),
+      accumulatedFundingPnl: roundDec(
+        (Number.isFinite(nextPos.accumulatedFundingPnl) ? Number(nextPos.accumulatedFundingPnl) : 0) -
+          allocatedFunding,
+        4
+      ),
     };
 
     executedOrders.push({
@@ -696,18 +883,61 @@ export function evaluateFuturesPaperBotTick(
   // 1. MANAGE OPEN ISOLATED FUTURES POSITION (Liquidation -> SL -> TP1/2/3 -> Trail)
   // -------------------------------------------------------------------------
   if (nextPos) {
+    // 1a. Settle 8-hour UTC perpetual funding fees (00:00, 08:00, 16:00 UTC) when crossed
+    const fundingRes = settleFuturesFundingForPosition(
+      nextPos,
+      currentPrice,
+      context.fundingRatePct,
+      nowMs
+    );
+    if (fundingRes.intervalsCrossed > 0) {
+      nextPos = fundingRes.updatedPos;
+      if (Math.abs(fundingRes.fundingDelta) >= 0.0001) {
+        newLogs.push({
+          id: createFutId('l_fut_fund'),
+          timestamp: nowIso,
+          level: fundingRes.fundingDelta >= 0 ? 'SUCCESS' : 'INFO',
+          message: `💸 [FUNDING SETTLED · ${fundingRes.intervalsCrossed}x 8h] ${nextPos.side} rate ${fundingRes.ratePct >= 0 ? '+' : ''}${fundingRes.ratePct.toFixed(4)}% · ${fundingRes.fundingDelta >= 0 ? '+' : ''}$${fundingRes.fundingDelta.toFixed(4)} USDT (Net Funding: ${(nextPos.accumulatedFundingPnl ?? 0) >= 0 ? '+' : ''}$${(nextPos.accumulatedFundingPnl ?? 0).toFixed(4)})`,
+        });
+      }
+    }
+
     const dir = nextPos.side === 'LONG' ? 1 : -1;
     nextPos.bestPrice =
       nextPos.side === 'LONG'
         ? Math.max(nextPos.bestPrice || nextPos.entryPrice, currentPrice)
         : Math.min(nextPos.bestPrice || nextPos.entryPrice, currentPrice);
 
-    const hitLiq =
-      nextPos.side === 'LONG'
-        ? currentPrice <= nextPos.liquidationPrice
-        : currentPrice >= nextPos.liquidationPrice;
+    const isCrossPos = nextPos.marginType === 'CROSS';
+    if (isCrossPos) {
+      nextPos.liquidationPrice = calculateFuturesLiquidationPrice(
+        nextPos.entryPrice,
+        nextPos.leverage,
+        nextPos.side,
+        'CROSS',
+        nextPos.marginUsed,
+        workingMargin
+      );
+    }
 
     const liveMetrics = computeFuturesUnrealizedPnl(nextPos, currentPrice);
+    const totalMaintenanceCollateral = isCrossPos
+      ? nextPos.marginUsed + workingMargin
+      : nextPos.marginUsed;
+    const hitLiq =
+      (nextPos.liquidationPrice > 0 &&
+        (nextPos.side === 'LONG'
+          ? currentPrice <= nextPos.liquidationPrice
+          : currentPrice >= nextPos.liquidationPrice)) ||
+      (totalMaintenanceCollateral > 0 &&
+        liveMetrics.unrealizedPnl <= -totalMaintenanceCollateral * FUTURES_MAINTENANCE_BUFFER);
+
+    const maxDrawdownPct = Number(bot.config?.maxDrawdownPercent ?? 0);
+    const hitMaxDrawdown =
+      maxDrawdownPct > 0 &&
+      nextPos.marginUsed > 0 &&
+      liveMetrics.marginRoiPercent <= -Math.abs(maxDrawdownPct);
+
     const grossMovePct = dir * ((currentPrice - nextPos.entryPrice) / nextPos.entryPrice) * 100;
     const grossMarginRoi = grossMovePct * nextPos.leverage;
 
@@ -791,6 +1021,23 @@ export function evaluateFuturesPaperBotTick(
         'STOP_LOSS',
         true
       );
+    } else if (hitMaxDrawdown) {
+      closePosition(
+        currentPrice,
+        `Emergency Max Drawdown Guard (${liveMetrics.marginRoiPercent.toFixed(1)}% <= -${Math.abs(maxDrawdownPct)}%)`,
+        'STOP_LOSS',
+        false
+      );
+      nextStatus = 'PAUSED';
+      nextPausedBy = 'BOT_LOSS_LIMIT';
+      nextPausedMode = botMode;
+      nextPauseReason = `Paused by Emergency Max Drawdown (${liveMetrics.marginRoiPercent.toFixed(1)}% <= -${Math.abs(maxDrawdownPct)}%)`;
+      newLogs.push({
+        id: createFutId('l_fut_dd'),
+        timestamp: nowIso,
+        level: 'WARN',
+        message: `🛡️ [FUTURES MAX DRAWDOWN] Emergency closed & paused ${bot.pair} at ${liveMetrics.marginRoiPercent.toFixed(1)}% ROI (limit -${Math.abs(maxDrawdownPct)}%).`,
+      });
     } else if (slBreachedByPrice || slBreachedByRoi) {
       const slLabel = nextPos.tp2Hit
         ? `TP1-Locked Stop-Loss ($${nextPos.stopLossPrice.toLocaleString()} after TP2)`
@@ -799,12 +1046,8 @@ export function evaluateFuturesPaperBotTick(
         : `Mandatory Stop-Loss (-${slRoiPct}% Margin ROI guard)`;
       const slOrderType: Order['type'] =
         nextPos.tp1Hit && liveMetrics.unrealizedPnl >= 0 ? 'TAKE_PROFIT' : 'STOP_LOSS';
-      // Realistic exchange STOP_MARKET fill around stopLossPrice (max 0.15% trigger slip, never -12% offline-gap bleed)
-      const guardedSlPx =
-        nextPos.side === 'LONG'
-          ? Math.max(currentPrice, roundPx(nextPos.stopLossPrice * 0.9985, nextPos.stopLossPrice))
-          : Math.min(currentPrice, roundPx(nextPos.stopLossPrice * 1.0015, nextPos.stopLossPrice));
-      closePosition(guardedSlPx, slLabel, slOrderType, false);
+      // Market STOP_MARKET fills at actual gapped market price (currentPrice), never a clamped pre-gap price
+      closePosition(currentPrice, slLabel, slOrderType, false);
     } else if (reversalCutTriggered) {
       closePosition(
         currentPrice,
@@ -1037,11 +1280,13 @@ export function evaluateFuturesPaperBotTick(
         const bearPattern = chart.candlestickPatterns.find((p) => p.bias === 'BEARISH' && p.strength >= 2);
         const strongPattern = chart.candlestickPatterns.find((p) => p.strength >= 3);
         const adxVal = typeof ind.adx14 === 'number' ? ind.adx14 : 25;
-        const isChoppySideways = adxVal < 18 && !strongPattern;
+        const isChoppySideways = (adxVal < 15 || (adxVal < 18 && Math.abs(score) < 28)) && !strongPattern;
 
         const rangeSpan = ticker.high24h > ticker.low24h ? ticker.high24h - ticker.low24h : 0;
         const rangePosPct = rangeSpan > 0 ? ((currentPrice - ticker.low24h) / rangeSpan) * 100 : 50;
-        const atOverextendedTop = rangePosPct >= 85;
+        const atOverextendedTop =
+          rangePosPct >= 92 ||
+          (rangePosPct >= 85 && !(adxVal >= 35 && score >= 30 && ind.rsi14 <= 66));
         const atExtremeBottom = rangePosPct <= 15;
         const blockedByResistance =
           chart.technicalStructure?.priceZone === 'NEAR_RESISTANCE' && !(adxVal >= 28 && score >= 35);
@@ -1050,10 +1295,12 @@ export function evaluateFuturesPaperBotTick(
         const obBlocksLong = typeof obImbalance === 'number' && obImbalance < -35;
         const obBlocksShort = typeof obImbalance === 'number' && obImbalance > 35;
 
-        // ATR Noise Guard: prevent entering leveraged trade if SL price buffer is narrower than 0.85x candle ATR
+        // ATR Noise Guard: protect high-leverage / tight-SL bots while allowing 3x + 4%+ SL setups on normal 15m crypto ATR
         const atrPct = typeof ind.atrPct === 'number' && ind.atrPct > 0 ? ind.atrPct : 0;
         const slPriceDistPct = slRoiPct / Math.max(1, leverage);
-        const atrTooWideForSl = atrPct > 0 && slPriceDistPct < atrPct * 0.85;
+        const isLowLevSafePreset = leverage <= 3 && slRoiPct >= 4;
+        const atrRatioThreshold = isLowLevSafePreset ? 0.45 : 0.65;
+        const atrTooWideForSl = atrPct > 0 && slPriceDistPct < atrPct * atrRatioThreshold;
 
         const fullBearStack = Boolean(ind.ema50 && ind.ema9 < ind.ema21 && ind.ema21 < ind.ema50);
         const fullBullStack = Boolean(ind.ema50 && ind.ema9 > ind.ema21 && ind.ema21 > ind.ema50);
@@ -1065,11 +1312,11 @@ export function evaluateFuturesPaperBotTick(
             !atOverextendedTop &&
             !blockedByResistance &&
             ((macroNotBear &&
-              ((emaBull && ind.macdHistogram > 0 && ind.rsi14 >= 38 && ind.rsi14 <= 59 && score >= 22) ||
-                (score >= 24 && ind.rsi14 <= 59 && emaBull && ind.macdHistogram >= 0) ||
-                (ind.macdCrossover === 'BULLISH_CROSS' && emaBull && ind.rsi14 <= 57 && score >= 22))) ||
+              ((emaBull && ind.macdHistogram > 0 && ind.rsi14 >= 36 && ind.rsi14 <= 70 && score >= 22) ||
+                (score >= 24 && ind.rsi14 <= 70 && emaBull && ind.macdHistogram >= 0) ||
+                (ind.macdCrossover === 'BULLISH_CROSS' && emaBull && ind.rsi14 <= 66 && score >= 22))) ||
               (!(fullBearStack && adxVal >= 25) &&
-                ind.rsi14 <= 30 &&
+                ind.rsi14 <= 32 &&
                 Boolean(bullPattern) &&
                 ind.macdHistogram > 0 &&
                 score >= 20));
@@ -1079,10 +1326,10 @@ export function evaluateFuturesPaperBotTick(
             !obBlocksShort &&
             !atExtremeBottom &&
             ((macroNotBull &&
-              ((emaBear && ind.macdHistogram < 0 && ind.rsi14 >= 41 && ind.rsi14 <= 62 && score <= -22) ||
-                (emaBear && ind.macdCrossover === 'BEARISH_CROSS' && ind.rsi14 >= 42 && score <= -22) ||
-                (score <= -24 && ind.rsi14 >= 41 && emaBear && ind.macdHistogram <= 0) ||
-                (fullBearStack && ind.macdHistogram < 0 && ind.rsi14 >= 33 && ind.rsi14 <= 62 && score <= -20))) ||
+              ((emaBear && ind.macdHistogram < 0 && ind.rsi14 >= 30 && ind.rsi14 <= 64 && score <= -22) ||
+                (emaBear && ind.macdCrossover === 'BEARISH_CROSS' && ind.rsi14 >= 34 && score <= -22) ||
+                (score <= -24 && ind.rsi14 >= 30 && emaBear && ind.macdHistogram <= 0) ||
+                (fullBearStack && ind.macdHistogram < 0 && ind.rsi14 >= 30 && ind.rsi14 <= 64 && score <= -20))) ||
               (!(fullBullStack && adxVal >= 25) &&
                 ind.rsi14 >= 70 &&
                 Boolean(bearPattern) &&
@@ -1109,7 +1356,9 @@ export function evaluateFuturesPaperBotTick(
             id: createFutId('l_fut_atr'),
             timestamp: nowIso,
             level: 'INFO',
-            message: `🛡️ [ATR NOISE GUARD] Skipped ${bot.pair} entry: SL buffer (${slPriceDistPct.toFixed(2)}% at ${leverage}x) < 0.85x ATR (${atrPct.toFixed(2)}%). Lower leverage to 3x or widen SL to 4%+.`,
+            message: isLowLevSafePreset
+              ? `🛡️ [ATR NOISE GUARD] Skipped ${bot.pair} entry: extreme volatility ATR (${atrPct.toFixed(2)}%) exceeds SL buffer (${slPriceDistPct.toFixed(2)}% at ${leverage}x). Waiting for calmer candle.`
+              : `🛡️ [ATR NOISE GUARD] Skipped ${bot.pair} entry: SL buffer (${slPriceDistPct.toFixed(2)}% at ${leverage}x) < ${atrRatioThreshold.toFixed(2)}x ATR (${atrPct.toFixed(2)}%). Lower leverage to 3x or widen SL to 4%+.`,
           });
         }
       } else if (ticker.sparkline && ticker.sparkline.length >= 12) {
@@ -1127,14 +1376,14 @@ export function evaluateFuturesPaperBotTick(
           currentPrice > prev &&
           prev > prev2 &&
           rsi >= 46 &&
-          rsi <= 60 &&
+          rsi <= 64 &&
           (ticker.change24h || 0) >= 1.8;
         const bearSpark =
           (configuredSide === undefined || configuredSide === 'SHORT') &&
           impulsePct <= -0.65 &&
           currentPrice < prev &&
           prev < prev2 &&
-          rsi >= 40 &&
+          rsi >= 36 &&
           rsi <= 54 &&
           (ticker.change24h || 0) <= -1.8;
 
@@ -1147,12 +1396,38 @@ export function evaluateFuturesPaperBotTick(
         }
       }
 
+      if (
+        !chosenSide &&
+        newLogs.length === 0 &&
+        ((bot.logs[0]?.message || '').includes('[EMOTIONAL FILTER]') ||
+          (bot.logs[0]?.message || '').includes('[ATR NOISE GUARD]'))
+      ) {
+        const statusDetail = chart
+          ? `Score ${chart.overallScore >= 0 ? '+' : ''}${chart.overallScore}, RSI ${chart.indicators.rsi14.toFixed(1)}, ADX ${(chart.indicators.adx14 ?? 25).toFixed(0)}`
+          : 'warming live candles';
+        newLogs.push({
+          id: createFutId('l_fut_scan'),
+          timestamp: nowIso,
+          level: 'INFO',
+          message: `🔍 [SCANNING] Guard cleared — actively scanning ${bot.pair} for next high-confluence setup (${statusDetail}).`,
+        });
+      }
+
       if (chosenSide) {
-        const marginAllocated = Math.min(
+        const entryMarginMode: 'ISOLATED' | 'CROSS' =
+          safeConfig.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED';
+        const requestedMargin = Math.min(
           workingMargin,
           Math.max(MIN_FUTURES_MARGIN_USDT, Number(safeConfig.investmentAmount) || 300)
         );
-        if (workingMargin >= MIN_FUTURES_MARGIN_USDT && marginAllocated >= MIN_FUTURES_MARGIN_USDT) {
+        const estEntryFeeRate = leverage * FUTURES_TAKER_FEE_RATE * (1 + FUTURES_SLIPPAGE_RATE);
+        const maxAffordableMargin = roundDec(
+          Math.floor((workingMargin / (1 + estEntryFeeRate)) * 100) / 100,
+          2
+        );
+        const marginAllocated = Math.min(requestedMargin, maxAffordableMargin);
+
+        if (workingMargin >= MIN_FUTURES_MARGIN_USDT && marginAllocated >= MIN_FUTURES_MARGIN_USDT * 0.98) {
           const execEntry =
             chosenSide === 'LONG'
               ? roundPx(currentPrice * (1 + FUTURES_SLIPPAGE_RATE), currentPrice)
@@ -1164,18 +1439,22 @@ export function evaluateFuturesPaperBotTick(
           if (qty > FUTURES_EPSILON) {
             const actualNotional = roundDec(qty * execEntry, 2);
             const entryFee = roundDec(actualNotional * FUTURES_TAKER_FEE_RATE, 4);
+            const availAfterOpen = Math.max(0, roundDec(workingMargin - marginAllocated - entryFee, 2));
             const targets = calculateFuturesTargetPrices({
               entryPrice: execEntry,
               leverage,
               side: chosenSide,
               takeProfitRoiPct: tpRoiPct,
               stopLossRoiPct: slRoiPct,
+              marginType: entryMarginMode,
+              marginUsed: roundDec(marginAllocated, 2),
+              availableMargin: availAfterOpen,
               tp1RoiPct: multiTpActive ? tp1RoiPct : undefined,
               tp2RoiPct: multiTpActive ? tp2RoiPct : undefined,
               tp3RoiPct: multiTpActive ? tp3RoiPct : undefined,
             });
 
-            workingMargin = Math.max(0, roundDec(workingMargin - marginAllocated, 2));
+            workingMargin = availAfterOpen;
             const entryOrdId = createFutId(`ord_${bot.id}_fut_open`);
 
             nextPos = {
@@ -1184,12 +1463,13 @@ export function evaluateFuturesPaperBotTick(
               symbol: bot.pair,
               side: chosenSide,
               leverage,
-              marginType: 'ISOLATED',
+              marginType: entryMarginMode,
               marginUsed: roundDec(marginAllocated, 2),
               quantity: qty,
               entryPrice: execEntry,
               entryTotal: actualNotional,
               entryFee,
+              entryFeeDeductedUpfront: true,
               liquidationPrice: targets.liquidationPrice,
               takeProfitPrice: targets.takeProfitPrice,
               stopLossPrice: targets.stopLossPrice,
@@ -1202,6 +1482,8 @@ export function evaluateFuturesPaperBotTick(
               tp3Price: targets.tp3Price,
               tp1Hit: false,
               tp2Hit: false,
+              accumulatedFundingPnl: 0,
+              lastFundingSettledAt: nowIso,
             };
 
             executedOrders.push({
@@ -1227,7 +1509,7 @@ export function evaluateFuturesPaperBotTick(
               requestedPrice: currentPrice,
               averageFillPrice: execEntry,
               executionVenue: defaultVenue,
-              reason: `🔥 [${modeTag} ${leverage}x ISOLATED ${chosenSide}] ${signalReason} · Margin $${marginAllocated.toFixed(0)} · Liq $${targets.liquidationPrice.toLocaleString()}`,
+              reason: `🔥 [${modeTag} ${leverage}x ${entryMarginMode} ${chosenSide}] ${signalReason} · Margin $${marginAllocated.toFixed(0)} · Liq $${targets.liquidationPrice.toLocaleString()}`,
             });
 
             const tpSummary =
@@ -1239,7 +1521,7 @@ export function evaluateFuturesPaperBotTick(
               id: createFutId('l_fut_open'),
               timestamp: nowIso,
               level: 'INFO',
-              message: `🔥 [OPENED ${leverage}x ISOLATED ${chosenSide}] ${qty} ${bot.pair} @ $${execEntry.toLocaleString()} · Margin $${marginAllocated.toFixed(2)} · ${tpSummary} · SL $${targets.stopLossPrice.toLocaleString()} · Liq $${targets.liquidationPrice.toLocaleString()}`,
+              message: `🔥 [OPENED ${leverage}x ${entryMarginMode} ${chosenSide}] ${qty} ${bot.pair} @ $${execEntry.toLocaleString()} · Margin $${marginAllocated.toFixed(2)} · Fee $${entryFee.toFixed(2)} · ${tpSummary} · SL $${targets.stopLossPrice.toLocaleString()} · Liq $${targets.liquidationPrice.toLocaleString()}`,
             });
 
             nextLastExecTs = nowMs;
@@ -1287,6 +1569,7 @@ export function evaluateFuturesPaperBotTick(
     bearishConfirmationCount: nextReversalConfCount,
     dailyLosses: nextDailyLosses,
     lastLossDate: todayUtc,
+    processedSignalKeys: nextProcessedKeys,
     logs: [...newLogs, ...(bot.logs || [])].slice(0, 50),
   };
 
@@ -1372,22 +1655,58 @@ export function executeQuickExitForFuturesBot(
     };
   }
 
+  // Settle any crossed 8-hour UTC funding intervals right before computing quick-exit PnL
+  const fundingRes = settleFuturesFundingForPosition(
+    pos,
+    currentPrice,
+    context.fundingRatePct,
+    nowMs
+  );
+  const settledPos = fundingRes.updatedPos;
+  const fundingPnl = Number.isFinite(settledPos.accumulatedFundingPnl)
+    ? Number(settledPos.accumulatedFundingPnl)
+    : 0;
+
   const execPrice =
-    pos.side === 'LONG'
+    settledPos.side === 'LONG'
       ? roundPx(currentPrice * (1 - FUTURES_SLIPPAGE_RATE), currentPrice)
       : roundPx(currentPrice * (1 + FUTURES_SLIPPAGE_RATE), currentPrice);
-  const dir = pos.side === 'LONG' ? 1 : -1;
-  const exitNotional = roundDec(execPrice * pos.quantity, 2);
+  const dir = settledPos.side === 'LONG' ? 1 : -1;
+  const exitNotional = roundDec(execPrice * settledPos.quantity, 2);
   const exitFee = roundDec(exitNotional * FUTURES_TAKER_FEE_RATE, 4);
-  const rawPricePnl = dir * pos.quantity * (execPrice - pos.entryPrice);
-  const netPnl = roundDec(rawPricePnl - pos.entryFee - exitFee, 2);
+  const rawPricePnl = dir * settledPos.quantity * (execPrice - settledPos.entryPrice);
+  const isCrossPos = settledPos.marginType === 'CROSS';
+  const upfrontFeeCredit = settledPos.entryFeeDeductedUpfront ? roundDec(settledPos.entryFee || 0, 2) : 0;
+  let netPnl = roundDec(rawPricePnl - settledPos.entryFee - exitFee + fundingPnl, 2);
 
-  const returnedMargin = Math.max(0, roundDec(pos.marginUsed + netPnl, 2));
-  workingMargin = roundDec(workingMargin + returnedMargin, 2);
+  const cashDelta = roundDec(settledPos.marginUsed + upfrontFeeCredit + netPnl, 2);
+  if (cashDelta >= 0) {
+    workingMargin = roundDec(workingMargin + cashDelta, 2);
+  } else if (isCrossPos) {
+    const excessLoss = Math.abs(cashDelta);
+    if (workingMargin >= excessLoss) {
+      workingMargin = roundDec(workingMargin - excessLoss, 2);
+    } else {
+      netPnl = -roundDec(settledPos.marginUsed + upfrontFeeCredit + workingMargin, 2);
+      workingMargin = 0;
+    }
+  } else {
+    netPnl = -roundDec(settledPos.marginUsed + upfrontFeeCredit, 2);
+  }
+
+  const venueForExit =
+    context.executionVenueTag ||
+    (botMode === 'LIVE'
+      ? 'EXCHANGE_FUTURES_MAINNET'
+      : botMode === 'DEMO'
+      ? 'EXCHANGE_FUTURES_TESTNET'
+      : isCrossPos
+      ? 'PAPER_FUTURES_CROSS'
+      : 'PAPER_FUTURES_ISOLATED');
 
   const occurredLoss = netPnl < 0;
-  const roiOnMargin = pos.marginUsed > 0 ? (netPnl / pos.marginUsed) * 100 : 0;
-  const closeOrderSide: 'BUY' | 'SELL' = pos.side === 'LONG' ? 'SELL' : 'BUY';
+  const roiOnMargin = settledPos.marginUsed > 0 ? (netPnl / settledPos.marginUsed) * 100 : 0;
+  const closeOrderSide: 'BUY' | 'SELL' = settledPos.side === 'LONG' ? 'SELL' : 'BUY';
 
   const executedOrder: Order = {
     id: createFutId(`ord_${bot.id}_fut_qexit`),
@@ -1396,32 +1715,42 @@ export function executeQuickExitForFuturesBot(
     side: closeOrderSide,
     type: 'MARKET',
     price: execPrice,
-    amount: pos.quantity,
+    amount: settledPos.quantity,
     total: exitNotional,
     fee: exitFee,
     status: 'FILLED',
     timestamp: nowIso,
-    entryTimestamp: toUtcIso(pos.openedAt) || nowIso,
+    entryTimestamp: toUtcIso(settledPos.openedAt) || nowIso,
     exitTimestamp: nowIso,
     isDemo: botMode !== 'LIVE',
     mode: botMode,
     outcome: netPnl >= 0 ? 'WIN' : 'LOSS',
     pnl: netPnl,
-    requestedQuantity: pos.quantity,
-    filledQuantity: pos.quantity,
+    requestedQuantity: settledPos.quantity,
+    filledQuantity: settledPos.quantity,
     remainingQuantity: 0,
     requestedPrice: currentPrice,
     averageFillPrice: execPrice,
-    executionVenue: defaultVenue,
-    reason: `⚡ [${botMode}] QUICK SELL FUTURES ${pos.leverage}x ${pos.side} · Immediate exit · ROI ${roiOnMargin >= 0 ? '+' : ''}${roiOnMargin.toFixed(1)}% (${netPnl >= 0 ? '+' : ''}$${netPnl.toFixed(2)})`,
+    executionVenue: venueForExit,
+    reason: `⚡ [${botMode}] QUICK SELL FUTURES ${settledPos.leverage}x ${settledPos.marginType || 'ISOLATED'} ${settledPos.side} · Immediate exit · ROI ${roiOnMargin >= 0 ? '+' : ''}${roiOnMargin.toFixed(1)}% (${netPnl >= 0 ? '+' : ''}$${netPnl.toFixed(2)})`,
   };
 
-  const quickExitLog: BotLog = {
-    id: createFutId('l_fut_qexit'),
-    timestamp: nowIso,
-    level: netPnl >= 0 ? 'SUCCESS' : 'WARN',
-    message: `⚡ [QUICK SELL ${pos.leverage}x ${pos.side}] Exited @ $${execPrice.toLocaleString()} · Net ${netPnl >= 0 ? '+' : ''}$${netPnl.toFixed(2)} (${roiOnMargin >= 0 ? '+' : ''}${roiOnMargin.toFixed(1)}% Margin ROI)`,
-  };
+  const quickExitLogs: BotLog[] = [
+    {
+      id: createFutId('l_fut_qexit'),
+      timestamp: nowIso,
+      level: netPnl >= 0 ? 'SUCCESS' : 'WARN',
+      message: `⚡ [QUICK SELL ${settledPos.leverage}x ${settledPos.marginType || 'ISOLATED'} ${settledPos.side}] Exited @ $${execPrice.toLocaleString()} · Net ${netPnl >= 0 ? '+' : ''}$${netPnl.toFixed(2)} (${roiOnMargin >= 0 ? '+' : ''}${roiOnMargin.toFixed(1)}% Margin ROI)${fundingPnl !== 0 ? ` · Funding ${fundingPnl >= 0 ? '+' : ''}$${fundingPnl.toFixed(2)}` : ''}`,
+    },
+  ];
+  if (fundingRes.intervalsCrossed > 0 && Math.abs(fundingRes.fundingDelta) >= 0.0001) {
+    quickExitLogs.push({
+      id: createFutId('l_fut_qfund'),
+      timestamp: nowIso,
+      level: fundingRes.fundingDelta >= 0 ? 'SUCCESS' : 'INFO',
+      message: `💸 [FUNDING SETTLED · ${fundingRes.intervalsCrossed}x 8h] ${settledPos.side} rate ${fundingRes.ratePct >= 0 ? '+' : ''}${fundingRes.ratePct.toFixed(4)}% · ${fundingRes.fundingDelta >= 0 ? '+' : ''}$${fundingRes.fundingDelta.toFixed(4)} USDT`,
+    });
+  }
 
   const safeConfig = enforceFuturesConfigSafety(bot.config);
   const nextTotalPnl = roundDec((bot.totalPnL || 0) + netPnl, 2);
@@ -1447,7 +1776,7 @@ export function executeQuickExitForFuturesBot(
     lastExecutionTimestamp: nowMs,
     dailyLosses: nextDailyLosses,
     lastLossDate: occurredLoss ? todayUtc : bot.lastLossDate,
-    logs: [quickExitLog, ...(bot.logs || [])].slice(0, 50),
+    logs: [...quickExitLogs, ...(bot.logs || [])].slice(0, 50),
   };
 
   return {
@@ -1661,7 +1990,7 @@ export function optimizeFuturesBotsForProfit(bots: BotModel[]): {
     const nextConfig: BotConfig = enforceFuturesConfigSafety({
       ...b.config,
       leverage: targetLev,
-      marginType: 'ISOLATED',
+      marginType: b.config?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
       futuresSide: undefined,
       multiTpEnabled: true,
       tp1Percent: DEFAULT_FUTURES_TP1_ROI_PCT,
@@ -1720,3 +2049,437 @@ export function optimizeFuturesBotsForProfit(bots: BotModel[]): {
   return { bots: nextBots, upgradedCount };
 }
 
+export interface FuturesPaperAccountSummary {
+  availableMargin: number;
+  lockedMargin: number;
+  unrealizedPnl: number;
+  realizedPnl: number;
+  openPositionsCount: number;
+  totalFuturesEquity: number;
+}
+
+export function calculateFuturesPaperAccountSummary(
+  bots: BotModel[],
+  availableFuturesMargin: number = DEFAULT_FUTURES_PAPER_BALANCE,
+  tickers: Pick<CryptoTicker, 'symbol' | 'price'>[] = [],
+  targetMode: Mode = 'PAPER'
+): FuturesPaperAccountSummary {
+  const safeAvail = roundDec(Math.max(0, Number(availableFuturesMargin) || 0), 2);
+  const priceBySymbol = new Map<string, number>();
+  for (const t of tickers || []) {
+    if (t?.symbol && Number.isFinite(t.price) && t.price > 0) {
+      priceBySymbol.set(t.symbol, t.price);
+    }
+  }
+
+  let lockedMargin = 0;
+  let unclosedUpfrontEntryFees = 0;
+  let unrealizedPnl = 0;
+  let realizedPnl = 0;
+  let openPositionsCount = 0;
+
+  for (const b of bots || []) {
+    if (!b || b.strategy !== 'FUTURES_GRID') continue;
+    const bMode: Mode = b.mode || 'PAPER';
+    if (bMode !== targetMode) continue;
+    realizedPnl = roundDec(realizedPnl + (Number(b.totalPnL) || 0), 2);
+
+    const pos = b.futuresPosition;
+    if (pos && pos.quantity > FUTURES_EPSILON && pos.marginUsed > 0) {
+      openPositionsCount += 1;
+      lockedMargin = roundDec(lockedMargin + pos.marginUsed, 2);
+      if (pos.entryFeeDeductedUpfront) {
+        unclosedUpfrontEntryFees += Number(pos.entryFee || 0);
+      }
+      const markPrice = priceBySymbol.get(pos.symbol || b.pair) ?? pos.entryPrice;
+      const metrics = computeFuturesUnrealizedPnl(pos, markPrice);
+      unrealizedPnl = roundDec(unrealizedPnl + metrics.unrealizedPnl, 2);
+    }
+  }
+
+  const totalFuturesEquity = roundDec(
+    safeAvail + lockedMargin + unrealizedPnl + unclosedUpfrontEntryFees,
+    2
+  );
+  return {
+    availableMargin: safeAvail,
+    lockedMargin,
+    unrealizedPnl,
+    realizedPnl,
+    openPositionsCount,
+    totalFuturesEquity,
+  };
+}
+
+type FutStage = 'OPEN' | 'TP1' | 'TP2' | 'CLOSE' | 'OTHER';
+
+function classifyFuturesOrderStage(order: Order): FutStage {
+  const idStr = String(order?.id || '');
+  const reasonStr = String(order?.reason || '');
+  if (order.outcome === 'OPEN' || order.outcome === 'ENTRY' || idStr.includes('_fut_open_')) {
+    return 'OPEN';
+  }
+  if (idStr.includes('_fut_tp1_') || reasonStr.includes('TP1 Hit')) {
+    return 'TP1';
+  }
+  if (idStr.includes('_fut_tp2_') || reasonStr.includes('TP2 Hit')) {
+    return 'TP2';
+  }
+  if (
+    order.outcome === 'WIN' ||
+    order.outcome === 'LOSS' ||
+    order.type === 'TAKE_PROFIT' ||
+    order.type === 'STOP_LOSS'
+  ) {
+    return 'CLOSE';
+  }
+  return 'OTHER';
+}
+
+function getFutStageSortWeight(stage: FutStage): number {
+  if (stage === 'OPEN') return 0;
+  if (stage === 'TP1') return 1;
+  if (stage === 'TP2') return 2;
+  if (stage === 'CLOSE') return 3;
+  return 4;
+}
+
+export interface FuturesReconciliationResult {
+  bots: BotModel[];
+  orders: Order[];
+  futuresPaperBalance: number;
+  futuresPaperInitialBalance: number;
+  removedDuplicateOrderIds: string[];
+  totalRealizedPnl: number;
+  lockedMargin: number;
+  changed: boolean;
+}
+
+/**
+ * Idempotently reconciles Paper Futures bots, orders, and virtual margin:
+ * - Deduplicates replay/duplicate TP1, TP2, and final CLOSE orders per position lifecycle
+ * - Recomputes bot totalPnL / winCount / lossCount from deduplicated orders since statsResetAtMs
+ * - Enforces Available Futures Margin = Initial + TrueRealizedPnl - LockedMargin
+ */
+export function reconcileFuturesPaperPortfolio(params: {
+  bots: BotModel[];
+  orders: Order[];
+  profile: {
+    futuresPaperBalance?: number;
+    futuresPaperInitialBalance?: number;
+  };
+}): FuturesReconciliationResult {
+  const bots = Array.isArray(params.bots) ? params.bots : [];
+  const orders = Array.isArray(params.orders) ? params.orders : [];
+  const hasExplicitInitial = typeof params.profile?.futuresPaperInitialBalance === 'number';
+  const paperFutBots = bots.filter(
+    (b) => b && b.strategy === 'FUTURES_GRID' && (b.mode || 'PAPER') === 'PAPER'
+  );
+  const paperFutBotIds = new Set(paperFutBots.map((b) => b.id));
+  const tvPaperWebhookOrders = orders.filter(
+    (o) =>
+      o &&
+      o.botId === 'tv_webhook' &&
+      o.executionVenue === 'AUVYQ_PAPER_FUTURES_SIMULATED' &&
+      (o.mode || (o.isDemo ? 'PAPER' : 'LIVE')) === 'PAPER'
+  );
+  const hasAnyFutOrders =
+    tvPaperWebhookOrders.length > 0 ||
+    orders.some(
+      (o) =>
+        o &&
+        o.botId &&
+        paperFutBotIds.has(o.botId) &&
+        (o.mode || (o.isDemo ? 'PAPER' : 'LIVE')) === 'PAPER'
+    );
+
+  if (paperFutBots.length === 0 && !hasAnyFutOrders && !hasExplicitInitial) {
+    const rawAvail = roundDec(
+      Math.max(0, Number(params.profile?.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE)),
+      2
+    );
+    return {
+      bots,
+      orders,
+      futuresPaperBalance: rawAvail,
+      futuresPaperInitialBalance: rawAvail,
+      removedDuplicateOrderIds: [],
+      totalRealizedPnl: 0,
+      lockedMargin: 0,
+      changed: false,
+    };
+  }
+
+  const removedIds = new Set<string>();
+  const keptOrdersByBot = new Map<string, Order[]>();
+  const closedEntriesByBot = new Map<string, Set<string>>();
+  const seenTp1EntriesByBot = new Map<string, Set<string>>();
+  const seenTp2EntriesByBot = new Map<string, Set<string>>();
+
+  for (const botId of paperFutBotIds) {
+    const botOrders = orders
+      .filter(
+        (o) =>
+          o &&
+          o.botId === botId &&
+          (o.mode || (o.isDemo ? 'PAPER' : 'LIVE')) === 'PAPER'
+      )
+      .slice()
+      .sort((a, b) => {
+        const ta = Date.parse(a.timestamp || '') || 0;
+        const tb = Date.parse(b.timestamp || '') || 0;
+        if (ta !== tb) return ta - tb;
+        return getFutStageSortWeight(classifyFuturesOrderStage(a)) - getFutStageSortWeight(classifyFuturesOrderStage(b));
+      });
+
+    let hasOpenLifecycle = false;
+    let seenTp1 = false;
+    let seenTp2 = false;
+    let seenClose = false;
+    let currentEntryIso = '';
+    const closedEntrySet = new Set<string>();
+    const tp1EntrySet = new Set<string>();
+    const tp2EntrySet = new Set<string>();
+    const keptForBot: Order[] = [];
+
+    for (const o of botOrders) {
+      const stage = classifyFuturesOrderStage(o);
+      const ordEntryIso = toUtcIso(o.entryTimestamp || (stage === 'OPEN' ? o.timestamp : '')) || '';
+
+      if (stage === 'OPEN') {
+        hasOpenLifecycle = true;
+        seenTp1 = false;
+        seenTp2 = false;
+        seenClose = false;
+        currentEntryIso = ordEntryIso;
+        keptForBot.push(o);
+        continue;
+      }
+
+      if (stage === 'TP1') {
+        const isClosedScope =
+          seenClose && (!ordEntryIso || ordEntryIso === currentEntryIso || closedEntrySet.has(ordEntryIso));
+        const alreadyTp1ForEntry = Boolean(ordEntryIso && tp1EntrySet.has(ordEntryIso));
+        if (isClosedScope || seenTp1 || alreadyTp1ForEntry) {
+          removedIds.add(o.id);
+          continue;
+        }
+        seenTp1 = true;
+        if (ordEntryIso) tp1EntrySet.add(ordEntryIso);
+        keptForBot.push(o);
+        continue;
+      }
+
+      if (stage === 'TP2') {
+        const isClosedScope =
+          seenClose && (!ordEntryIso || ordEntryIso === currentEntryIso || closedEntrySet.has(ordEntryIso));
+        const alreadyTp2ForEntry = Boolean(ordEntryIso && tp2EntrySet.has(ordEntryIso));
+        if (isClosedScope || seenTp2 || alreadyTp2ForEntry) {
+          removedIds.add(o.id);
+          continue;
+        }
+        seenTp2 = true;
+        if (ordEntryIso) tp2EntrySet.add(ordEntryIso);
+        keptForBot.push(o);
+        continue;
+      }
+
+      if (stage === 'CLOSE') {
+        const isDistinctOrphanLifecycle =
+          !hasOpenLifecycle &&
+          Boolean(ordEntryIso) &&
+          ordEntryIso !== currentEntryIso &&
+          !closedEntrySet.has(ordEntryIso);
+        if (isDistinctOrphanLifecycle) {
+          seenTp1 = false;
+          seenTp2 = false;
+          seenClose = false;
+          currentEntryIso = ordEntryIso;
+        }
+
+        const isDuplicateClose =
+          seenClose && (!ordEntryIso || ordEntryIso === currentEntryIso || closedEntrySet.has(ordEntryIso));
+        const alreadyClosedSameEntry = Boolean(ordEntryIso && closedEntrySet.has(ordEntryIso));
+        if (isDuplicateClose || alreadyClosedSameEntry) {
+          removedIds.add(o.id);
+          continue;
+        }
+        seenClose = true;
+        if (ordEntryIso) closedEntrySet.add(ordEntryIso);
+        keptForBot.push(o);
+        continue;
+      }
+
+      keptForBot.push(o);
+    }
+
+    keptOrdersByBot.set(botId, keptForBot);
+    closedEntriesByBot.set(botId, closedEntrySet);
+    seenTp1EntriesByBot.set(botId, tp1EntrySet);
+    seenTp2EntriesByBot.set(botId, tp2EntrySet);
+  }
+
+  let botsChanged = false;
+  let totalRealizedPnl = 0;
+  let lockedMargin = 0;
+  let unclosedUpfrontEntryFees = 0;
+
+  const nextBots = bots.map((b) => {
+    if (!b || b.strategy !== 'FUTURES_GRID' || (b.mode || 'PAPER') !== 'PAPER') {
+      return b;
+    }
+
+    const keptForBot = keptOrdersByBot.get(b.id) || [];
+    const closedEntrySet = closedEntriesByBot.get(b.id) || new Set<string>();
+    const tp1EntrySet = seenTp1EntriesByBot.get(b.id) || new Set<string>();
+    const tp2EntrySet = seenTp2EntriesByBot.get(b.id) || new Set<string>();
+    const resetCutoffMs = b.statsResetAtMs || 0;
+
+    let nextPos = b.futuresPosition ? { ...b.futuresPosition } : null;
+    let nextStatus = b.status;
+    let nextPausedBy = b.pausedBy;
+    let nextPauseReason = b.pauseReason;
+    let nextPausedMode = b.pausedMode;
+    let nextKeys = [...(b.processedSignalKeys || [])];
+    let thisBotChanged = false;
+
+    if (nextPos) {
+      const openIso = toUtcIso(nextPos.openedAt) || '';
+      if (
+        (openIso && closedEntrySet.has(openIso)) ||
+        nextKeys.includes(`fut_cls:${nextPos.id}`)
+      ) {
+        if (!nextKeys.includes(`fut_cls:${nextPos.id}`)) {
+          nextKeys = [...nextKeys, `fut_cls:${nextPos.id}`].slice(-120);
+        }
+        nextPos = null;
+        if (b.config?.autoPauseOnTradeClose === true && nextStatus === 'RUNNING') {
+          nextStatus = 'PAUSED';
+          nextPausedBy = 'TRADE_COMPLETE';
+          nextPausedMode = 'PAPER';
+          nextPauseReason = nextPauseReason || 'Auto-paused after Profit close';
+        }
+        thisBotChanged = true;
+      } else {
+        if (openIso && tp1EntrySet.has(openIso) && !nextPos.tp1Hit) {
+          nextPos.tp1Hit = true;
+          thisBotChanged = true;
+        }
+        if (openIso && tp2EntrySet.has(openIso) && !nextPos.tp2Hit) {
+          nextPos.tp2Hit = true;
+          thisBotChanged = true;
+        }
+        if (nextPos.tp1Hit && !nextKeys.includes(`fut_tp1:${nextPos.id}`)) {
+          nextKeys = [...nextKeys, `fut_tp1:${nextPos.id}`].slice(-120);
+          thisBotChanged = true;
+        }
+        if (nextPos.tp2Hit && !nextKeys.includes(`fut_tp2:${nextPos.id}`)) {
+          nextKeys = [...nextKeys, `fut_tp2:${nextPos.id}`].slice(-120);
+          thisBotChanged = true;
+        }
+      }
+    }
+
+    const postResetOrders = keptForBot.filter((o) => (Date.parse(o.timestamp || '') || 0) > resetCutoffMs);
+    const postResetSettled = postResetOrders.filter((o) => {
+      const stage = classifyFuturesOrderStage(o);
+      return stage !== 'OPEN' && typeof o.pnl === 'number' && Number.isFinite(o.pnl);
+    });
+
+    let recomputedPnl = b.totalPnL || 0;
+    let recomputedWins = b.winCount || 0;
+    let recomputedLosses = b.lossCount || 0;
+    let recomputedTrades = b.tradesExecuted || 0;
+
+    if (keptForBot.length > 0 || resetCutoffMs > 0) {
+      recomputedPnl = roundDec(
+        postResetSettled.reduce((sum, o) => addDec(sum, o.pnl || 0, 2), 0),
+        2
+      );
+      recomputedWins = postResetSettled.filter(
+        (o) => o.outcome === 'WIN' || (o.outcome !== 'LOSS' && (o.pnl || 0) >= 0)
+      ).length;
+      recomputedLosses = postResetSettled.filter(
+        (o) => o.outcome === 'LOSS' || (o.pnl || 0) < 0
+      ).length;
+      if (removedIds.size > 0 || resetCutoffMs > 0) {
+        recomputedTrades = postResetOrders.filter((o) => o.status === 'FILLED' || o.status === 'PARTIALLY_FILLED').length;
+      }
+    }
+
+    const capBasis = Math.max(MIN_FUTURES_MARGIN_USDT, Number(b.config?.investmentAmount) || 300);
+    const recomputedPnlPct = Number(((recomputedPnl / capBasis) * 100).toFixed(2));
+
+    if (
+      Math.abs(recomputedPnl - (b.totalPnL || 0)) > 0.009 ||
+      recomputedWins !== (b.winCount || 0) ||
+      recomputedLosses !== (b.lossCount || 0) ||
+      recomputedTrades !== (b.tradesExecuted || 0) ||
+      Math.abs(recomputedPnlPct - (b.pnlPercent || 0)) > 0.009
+    ) {
+      thisBotChanged = true;
+    }
+
+    totalRealizedPnl = roundDec(totalRealizedPnl + recomputedPnl, 2);
+    if (nextPos && nextPos.quantity > FUTURES_EPSILON && nextPos.marginUsed > 0) {
+      lockedMargin = roundDec(lockedMargin + nextPos.marginUsed, 2);
+      if (nextPos.entryFeeDeductedUpfront) {
+        unclosedUpfrontEntryFees += Number(nextPos.entryFee || 0);
+      }
+    }
+
+    if (!thisBotChanged) return b;
+    botsChanged = true;
+    return {
+      ...b,
+      status: nextStatus,
+      pausedBy: nextPausedBy,
+      pauseReason: nextPauseReason,
+      pausedMode: nextPausedMode,
+      futuresPosition: nextPos,
+      activeOrdersCount: nextPos ? 1 : 0,
+      totalPnL: recomputedPnl,
+      pnlPercent: recomputedPnlPct,
+      winCount: recomputedWins,
+      lossCount: recomputedLosses,
+      tradesExecuted: recomputedTrades,
+      processedSignalKeys: nextKeys,
+    };
+  });
+
+  const nextOrders =
+    removedIds.size > 0 ? orders.filter((o) => !o?.id || !removedIds.has(o.id)) : orders;
+
+  const webhookFuturesFees = roundDec(
+    tvPaperWebhookOrders.reduce((sum, o) => sum + Math.max(0, Number(o.fee || 0)), 0),
+    2
+  );
+  const netRealizedIncludingWebhook = roundDec(totalRealizedPnl - webhookFuturesFees, 2);
+
+  const prevAvailMargin = roundDec(
+    Math.max(0, Number(params.profile?.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE)),
+    2
+  );
+  const initial = hasExplicitInitial
+    ? roundDec(Math.max(0, Number(params.profile?.futuresPaperInitialBalance ?? DEFAULT_FUTURES_PAPER_BALANCE)), 2)
+    : removedIds.size > 0 || prevAvailMargin === DEFAULT_FUTURES_PAPER_BALANCE
+    ? DEFAULT_FUTURES_PAPER_BALANCE
+    : roundDec(Math.max(0, prevAvailMargin + lockedMargin + unclosedUpfrontEntryFees - netRealizedIncludingWebhook), 2);
+  const expectedAvailMargin = roundDec(
+    Math.max(0, initial + netRealizedIncludingWebhook - lockedMargin - unclosedUpfrontEntryFees),
+    2
+  );
+  const marginChanged = Math.abs(expectedAvailMargin - prevAvailMargin) > 0.009;
+  const initialChanged = typeof params.profile?.futuresPaperInitialBalance !== 'number';
+
+  return {
+    bots: botsChanged ? nextBots : bots,
+    orders: nextOrders,
+    futuresPaperBalance: expectedAvailMargin,
+    futuresPaperInitialBalance: initial,
+    removedDuplicateOrderIds: Array.from(removedIds),
+    totalRealizedPnl,
+    lockedMargin,
+    changed: botsChanged || removedIds.size > 0 || marginChanged || initialChanged,
+  };
+}

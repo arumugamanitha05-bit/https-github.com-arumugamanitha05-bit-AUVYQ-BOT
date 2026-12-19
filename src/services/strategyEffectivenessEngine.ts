@@ -147,7 +147,6 @@ export const ALL_STRATEGY_ORDER: StrategyType[] = [
   'RSI_MOMENTUM',
   'MACD_CROSS',
   'SCALP',
-  'TRADINGVIEW_WEBHOOK',
 ];
 
 export const STRATEGY_DISPLAY_NAMES: Record<StrategyType, string> = {
@@ -159,7 +158,6 @@ export const STRATEGY_DISPLAY_NAMES: Record<StrategyType, string> = {
   RSI_MOMENTUM: 'RSI Momentum',
   MACD_CROSS: 'MACD Crossover',
   SCALP: 'Intraday Scalp',
-  TRADINGVIEW_WEBHOOK: 'TradingView Webhook',
 };
 
 function clamp(val: number, min: number, max: number): number {

@@ -43,7 +43,36 @@ service cloud.firestore {
       );
     }
 
+    function emailLockId(email) {
+      return hashing.sha256(email.trim().lower()).toHexString().lower();
+    }
+
     // 3. Entity Validation Blueprints (Anti-Update-Gap)
+    function isValidEmailRegistrationLock(data) {
+      return data.keys().hasAll([
+          'emailKey', 'normalizedEmail', 'ownerUid', 'approvedUid',
+          'accountStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'emailKey', 'normalizedEmail', 'ownerUid', 'approvedUid',
+          'accountStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.emailKey is string &&
+        data.emailKey.size() == 64 &&
+        data.emailKey.matches('^[a-f0-9]{64}$') &&
+        data.normalizedEmail is string &&
+        data.normalizedEmail.size() >= 3 &&
+        data.normalizedEmail.size() <= 160 &&
+        data.normalizedEmail == data.normalizedEmail.trim().lower() &&
+        isValidId(data.ownerUid) &&
+        data.approvedUid is string &&
+        data.approvedUid.size() <= 128 &&
+        (data.approvedUid.size() == 0 || isValidId(data.approvedUid)) &&
+        data.accountStatus in ['PENDING_APPROVAL', 'APPROVED', 'SUSPENDED', 'DEACTIVATED', 'BLOCKED', 'DELETED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidAdminEntry(data) {
       return data.keys().hasAll(['uid', 'email', 'grantedBy', 'grantedAt']) &&
         data.keys().hasOnly(['uid', 'email', 'grantedBy', 'grantedAt']) &&
@@ -133,14 +162,16 @@ service cloud.firestore {
         data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160 &&
         isValidId(data.targetUid) &&
         data.targetEmail is string && data.targetEmail.size() >= 3 && data.targetEmail.size() <= 160 &&
-        data.action in ['APPROVED', 'SUSPENDED', 'DEACTIVATED', 'BLOCKED', 'PROMOTED_ADMIN'] &&
+        data.action in ['APPROVED', 'SUSPENDED', 'DEACTIVATED', 'BLOCKED', 'PROMOTED_ADMIN', 'DELETED'] &&
         data.reason is string && data.reason.size() <= 300 &&
         data.createdAt is timestamp;
     }
 
     function isParentApproved(userId) {
-      return exists(/databases/$(database)/documents/users/$(userId)) &&
-        get(/databases/$(database)/documents/users/$(userId)).data.accountStatus == 'APPROVED';
+      return (isBootstrappedSuperAdmin() && request.auth.uid == userId) || (
+        exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.accountStatus == 'APPROVED'
+      );
     }
 
     function isValidPaymentWallet(data) {
@@ -228,7 +259,7 @@ service cloud.firestore {
         data.takeProfitPercent is number && data.takeProfitPercent >= 0 && data.takeProfitPercent <= 10000 &&
         data.stopLossPercent is number && data.stopLossPercent >= 0 && data.stopLossPercent <= 100 &&
         data.config is map && data.config.keys().size() <= 32 &&
-        (!('openPosition' in data) || data.openPosition == null || (data.openPosition is map && data.openPosition.keys().size() <= 20)) &&
+        (!('openPosition' in data) || data.openPosition == null || (data.openPosition is map && data.openPosition.keys().size() <= 32)) &&
         (!('activeGridOrders' in data) || (data.activeGridOrders is list && data.activeGridOrders.size() <= 40 && (data.activeGridOrders.size() == 0 || data.activeGridOrders[0] is map))) &&
         (!('runtimeState' in data) || (data.runtimeState is map && data.runtimeState.keys().size() <= 16)) &&
         data.recentLogs is list && data.recentLogs.size() <= 50 && (data.recentLogs.size() == 0 || data.recentLogs[0] is map) &&
@@ -501,7 +532,8 @@ service cloud.firestore {
           'prefId', 'uid', 'telegramEnabled', 'telegramBotToken', 'telegramChatId',
           'telegramWebhook', 'tradeExecuted', 'stopLossTriggered', 'botErrorAlert',
           'botStoppedAlert', 'dailyPnLSummary', 'soundEnabled', 'priceMoveAlertEnabled',
-          'priceMoveThresholdPct', 'updatedAtIso', 'createdAt', 'updatedAt'
+          'priceMoveThresholdPct', 'morningGreetingEnabled', 'lastMorningGreetingDate',
+          'updatedAtIso', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.prefId) &&
         data.prefId == 'notifications' &&
@@ -518,6 +550,8 @@ service cloud.firestore {
         data.soundEnabled is bool &&
         data.priceMoveAlertEnabled is bool &&
         data.priceMoveThresholdPct is number && data.priceMoveThresholdPct >= 0.5 && data.priceMoveThresholdPct <= 50 &&
+        (!('morningGreetingEnabled' in data) || data.morningGreetingEnabled is bool) &&
+        (!('lastMorningGreetingDate' in data) || (data.lastMorningGreetingDate is string && data.lastMorningGreetingDate.size() <= 32)) &&
         data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 64 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -619,18 +653,111 @@ service cloud.firestore {
       allow delete: if isBootstrappedSuperAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
     }
 
-    // Registered User Accounts (PII-isolated: owner or admin only)
+    // Single-Registration & Single-Approval Email Lock Registry (opaque SHA-256 key, PII isolated)
+    match /emailRegistry/{emailKey} {
+      allow get: if isValidId(emailKey) && (
+        isAdmin() ||
+        (isVerified() && request.auth.token.email is string && emailKey == emailLockId(request.auth.token.email))
+      );
+      allow list: if isAdmin();
+
+      allow create: if isVerified() && isValidId(emailKey) &&
+        isValidEmailRegistrationLock(incoming()) &&
+        incoming().emailKey == emailKey &&
+        emailKey == emailLockId(incoming().normalizedEmail) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          // Branch A: New verified user atomically claims 1-per-email lock together with /users/{uid}
+          (
+            request.auth.token.email is string &&
+            emailKey == emailLockId(request.auth.token.email) &&
+            incoming().normalizedEmail == request.auth.token.email.trim().lower() &&
+            incoming().ownerUid == request.auth.uid &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            (
+              (
+                isBootstrappedSuperAdmin() &&
+                incoming().approvedUid == request.auth.uid &&
+                incoming().accountStatus == 'APPROVED'
+              ) || (
+                incoming().approvedUid == '' &&
+                incoming().accountStatus == 'PENDING_APPROVAL'
+              )
+            )
+          ) ||
+          // Branch B: Legacy ALREADY-APPROVED owner lazily backfills missing email lock
+          (
+            request.auth.token.email is string &&
+            emailKey == emailLockId(request.auth.token.email) &&
+            incoming().normalizedEmail == request.auth.token.email.trim().lower() &&
+            incoming().ownerUid == request.auth.uid &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'APPROVED' &&
+            incoming().approvedUid == request.auth.uid &&
+            incoming().accountStatus == 'APPROVED'
+          ) ||
+          // Branch C: Admin reconciles/backfills or records DELETED tombstone for an existing /users/{ownerUid}
+          (
+            isAdmin() &&
+            exists(/databases/$(database)/documents/users/$(incoming().ownerUid)) &&
+            get(/databases/$(database)/documents/users/$(incoming().ownerUid)).data.email.trim().lower() == incoming().normalizedEmail &&
+            (incoming().approvedUid == '' || incoming().approvedUid == incoming().ownerUid) &&
+            (
+              incoming().accountStatus == 'DELETED' ||
+              get(/databases/$(database)/documents/users/$(incoming().ownerUid)).data.accountStatus == incoming().accountStatus ||
+              (
+                incoming().accountStatus == 'APPROVED' &&
+                getAfter(/databases/$(database)/documents/users/$(incoming().ownerUid)).data.accountStatus == 'APPROVED'
+              )
+            )
+          )
+        );
+
+      allow update: if isAdmin() && isValidId(emailKey) &&
+        isValidEmailRegistrationLock(incoming()) &&
+        incoming().emailKey == existing().emailKey &&
+        incoming().normalizedEmail == existing().normalizedEmail &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().approvedUid == '' || incoming().approvedUid == existing().approvedUid) &&
+        (incoming().approvedUid == '' || incoming().approvedUid == existing().ownerUid) &&
+        (incoming().accountStatus != 'APPROVED' || incoming().approvedUid == existing().ownerUid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'approvedUid', 'accountStatus', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(emailKey) &&
+        existing().ownerUid != request.auth.uid;
+    }
+
+    // Registered User Accounts (PII-isolated: owner or admin only; 1 registration & 1 approval per email)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isBootstrappedSuperAdmin() || (isVerified() && existing().uid == request.auth.uid);
 
-       allow create: if isVerified() && isValidId(userId) && userId == request.auth.uid &&
+      allow create: if isVerified() && isValidId(userId) && userId == request.auth.uid &&
         isValidUserAccount(incoming()) &&
         incoming().uid == request.auth.uid &&
-        incoming().email == request.auth.token.email &&
+        request.auth.token.email is string &&
+        (
+          incoming().email == request.auth.token.email ||
+          incoming().email == request.auth.token.email.trim().lower()
+        ) &&
         incoming().emailVerified == true &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time && (
+        incoming().updatedAt == request.time &&
+        (
+          (
+            !exists(/databases/$(database)/documents/emailRegistry/$(emailLockId(request.auth.token.email))) &&
+            existsAfter(/databases/$(database)/documents/emailRegistry/$(emailLockId(request.auth.token.email))) &&
+            getAfter(/databases/$(database)/documents/emailRegistry/$(emailLockId(request.auth.token.email))).data.ownerUid == request.auth.uid
+          ) || (
+            isBootstrappedSuperAdmin() &&
+            exists(/databases/$(database)/documents/emailRegistry/$(emailLockId(request.auth.token.email))) &&
+            get(/databases/$(database)/documents/emailRegistry/$(emailLockId(request.auth.token.email))).data.ownerUid == request.auth.uid
+          )
+        ) && (
           (
             isBootstrappedSuperAdmin() &&
             incoming().role == 'SUPER_ADMIN' &&
@@ -638,12 +765,7 @@ service cloud.firestore {
           ) || (
             incoming().role == 'USER' &&
             incoming().accountStatus == 'PENDING_APPROVAL' &&
-            incoming().statusReason.size() == 0 &&
-            incoming().referralPoints == 0
-          ) || (
-            incoming().role == 'USER' &&
-            incoming().accountStatus == 'APPROVED' &&
-            incoming().statusReason.matches('^AutoPay:.*') &&
+            (incoming().statusReason.size() == 0 || incoming().statusReason.matches('^PendingAutoPay:.{6,100}$')) &&
             incoming().referralPoints == 0
           )
         );
@@ -655,22 +777,31 @@ service cloud.firestore {
         incoming().referredByCode == existing().referredByCode &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Tier 1: Super Admin moderation & balance management
+          // Tier 1: Super Admin moderation & balance management (enforces at most 1 approved UID per email)
           (
             isAdmin() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'accountStatus', 'statusReason', 'role', 'emailVerified',
               'referralPoints', 'paperBalance', 'demoBalance', 'liveBalance', 'updatedAt'
-            ])
+            ]) && (
+              incoming().accountStatus != 'APPROVED' ||
+              existing().accountStatus == 'APPROVED' ||
+              existing().email.trim().lower() == 'arumugamanitha05@gmail.com' || (
+                existsAfter(/databases/$(database)/documents/emailRegistry/$(emailLockId(existing().email))) &&
+                getAfter(/databases/$(database)/documents/emailRegistry/$(emailLockId(existing().email))).data.ownerUid == userId &&
+                getAfter(/databases/$(database)/documents/emailRegistry/$(emailLockId(existing().email))).data.approvedUid == userId &&
+                getAfter(/databases/$(database)/documents/emailRegistry/$(emailLockId(existing().email))).data.accountStatus == 'APPROVED'
+              )
+            )
           ) ||
-          // Tier 1.5: Owner submitting Auto-Pay to instantly activate pending account
+          // Tier 1.5: Pending Owner attaches payment TxID reference for Super Admin verification (remains PENDING_APPROVAL)
           (
             isOwner(userId) &&
             existing().accountStatus == 'PENDING_APPROVAL' &&
-            incoming().accountStatus == 'APPROVED' &&
-            incoming().statusReason.matches('^AutoPay:.*') &&
+            incoming().accountStatus == 'PENDING_APPROVAL' &&
+            incoming().statusReason.matches('^PendingAutoPay:.{6,100}$') &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'accountStatus', 'statusReason', 'updatedAt'
+              'statusReason', 'updatedAt'
             ])
           ) ||
           // Tier 2: Approved Owner updates safe profile/trading balances (never role/accountStatus)
@@ -740,18 +871,32 @@ service cloud.firestore {
         );
 
         allow create: if isVerified() && isValidId(userId) && isValidId(botId) &&
-          isOwner(userId) &&
+          isOwner(userId) && isParentApproved(userId) &&
+          isValidTradingBot(incoming()) &&
           incoming().botId == botId &&
           incoming().uid == request.auth.uid &&
-          incoming().createdAt is timestamp &&
-          incoming().updatedAt is timestamp;
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
 
         allow update: if isVerified() && isValidId(userId) && isValidId(botId) &&
-          (isOwner(userId) || isAdmin()) &&
-          incoming().updatedAt is timestamp;
+          ((isOwner(userId) && isParentApproved(userId)) || isAdmin()) &&
+          isValidTradingBot(incoming()) &&
+          incoming().botId == existing().botId &&
+          incoming().uid == existing().uid &&
+          incoming().mode == existing().mode &&
+          incoming().createdTime == existing().createdTime &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'pair', 'strategy', 'status', 'startedAt', 'lastActivityAt',
+            'totalPnL', 'pnlPercent', 'winCount', 'lossCount', 'tradesExecuted',
+            'activeOrdersCount', 'investmentAmount', 'takeProfitPercent', 'stopLossPercent',
+            'config', 'openPosition', 'activeGridOrders', 'runtimeState', 'recentLogs',
+            'updatedAt'
+          ]);
 
         allow delete: if isValidId(userId) && isValidId(botId) &&
-          (isOwner(userId) || isAdmin());
+          ((isOwner(userId) && isParentApproved(userId)) || isAdmin());
       }
 
       // Subcollection: Paper & Spot Trading Orders (Terminal State Locked once FILLED/CANCELED/EXPIRED)
@@ -762,15 +907,43 @@ service cloud.firestore {
         );
 
         allow create: if isVerified() && isValidId(userId) && isValidId(orderId) &&
-          isOwner(userId) &&
+          isOwner(userId) && isParentApproved(userId) &&
+          isValidTradingOrder(incoming()) &&
           incoming().orderId == orderId &&
           incoming().uid == request.auth.uid &&
-          incoming().createdAt is timestamp &&
-          incoming().updatedAt is timestamp;
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
 
         allow update: if isVerified() && isValidId(userId) && isValidId(orderId) &&
-          (isOwner(userId) || isAdmin()) &&
-          incoming().updatedAt is timestamp;
+          (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              isParentApproved(userId) &&
+              !(existing().status in ['FILLED', 'CANCELED', 'EXPIRED'])
+            )
+          ) &&
+          isValidTradingOrder(incoming()) &&
+          incoming().orderId == existing().orderId &&
+          incoming().uid == existing().uid &&
+          incoming().botId == existing().botId &&
+          incoming().symbol == existing().symbol &&
+          incoming().side == existing().side &&
+          incoming().type == existing().type &&
+          incoming().isDemo == existing().isDemo &&
+          incoming().mode == existing().mode &&
+          incoming().isTestWalletOrder == existing().isTestWalletOrder &&
+          incoming().requestedQuantity == existing().requestedQuantity &&
+          incoming().requestedPrice == existing().requestedPrice &&
+          incoming().timestamp == existing().timestamp &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'price', 'amount', 'total', 'fee', 'status', 'outcome', 'pnl',
+            'filledQuantity', 'remainingQuantity', 'averageFillPrice',
+            'slippageCostUsdt', 'spreadPercentAtExecution', 'reason',
+            'entryTimestamp', 'exitTimestamp', 'updatedAt'
+          ]);
 
         allow delete: if isValidId(userId) && isValidId(orderId) &&
           ((isOwner(userId) && isParentApproved(userId)) || isAdmin());
@@ -784,18 +957,30 @@ service cloud.firestore {
         );
 
         allow create: if isVerified() && isValidId(userId) && isValidId(testWalletId) &&
-          isOwner(userId) &&
+          isOwner(userId) && isParentApproved(userId) &&
+          isValidIsolatedTestWallet(incoming()) &&
           incoming().testWalletId == testWalletId &&
           incoming().uid == request.auth.uid &&
-          incoming().createdAt is timestamp &&
-          incoming().updatedAt is timestamp;
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
 
         allow update: if isVerified() && isValidId(userId) && isValidId(testWalletId) &&
-          (isOwner(userId) || isAdmin()) &&
-          incoming().updatedAt is timestamp;
+          ((isOwner(userId) && isParentApproved(userId)) || isAdmin()) &&
+          isValidIsolatedTestWallet(incoming()) &&
+          incoming().testWalletId == existing().testWalletId &&
+          incoming().uid == existing().uid &&
+          incoming().label == existing().label &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'initialBalanceUsdt', 'unallocatedReserveFloorUsdt', 'totalCash',
+            'availableUsdt', 'reservedUsdt', 'realizedPnl', 'totalFeesPaid',
+            'holdings', 'cashReservations', 'bots', 'protection', 'ordersCount',
+            'createdAtIso', 'updatedAtIso', 'updatedAt'
+          ]);
 
         allow delete: if isValidId(userId) && isValidId(testWalletId) &&
-          (isOwner(userId) || isAdmin());
+          ((isOwner(userId) && isParentApproved(userId)) || isAdmin());
       }
 
       // Subcollection: Per-Mode WalletAccounting Snapshots (PAPER / DEMO / LIVE)
@@ -806,15 +991,26 @@ service cloud.firestore {
         );
 
         allow create: if isVerified() && isValidId(userId) && modeId in ['PAPER', 'DEMO', 'LIVE'] &&
-          isOwner(userId) &&
+          isOwner(userId) && isParentApproved(userId) &&
+          isValidWalletSnapshot(incoming()) &&
           incoming().modeId == modeId &&
           incoming().uid == request.auth.uid &&
-          incoming().createdAt is timestamp &&
-          incoming().updatedAt is timestamp;
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
 
         allow update: if isVerified() && isValidId(userId) && modeId in ['PAPER', 'DEMO', 'LIVE'] &&
-          (isOwner(userId) || isAdmin()) &&
-          incoming().updatedAt is timestamp;
+          ((isOwner(userId) && isParentApproved(userId)) || isAdmin()) &&
+          isValidWalletSnapshot(incoming()) &&
+          incoming().modeId == existing().modeId &&
+          incoming().uid == existing().uid &&
+          incoming().mode == existing().mode &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'initialDeposit', 'totalCash', 'availableUsdt', 'reservedUsdt',
+            'realizedPnl', 'totalFeesPaid', 'holdings', 'cashReservations',
+            'recentLedger', 'updatedAt'
+          ]);
 
         allow delete: if isValidId(userId) && modeId in ['PAPER', 'DEMO', 'LIVE'] &&
           ((isOwner(userId) && isParentApproved(userId)) || isAdmin());
@@ -828,24 +1024,36 @@ service cloud.firestore {
         );
 
         allow create: if isVerified() && isValidId(userId) && isValidId(chatId) &&
-          isOwner(userId) &&
+          isOwner(userId) && isParentApproved(userId) &&
+          incoming().keys().hasAll(['chatId', 'uid', 'messages', 'updatedAtIso', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['chatId', 'uid', 'messages', 'updatedAtIso', 'resetAtIso', 'createdAt', 'updatedAt']) &&
           incoming().chatId == chatId &&
           incoming().uid == request.auth.uid &&
           incoming().messages is list &&
           incoming().messages.size() <= 80 &&
-          incoming().updatedAtIso is string &&
-          incoming().createdAt is timestamp &&
-          incoming().updatedAt is timestamp;
+          incoming().updatedAtIso is string && incoming().updatedAtIso.size() <= 64 &&
+          (!('resetAtIso' in incoming()) || (incoming().resetAtIso is string && incoming().resetAtIso.size() <= 64)) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
 
         allow update: if isVerified() && isValidId(userId) && isValidId(chatId) &&
-          (isOwner(userId) || isAdmin()) &&
+          ((isOwner(userId) && isParentApproved(userId)) || isAdmin()) &&
+          incoming().keys().hasAll(['chatId', 'uid', 'messages', 'updatedAtIso', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['chatId', 'uid', 'messages', 'updatedAtIso', 'resetAtIso', 'createdAt', 'updatedAt']) &&
+          incoming().chatId == existing().chatId &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
           incoming().messages is list &&
           incoming().messages.size() <= 80 &&
-          incoming().updatedAtIso is string &&
-          incoming().updatedAt is timestamp;
+          incoming().updatedAtIso is string && incoming().updatedAtIso.size() <= 64 &&
+          (!('resetAtIso' in incoming()) || (incoming().resetAtIso is string && incoming().resetAtIso.size() <= 64)) &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'messages', 'updatedAtIso', 'resetAtIso', 'updatedAt'
+          ]);
 
         allow delete: if isValidId(userId) && isValidId(chatId) &&
-          (isOwner(userId) || isAdmin());
+          ((isOwner(userId) && isParentApproved(userId)) || isAdmin());
       }
 
       // Subcollection: Owner-Isolated Notification & Telegram Alert Settings
@@ -874,6 +1082,7 @@ service cloud.firestore {
             'telegramEnabled', 'telegramBotToken', 'telegramChatId', 'telegramWebhook',
             'tradeExecuted', 'stopLossTriggered', 'botErrorAlert', 'botStoppedAlert',
             'dailyPnLSummary', 'soundEnabled', 'priceMoveAlertEnabled', 'priceMoveThresholdPct',
+            'morningGreetingEnabled', 'lastMorningGreetingDate',
             'updatedAtIso', 'updatedAt'
           ]);
 

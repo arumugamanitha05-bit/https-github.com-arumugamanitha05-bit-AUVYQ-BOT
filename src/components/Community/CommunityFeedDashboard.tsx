@@ -35,6 +35,7 @@ import {
   toggleCommunityPostLikeInFirestore,
   uploadCommunityMediaFile,
 } from '../../services/communityFirestoreService';
+import { sanitizeSafeNavigationUrl } from '../../utils/safeUrl';
 
 interface CommunityFeedProps {
   language?: Language;
@@ -682,25 +683,31 @@ export const CommunityFeedDashboard: React.FC<CommunityFeedProps> = ({
                               <div className="text-[11px] text-slate-400">PDF · {formatSize(att.sizeBytes)}</div>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <a
-                              href={att.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-xs hover:bg-cyan-500/25"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                              <span>{language === 'ta' ? 'திற' : 'View'}</span>
-                            </a>
-                            <a
-                              href={`${att.url}?download=1`}
-                              download={att.name}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs hover:text-white"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>Save</span>
-                            </a>
-                          </div>
+                          {(() => {
+                            const safeUrl = sanitizeSafeNavigationUrl(att.url);
+                            if (!safeUrl) return null;
+                            return (
+                              <div className="flex items-center gap-2 shrink-0">
+                                <a
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-xs hover:bg-cyan-500/25"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span>{language === 'ta' ? 'திற' : 'View'}</span>
+                                </a>
+                                <a
+                                  href={`${safeUrl}?download=1`}
+                                  download={att.name}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs hover:text-white"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>Save</span>
+                                </a>
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })}

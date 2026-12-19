@@ -3,15 +3,23 @@ import assert from 'node:assert/strict';
 import {
   SPOT_FEE_RATE,
   addDec,
+  adjustWalletCash,
   bootstrapWalletAccount,
   calculateAssetUnrealizedPnl,
   calculateWalletEquitySummary,
   cancelBuyOrderReservation,
   cancelSellOrderReservation,
+  compactWalletLedgerForStorage,
   createWalletAccount,
   executeSpotBuy,
   executeSpotSell,
+  getWalletNetInvestedUsdt,
+  hasAppliedTransactionKey,
+  liquidateSpotHoldingsToUsdt,
   mulDec,
+  reconcileMissingSpotBuyFillEntries,
+  reconcileOrphanedWalletLocks,
+  reconcileSpotWalletWithOpenBots,
   reconcileWalletAccount,
   reserveBuyOrderCash,
   reserveSellOrderAsset,
@@ -659,4 +667,217 @@ test('Step 2 Req 10 & 16 & 17: Grid capital reservation limits, historical balan
   assert.equal(rec.status, 'RECONCILED');
   assert.equal(rec.isBalanced, true);
 });
+
+test('reconcileSpotWalletWithOpenBots restores missing Spot holdings & locked SELL qty from openPosition without changing cash', () => {
+  const wipedWallet = createWalletAccount('PAPER', 1000);
+  assert.equal(Object.keys(wipedWallet.holdings).length, 0);
+
+  const openSpotBot = makeBot('bot_grid_btc_01', 1000, {
+    openPosition: {
+      id: 'pos_btc_1',
+      botId: 'bot_grid_btc_01',
+      symbol: 'BTC/USDT',
+      baseAsset: 'BTC',
+      quoteAsset: 'USDT',
+      entryOrderId: 'ord_btc_1',
+      mode: 'PAPER',
+      quantity: 0.011353,
+      entryPrice: 43984,
+      entryTotal: 499.35,
+      entryFee: 0.5,
+      openedAt: '2026-12-06T06:26:09.146Z',
+    },
+    activeGridOrders: [
+      {
+        id: 'grid_sell_tp_1',
+        side: 'SELL',
+        type: 'LIMIT',
+        price: 45500,
+        amount: 0.011353,
+        total: 516.56,
+        status: 'OPEN',
+        createdAt: '2026-12-06T06:26:09.146Z',
+      },
+    ],
+  });
+
+  const reconciled = reconcileSpotWalletWithOpenBots(wipedWallet, [openSpotBot]);
+  assert.equal(reconciled.availableUsdt, 1000);
+  assert.equal(reconciled.holdings.BTC.totalQuantity, 0.011353);
+  assert.equal(reconciled.holdings.BTC.lockedQuantity, 0.011353);
+  assert.equal(reconciled.holdings.BTC.freeQuantity, 0);
+  assert.equal(reconciled.holdings.BTC.averageCostBasis, roundDec(499.35 / 0.011353, 8));
+
+  const summary = calculateWalletEquitySummary(reconciled, [{ ...baseTickerBtc, price: 45000 }]);
+  assert.equal(summary.spotMarketValue, roundDec(0.011353 * 45000, 8));
+  assert.equal(summary.totalEquity, roundDec(1000 + summary.spotMarketValue, 8));
+});
+
+test('getWalletNetInvestedUsdt & reconcileMissingSpotBuyFillEntries heal missing post-adjustment BUY cash deduction idempotently', () => {
+  const initialWallet = createWalletAccount('PAPER', 50000);
+  initialWallet.createdAt = '2026-12-01T00:00:00Z';
+  initialWallet.ledger[0].timestamp = '2026-12-01T00:00:00Z';
+  const adjusted = adjustWalletCash(initialWallet, {
+    amountDelta: -49000,
+    type: 'BALANCE_ADJUSTMENT',
+    note: 'Set Paper balance to $1,000',
+    now: new Date('2026-12-05T10:00:00Z'),
+  });
+  assert.equal(adjusted.ok, true);
+  assert.equal(getWalletNetInvestedUsdt(adjusted.wallet), 1000);
+
+  const openSpotBot = makeBot('bot_grid_btc_01', 500, {
+    openPosition: {
+      id: 'pos_btc_missing_1',
+      botId: 'bot_grid_btc_01',
+      symbol: 'BTC/USDT',
+      baseAsset: 'BTC',
+      quoteAsset: 'USDT',
+      entryOrderId: 'ord_btc_missing_1',
+      mode: 'PAPER',
+      quantity: 0.011353,
+      entryPrice: 43984.01,
+      entryTotal: 499.35,
+      entryFee: 0.5,
+      openedAt: '2026-12-06T06:26:09.146Z',
+    },
+  });
+
+  // 1. Missing BUY fill deducts 499.35 + 0.50 = 499.85 -> leaves 500.15 USDT & stays ledger balanced
+  const healed = reconcileMissingSpotBuyFillEntries(adjusted.wallet, [openSpotBot], []);
+  assert.equal(healed.availableUsdt, 500.15);
+  assert.equal(healed.totalCash, 500.15);
+  assert.equal(getWalletNetInvestedUsdt(healed), 1000);
+
+  const restored = reconcileSpotWalletWithOpenBots(healed, [openSpotBot]);
+  const check = reconcileWalletAccount({
+    wallet: restored,
+    tickers: [{ ...baseTickerBtc, price: 43984.01 }],
+    bots: [openSpotBot],
+    orders: [],
+  });
+  assert.equal(check.isBalanced, true);
+
+  // 2. Re-running is strictly idempotent
+  const healedAgain = reconcileMissingSpotBuyFillEntries(restored, [openSpotBot], []);
+  assert.equal(healedAgain.availableUsdt, 500.15);
+  assert.equal(healedAgain.ledger.length, restored.ledger.length);
+});
+
+test('Audit #8: Duplicate transaction protection persists via hash archive after appliedTransactionKeys compaction', () => {
+  let wallet = createWalletAccount('PAPER', 10000);
+  const firstBuy = executeSpotBuy(wallet, {
+    orderId: 'ord_ancient_1',
+    symbol: 'BTC/USDT',
+    price: 50000,
+    quantity: 0.01,
+    idempotencyKey: 'buy_fill:ord_ancient_1',
+    now: new Date('2026-12-01T00:00:00Z'),
+  });
+  assert.equal(firstBuy.ok, true);
+  wallet = firstBuy.wallet;
+
+  // Simulate 60 additional wallet adjustments so old key falls outside small maxIdempotencyKeys window
+  for (let i = 0; i < 60; i += 1) {
+    const dep = adjustWalletCash(wallet, {
+      amountDelta: 1,
+      idempotencyKey: `adj_spam_${i}`,
+      now: new Date(Date.parse('2026-12-01T00:01:00Z') + i * 1000),
+    });
+    assert.equal(dep.ok, true);
+    wallet = dep.wallet;
+  }
+
+  const compacted = compactWalletLedgerForStorage(wallet, 20, 15, 2500);
+  assert.equal(compacted.appliedTransactionKeys.includes('buy_fill:ord_ancient_1'), false);
+  assert.equal(hasAppliedTransactionKey(compacted, 'buy_fill:ord_ancient_1'), true);
+
+  // Attempting to replay ancient BUY fill must be blocked cleanly as duplicate!
+  const replayRes = executeSpotBuy(compacted, {
+    orderId: 'ord_ancient_1',
+    symbol: 'BTC/USDT',
+    price: 50000,
+    quantity: 0.01,
+    idempotencyKey: 'buy_fill:ord_ancient_1',
+    now: new Date('2026-12-02T00:00:00Z'),
+  });
+  assert.equal(replayRes.ok, false);
+  assert.equal(replayRes.duplicate, true);
+  assert.equal(replayRes.wallet.availableUsdt, compacted.availableUsdt);
+});
+
+test('reconcileOrphanedWalletLocks releases deleted-bot BUY reservations & unlocks unbacked SELL holdings, and liquidateSpotHoldingsToUsdt converts idle Spot holdings to USDT', () => {
+  let wallet = createWalletAccount('PAPER', 3000);
+
+  // 1. Buy 0.02 BTC @ $50,000 ($1,000 + fee) & lock 0.02 BTC on a SELL grid order
+  const buyFill = executeSpotBuy(wallet, {
+    orderId: 'ord_btc_idle_1',
+    botId: 'bot_deleted_1',
+    symbol: 'BTC/USDT',
+    price: 50000,
+    quantity: 0.02,
+  });
+  assert.equal(buyFill.ok, true);
+  wallet = buyFill.wallet;
+
+  const sellLock = reserveSellOrderAsset(wallet, {
+    orderId: 'ord_sell_orphan_1',
+    botId: 'bot_deleted_1',
+    symbol: 'BTC/USDT',
+    quantity: 0.02,
+  });
+  assert.equal(sellLock.ok, true);
+  wallet = sellLock.wallet;
+
+  // 2. Also reserve $500 USDT for a BUY grid order belonging to a deleted bot
+  const buyRes = reserveBuyOrderCash(wallet, {
+    orderId: 'ord_buy_orphan_1',
+    botId: 'bot_deleted_1',
+    symbol: 'ETH/USDT',
+    principal: 500,
+    requestedPrice: 2500,
+    remainingQuantity: 0.2,
+  });
+  assert.equal(buyRes.ok, true);
+  wallet = buyRes.wallet;
+  assert.ok(wallet.reservedUsdt > 500);
+  assert.equal(wallet.holdings.BTC.lockedQuantity, 0.02);
+
+  // 3. No bots remain running/present -> reconcileOrphanedWalletLocks frees reserved USDT & unlocks BTC
+  const orphanCleanup = reconcileOrphanedWalletLocks(wallet, [], {
+    releaseAllUnbackedReservations: true,
+  });
+  assert.equal(orphanCleanup.changed, true);
+  assert.ok(orphanCleanup.releasedReserveUsdt > 500);
+  assert.equal(orphanCleanup.unlockedAssetsCount, 1);
+  assert.equal(orphanCleanup.wallet.reservedUsdt, 0);
+  assert.equal(Object.keys(orphanCleanup.wallet.cashReservations).length, 0);
+  assert.equal(orphanCleanup.wallet.holdings.BTC.lockedQuantity, 0);
+  assert.equal(orphanCleanup.wallet.holdings.BTC.freeQuantity, 0.02);
+
+  // 4. Liquidate idle Spot BTC holding back to available USDT
+  const liq = liquidateSpotHoldingsToUsdt(orphanCleanup.wallet, {
+    tickers: [{ ...baseTickerBtc, price: 50000 }],
+  });
+  assert.equal(liq.changed, true);
+  assert.equal(liq.soldAssets.length, 1);
+  assert.equal(liq.soldAssets[0].asset, 'BTC');
+  assert.equal(liq.wallet.holdings.BTC?.totalQuantity ?? 0, 0);
+  assert.equal(liq.wallet.holdings.BTC?.freeQuantity ?? 0, 0);
+  assert.equal(liq.wallet.holdings.BTC?.lockedQuantity ?? 0, 0);
+  assert.ok(liq.wallet.availableUsdt > 2995);
+
+  const summaryAfterLiq = calculateWalletEquitySummary(liq.wallet, [{ ...baseTickerBtc, price: 50000 }]);
+  assert.equal(summaryAfterLiq.spotMarketValue, 0);
+  assert.equal(summaryAfterLiq.reservedUsdt, 0);
+
+  const recCheck = reconcileWalletAccount({
+    wallet: liq.wallet,
+    tickers: [{ ...baseTickerBtc, price: 50000 }],
+    bots: [],
+    orders: [],
+  });
+  assert.equal(recCheck.isBalanced, true);
+});
+
 

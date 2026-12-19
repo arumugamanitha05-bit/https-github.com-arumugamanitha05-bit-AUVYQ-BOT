@@ -30,6 +30,9 @@ import {
   BadgeCheck,
   Wallet,
   ArrowLeftRight,
+  Eye,
+  EyeOff,
+  Clock,
 } from 'lucide-react';
 import {
   UserProfile,
@@ -50,10 +53,13 @@ import {
 } from '../../types/trading';
 import {
   fetchRealExchangeAccount,
+  fetchServerOutboundIp,
   hasRealExchangeCredentials,
   maskApiKeyForDisplay,
 } from '../../services/exchangeExecutionService';
 import { playSoundAlert } from '../../services/soundAlerts';
+import { getOptionalFirebaseAuthHeaders } from '../../services/firebase';
+import { openSafeExternalUrl } from '../../utils/safeUrl';
 import {
   detectTelegramChatIds,
   formatTestTelegramMessage,
@@ -69,6 +75,7 @@ import {
   ServerRunnerStatusResponse,
   toggleServerAutoRunner,
 } from '../../services/serverRunnerClient';
+import { loadScannerSingleBotState } from '../../services/scannerSingleBotEngine';
 import { DailyLossCircuitBreakerCard } from '../Risk/DailyLossCircuitBreakerCard';
 import { DailyLossAnalysisCard } from '../Risk/DailyLossAnalysisCard';
 import { EmotionalFilterCard } from '../Risk/EmotionalFilterCard';
@@ -77,6 +84,8 @@ import { WalletTransferPanel } from './WalletTransferPanel';
 import { DEFAULT_PLATFORM_CONFIG } from '../../services/platformConfigService';
 import { PlatformProgramConfig } from '../../types/trading';
 import { Language, t } from '../../services/languageService';
+import { TIMEZONE_OPTIONS, getActiveTimeZone, normalizeUtcOffsetId, setActiveTimeZone } from '../../services/dateTimeService';
+import { computePortfolioEquityByMode, computeTodayPortfolioLossMetrics } from '../../services/botExecutionEngine';
 import { ProTradingSuiteModal } from '../Bots/ProTradingSuiteModal';
 
 interface SettingsDashboardProps {
@@ -223,22 +232,22 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
 
   const handleShareWhatsApp = () => {
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText + '\n\n' + inviteLink)}`;
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleShareTelegram = () => {
     const url = `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(shareText)}`;
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleShareFacebook = () => {
     const url = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteLink)}`;
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleShareTwitter = () => {
     const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(inviteLink)}`;
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleNativeShare = async () => {
@@ -339,6 +348,11 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
   const [telegramBotToken, setTelegramBotToken] = useState(profile.notifications.telegramBotToken || '');
   const [telegramChatId, setTelegramChatId] = useState(profile.notifications.telegramChatId || '');
   const [telegramTestStatus, setTelegramTestStatus] = useState<string | null>(null);
+  const [showSettingsTgToken, setShowSettingsTgToken] = useState(false);
+  const isSettingsTokenFocusedRef = React.useRef(false);
+  const isSettingsChatIdFocusedRef = React.useRef(false);
+  const hasDirtySettingsTokenRef = React.useRef(false);
+  const hasDirtySettingsChatIdRef = React.useRef(false);
   const [runnerStatus, setRunnerStatus] = useState<ServerRunnerStatusResponse | null>(null);
   const [isTogglingRunner, setIsTogglingRunner] = useState(false);
   const [showProSuiteModal, setShowProSuiteModal] = useState(false);
@@ -346,8 +360,12 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
   React.useEffect(() => {
     setNotifications(profile.notifications);
     setTelegramWebhook(profile.notifications.telegramWebhook || '');
-    setTelegramBotToken(profile.notifications.telegramBotToken || '');
-    setTelegramChatId(profile.notifications.telegramChatId || '');
+    if (!isSettingsTokenFocusedRef.current && !hasDirtySettingsTokenRef.current) {
+      setTelegramBotToken(profile.notifications.telegramBotToken || '');
+    }
+    if (!isSettingsChatIdFocusedRef.current && !hasDirtySettingsChatIdRef.current) {
+      setTelegramChatId(profile.notifications.telegramChatId || '');
+    }
   }, [profile.notifications]);
 
   const refreshRunnerStatus = React.useCallback(async () => {
@@ -414,6 +432,8 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
     const cleanCid = normalizeTelegramChatId(rawCid);
     if (cleanTok !== telegramBotToken) setTelegramBotToken(cleanTok);
     if (cleanCid !== telegramChatId) setTelegramChatId(cleanCid);
+    hasDirtySettingsTokenRef.current = false;
+    hasDirtySettingsChatIdRef.current = false;
     const nextEnabled = forceEnable ? true : notifications.telegramEnabled !== false;
     const prevTok = normalizeTelegramBotToken(profile.notifications?.telegramBotToken);
     const prevCid = normalizeTelegramChatId(profile.notifications?.telegramChatId);
@@ -484,14 +504,21 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
     playSoundAlert('win');
   };
 
+  const resolveEffectiveTelegramToken = () =>
+    normalizeTelegramBotToken(telegramBotToken) ||
+    normalizeTelegramBotToken(loadScannerSingleBotState(userAccount?.uid)?.telegramChannel?.botToken);
+
   const handleTestTelegramReal = async () => {
-    const check = validateTelegramCredentials(telegramBotToken, telegramChatId, language);
+    const check = validateTelegramCredentials(resolveEffectiveTelegramToken(), telegramChatId, language);
     if (!check.valid) {
       setTelegramTestStatus(`⚠️ ${check.error}`);
       playSoundAlert('loss');
       return;
     }
 
+    if (!normalizeTelegramBotToken(telegramBotToken)) {
+      setTelegramBotToken(check.token);
+    }
     // Always normalize & persist valid credentials immediately so automated alerts work right after test
     persistTelegramFields(check.token, check.chatId, true);
     setTelegramTestStatus(
@@ -525,6 +552,47 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
     }
   };
 
+  const handleTestMorningGreeting = async () => {
+    const check = validateTelegramCredentials(resolveEffectiveTelegramToken(), telegramChatId, language);
+    if (!check.valid) {
+      setTelegramTestStatus(`⚠️ ${check.error}`);
+      playSoundAlert('loss');
+      return;
+    }
+    if (!normalizeTelegramBotToken(telegramBotToken)) {
+      setTelegramBotToken(check.token);
+    }
+    persistTelegramFields(check.token, check.chatId, true);
+    setTelegramTestStatus(
+      language === 'ta' ? '☀️ காலை வாழ்த்து அனுப்பப்படுகிறது...' : '☀️ Sending morning greeting to Telegram...'
+    );
+    try {
+      const authHeaders = await getOptionalFirebaseAuthHeaders();
+      const res = await fetch('/api/telegram/send-morning-greeting', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          botToken: check.token,
+          chatId: check.chatId,
+          language,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to send morning greeting.');
+      }
+      setTelegramTestStatus(
+        language === 'ta'
+          ? '☀️ "Good morning AUVYQ trader" காலை வாழ்த்து வெற்றிகரமாக அனுப்பப்பட்டது!'
+          : '☀️ "Good morning AUVYQ trader" greeting sent successfully!'
+      );
+      playSoundAlert('win');
+    } catch (err: any) {
+      setTelegramTestStatus(`❌ ${err?.message || 'Failed to send morning greeting.'}`);
+      playSoundAlert('loss');
+    }
+  };
+
   // Exchange Keys State
   const [keysList, setKeysList] = useState<ExchangeKeyConfig[]>(exchangeKeys);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -543,6 +611,19 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
   const [isValidatingKey, setIsValidatingKey] = useState(false);
   const [keyValidationError, setKeyValidationError] = useState<string | null>(null);
   const [syncingKeyIndex, setSyncingKeyIndex] = useState<number | null>(null);
+  const [serverOutboundIp, setServerOutboundIp] = useState<string | null>(null);
+  const [copiedOutboundIp, setCopiedOutboundIp] = useState(false);
+
+  React.useEffect(() => {
+    if (!showAddModal) return;
+    let cancelled = false;
+    void fetchServerOutboundIp().then((ip) => {
+      if (!cancelled && ip) setServerOutboundIp(ip);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showAddModal]);
 
   const handleSaveProfileForm = (e: React.FormEvent) => {
     e.preventDefault();
@@ -854,20 +935,47 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
                 </div>
               </div>
 
-              {/* Language Preference */}
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">
-                  System Language / பயன்பாட்டு மொழி
-                </label>
-                <select
-                  value={profile.language || 'en'}
-                  onChange={(e) => onSaveProfile({ ...profile, language: e.target.value as 'en' | 'ta' | 'si' })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-emerald-400 font-bold focus:outline-none focus:border-emerald-500 font-mono"
-                >
-                  <option value="en">English (US Default)</option>
-                  <option value="ta">தமிழ் (Tamil)</option>
-                  <option value="si">සිංහල (Sinhala)</option>
-                </select>
+              {/* Language & Timezone Preferences */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                    System Language / பயன்பாட்டு மொழி
+                  </label>
+                  <select
+                    value={profile.language || 'en'}
+                    onChange={(e) => onSaveProfile({ ...profile, language: e.target.value as 'en' | 'ta' | 'si' })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-emerald-400 font-bold focus:outline-none focus:border-emerald-500 font-mono"
+                  >
+                    <option value="en">English (US Default)</option>
+                    <option value="ta">தமிழ் (Tamil)</option>
+                    <option value="si">සිංහල (Sinhala)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>UTC Time Offset / UTC நேர வித்தியாசம்</span>
+                  </label>
+                  <select
+                    value={normalizeUtcOffsetId(profile.timezone || getActiveTimeZone())}
+                    onChange={(e) => {
+                      const nextTz = setActiveTimeZone(e.target.value);
+                      onSaveProfile({ ...profile, timezone: nextTz });
+                      onNotify?.(`UTC Offset updated to ${nextTz}`);
+                    }}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-cyan-300 font-bold focus:outline-none focus:border-cyan-500 font-mono"
+                  >
+                    {TIMEZONE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[10px] font-mono text-slate-400 tabular-nums">
+                    Active Offset: <span className="text-cyan-300">{normalizeUtcOffsetId(profile.timezone || getActiveTimeZone())}</span>
+                  </p>
+                </div>
               </div>
 
 
@@ -1610,7 +1718,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
                   <span>Real Market Exchange API Key Manager</span>
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Connect <strong className="text-purple-300">Demo/Testnet</strong> API Keys &amp; Secrets for Demo Mode, or <strong className="text-amber-300">Live Mainnet</strong> Keys for Real Trading. Keys are client-encrypted with AES-256.
+                  Connect <strong className="text-purple-300">Demo/Testnet</strong> API Keys &amp; Secrets for Demo Mode, or <strong className="text-amber-300">Live Mainnet</strong> Keys for Real Trading. Always keep <strong className="text-rose-300">Withdrawals DISABLED</strong> and enable <strong className="text-emerald-300">IP Whitelisting</strong> on your exchange API key.
                 </p>
               </div>
 
@@ -1632,6 +1740,16 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
 
             {/* List of Connected Exchange Keys */}
             <div className="space-y-3 font-mono text-xs">
+              {keysList.length === 0 && (
+                <div className="p-5 bg-slate-950 border border-dashed border-slate-800 rounded-xl text-center space-y-1.5">
+                  <div className="text-sm font-sans font-semibold text-slate-200">
+                    No Exchange API Keys Connected
+                  </div>
+                  <p className="text-xs font-sans text-slate-400">
+                    Click <strong className="text-amber-300">Add Exchange API Key</strong> above to connect your real Binance or Bybit Demo Testnet / Live Mainnet credentials.
+                  </p>
+                </div>
+              )}
               {keysList.map((k, idx) => {
                 const isRealKey = hasRealExchangeCredentials({ ...k, isConnected: true });
                 return (
@@ -1742,7 +1860,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
               <div className="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 space-y-4 my-8">
                 <h3 className="text-base font-bold text-white">Connect Real Binance / Bybit API Key</h3>
 
-                <div className="p-2.5 bg-slate-950 border border-cyan-500/30 rounded-lg text-[11px] text-slate-300 space-y-1">
+                <div className="p-2.5 bg-slate-950 border border-cyan-500/30 rounded-lg text-[11px] text-slate-300 space-y-1.5">
                   <div>
                     <strong className="text-purple-300">Demo / Testnet:</strong>{' '}
                     Spot keys from <span className="font-mono text-cyan-300">testnet.binance.vision</span>, Futures keys from{' '}
@@ -1751,6 +1869,26 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
                   <div>
                     <strong className="text-amber-300">Safety:</strong> Enable Spot &amp; Futures Trading only — keep <strong>Withdrawals disabled</strong>.
                   </div>
+                  {serverOutboundIp && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+                      <span className="text-slate-400">
+                        Live Trusted IP:{' '}
+                        <strong className="font-mono text-emerald-300">{serverOutboundIp}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(serverOutboundIp);
+                          setCopiedOutboundIp(true);
+                          setTimeout(() => setCopiedOutboundIp(false), 1800);
+                        }}
+                        className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 hover:border-cyan-500/50 text-[10px] font-mono text-cyan-300 flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        {copiedOutboundIp ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedOutboundIp ? 'Copied' : 'Copy IP'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <form onSubmit={handleAddExchangeKey} className="space-y-3 font-mono text-xs">
@@ -1959,11 +2097,36 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
               <label className="block text-xs font-semibold text-slate-400 mb-1">Max Daily Portfolio Loss Limit (%)</label>
               <input
                 type="number"
+                min={0.5}
+                max={100}
+                step={0.5}
                 value={maxDailyLoss}
-                onChange={(e) => setMaxDailyLoss(parseFloat(e.target.value) || 5)}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  setMaxDailyLoss(Number.isFinite(val) && val > 0 ? Math.min(100, val) : 5);
+                }}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-red-400 font-mono focus:outline-none focus:border-red-500"
               />
-              <p className="text-[11px] text-slate-500 mt-1">Automatically pauses all bots if daily equity drops by this %.</p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Automatically pauses all bots if daily realized equity drops by this % (auto-renews daily at 00:00).
+              </p>
+              {(() => {
+                const eqMap = computePortfolioEquityByMode(profile, bots);
+                const metrics = computeTodayPortfolioLossMetrics({
+                  orders,
+                  equityByMode: eqMap,
+                  lastResetAtMs: profile.dailyLossProtection?.lastResetAtMs,
+                  timeZone: profile.timezone || getActiveTimeZone(),
+                });
+                const modeMetric = metrics.byMode[activeMode];
+                const limitPct = Math.max(0.5, maxDailyLoss || 5);
+                const isHit = modeMetric.lossPercent >= limitPct;
+                return (
+                  <p className={`text-[11px] font-mono mt-1 ${isHit ? 'text-red-400 font-bold' : 'text-cyan-400'}`}>
+                    {activeMode} Today: {modeMetric.lossPercent > 0 ? `-${modeMetric.lossPercent.toFixed(2)}%` : '0.00%'} / {limitPct}% max
+                  </p>
+                );
+              })()}
             </div>
 
             <div>
@@ -2232,9 +2395,12 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const newSecret = `auvyq_tv_${Math.random().toString(36).substring(2, 12)}_${Date.now().toString(36)}`;
+                      const bytes = new Uint8Array(16);
+                      window.crypto.getRandomValues(bytes);
+                      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+                      const newSecret = `auvyq_tv_${hex}`;
                       onSaveProfile({ ...profile, tradingViewWebhookSecret: newSecret });
-                      if (onNotify) onNotify('🔑 Generated new Webhook Secret Token!');
+                      if (onNotify) onNotify('🔑 Generated new strong Webhook Secret Token!');
                     }}
                     className="text-[10px] text-purple-400 hover:text-purple-300 underline"
                   >
@@ -2404,18 +2570,53 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-slate-400 mb-1">Telegram Bot API Token</label>
-                  <input
-                    type="password"
-                    placeholder="e.g. 782910382:AAH927183749... (from @BotFather)"
-                    value={telegramBotToken}
-                    onChange={(e) => setTelegramBotToken(e.target.value)}
-                    onBlur={() => {
-                      if (normalizeTelegramBotToken(telegramBotToken) && normalizeTelegramChatId(telegramChatId)) {
-                        persistTelegramFields(telegramBotToken, telegramChatId);
-                      }
-                    }}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white focus:outline-none focus:border-cyan-500"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showSettingsTgToken ? 'text' : 'password'}
+                      name="settings-telegram-bot-token"
+                      autoComplete="new-password"
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      data-lpignore="true"
+                      placeholder="e.g. 782910382:AAH927183749... (from @BotFather)"
+                      value={telegramBotToken}
+                      onFocus={() => {
+                        isSettingsTokenFocusedRef.current = true;
+                      }}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        hasDirtySettingsTokenRef.current = true;
+                        setTelegramBotToken(val);
+                        const normalized = normalizeTelegramBotToken(val);
+                        if (/^\d{5,}:[A-Za-z0-9_-]{15,}$/.test(normalized)) {
+                          persistTelegramFields(normalized, telegramChatId);
+                        }
+                      }}
+                      onBlur={() => {
+                        isSettingsTokenFocusedRef.current = false;
+                        const normalized = normalizeTelegramBotToken(telegramBotToken);
+                        if (normalized.includes(':')) {
+                          persistTelegramFields(normalized, telegramChatId);
+                        } else if (
+                          hasDirtySettingsTokenRef.current &&
+                          telegramBotToken.trim() === ''
+                        ) {
+                          persistTelegramFields('', telegramChatId);
+                        }
+                      }}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3 pr-10 py-3 text-white focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSettingsTgToken((v) => !v)}
+                      title={showSettingsTgToken ? 'Hide Bot Token' : 'Show Bot Token'}
+                      aria-label={showSettingsTgToken ? 'Hide Bot Token' : 'Show Bot Token'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-300 cursor-pointer"
+                    >
+                      {showSettingsTgToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
 
                 <div>
@@ -2432,14 +2633,22 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
                   </div>
                   <input
                     type="text"
-                    placeholder="e.g. 123456789 (or click Auto-Detect)"
                     value={telegramChatId}
-                    onChange={(e) => setTelegramChatId(e.target.value)}
+                    onFocus={() => {
+                      isSettingsChatIdFocusedRef.current = true;
+                    }}
+                    onChange={(e) => {
+                      hasDirtySettingsChatIdRef.current = true;
+                      setTelegramChatId(e.target.value);
+                    }}
                     onBlur={() => {
-                      if (normalizeTelegramBotToken(telegramBotToken) && normalizeTelegramChatId(telegramChatId)) {
-                        persistTelegramFields(telegramBotToken, telegramChatId);
+                      isSettingsChatIdFocusedRef.current = false;
+                      const normalizedCid = normalizeTelegramChatId(telegramChatId);
+                      if (normalizedCid || hasDirtySettingsChatIdRef.current) {
+                        persistTelegramFields(telegramBotToken, normalizedCid);
                       }
                     }}
+                    placeholder="e.g. 123456789 (or click Auto-Detect)"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white focus:outline-none focus:border-cyan-500"
                   />
                 </div>
@@ -2515,6 +2724,15 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
 
                 <button
                   type="button"
+                  onClick={handleTestMorningGreeting}
+                  className="px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 shadow cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Send Morning Greeting Now</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={(e) => handleSaveProfileForm(e as any)}
                   className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition-colors shadow cursor-pointer"
                 >
@@ -2574,6 +2792,14 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = ({
                   defaultOn: true,
                   label: 'Bot Error & API Alerts',
                   desc: 'Alert if exchange API latency or execution issue occurs',
+                },
+                {
+                  key: 'morningGreetingEnabled',
+                  defaultOn: true,
+                  label: language === 'ta' ? 'காலை வாழ்த்து அலர்ட் (☀️ "Good morning AUVYQ trader")' : 'Daily Morning Greeting ("Good morning AUVYQ trader")',
+                  desc: language === 'ta'
+                    ? 'ஒவ்வொரு நாளும் காலையில் நேர்மறையான எண்ணங்கள் மற்றும் வர்த்தக மந்திரத்துடன் காலை வாழ்த்து'
+                    : 'Automatic daily morning positive trading motivation message sent to your Telegram',
                 },
               ].map((n) => {
                 const currentVal = (notifications as Record<string, any>)[n.key];

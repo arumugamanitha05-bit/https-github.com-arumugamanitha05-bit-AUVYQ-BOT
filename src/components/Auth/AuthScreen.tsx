@@ -90,10 +90,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [activatingAutoPay, setActivatingAutoPay] = useState(false);
 
   useEffect(() => {
-    setErrorMsg(null);
+    setErrorMsg(firebaseUser ? null : accountError || null);
     setInfoMsg(null);
     setIsProviderDisabled(false);
-  }, [authTab, firebaseUser?.uid]);
+  }, [authTab, firebaseUser?.uid, accountError]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,7 +152,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       });
       setInfoMsg(
         autoPaidTxId.trim()
-          ? 'Auto-paid registration submitted! Please check your inbox to verify email and sign in.'
+          ? 'Registration and payment reference submitted for Admin verification. Please verify your email inbox first.'
           : 'Verification email sent! Please check your inbox and verify your email address.'
       );
     } catch (err) {
@@ -169,11 +169,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (!pendingAutoPayTxId.trim()) return;
     setActivatingAutoPay(true);
     setErrorMsg(null);
+    setInfoMsg(null);
     try {
       const updated = await submitAutoPayActivation(pendingAutoPayTxId);
+      setInfoMsg('Payment TxID saved. Super Admin will verify the payment on-chain and approve your account.');
+      setPendingAutoPayTxId('');
       onAccountSynced(updated);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Auto-pay activation failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Payment TxID submission failed.');
     } finally {
       setActivatingAutoPay(false);
     }
@@ -367,10 +370,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
         {renderTopHeader()}
         <main className="flex-1 flex items-center justify-center p-4">
-          <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
+          <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-4">
             <RefreshCw className="w-7 h-7 text-emerald-400 animate-spin mx-auto" />
-            <h2 className="text-sm font-bold text-white">Verifying Account Governance & Access...</h2>
-            <p className="text-xs text-slate-400 font-mono">{firebaseUser.email}</p>
+            <div className="space-y-1">
+              <h2 className="text-sm font-bold text-white">Verifying Account Governance & Access...</h2>
+              <p className="text-xs text-slate-400 font-mono">{firebaseUser.email}</p>
+            </div>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              {onRetrySync && (
+                <button
+                  type="button"
+                  onClick={onRetrySync}
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  Retry Sync
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => logoutAccount()}
+                className="px-3 py-1.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           </div>
         </main>
       </div>
@@ -575,17 +599,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <form onSubmit={handleAutoPayActivationSubmit} className="p-4 rounded-xl bg-slate-950 border border-emerald-500/40 space-y-3">
                 <div className="text-xs font-bold text-white flex items-center gap-1.5">
                   <Zap className="w-4 h-4 text-emerald-400" />
-                  <span>{language === 'ta' ? '⚡ உடனடி Auto-Pay மூலம் கணக்கை activate செய்யவும்' : '⚡ Instant Auto-Pay & Activate Account Now'}</span>
+                  <span>{language === 'ta' ? 'கட்டண Transaction Hash (TxID) சமர்ப்பிக்கவும்' : 'Submit Payment Transaction Hash (TxID)'}</span>
                 </div>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
                   {language === 'ta'
-                    ? 'உங்கள் USDT கட்டணத்தின் Transaction Hash (TxID)-ஐ கீழே உள்ளிட்டு உடனடியாக கணக்கை activate செய்யுங்கள்:'
-                    : 'Enter your USDT payment transaction hash/ID below to instantly activate and approve your trading terminal:'}
+                    ? 'உங்கள் USDT கட்டணத்தின் Transaction Hash (TxID)-ஐ சமர்ப்பியுங்கள். Super Admin சரிபார்த்தவுடன் உங்கள் கணக்கு Approve ஆகும்:'
+                    : 'Submit your USDT payment transaction hash/ID below for Super Admin verification and account approval:'}
                 </p>
+                {errorMsg && (
+                  <div className="p-2.5 rounded-lg bg-red-950/50 border border-red-800/70 text-red-200 text-[11px]">
+                    {errorMsg}
+                  </div>
+                )}
+                {infoMsg && (
+                  <div className="p-2.5 rounded-lg bg-emerald-950/50 border border-emerald-700/60 text-emerald-300 text-[11px]">
+                    {infoMsg}
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <input
                     type="text"
                     required
+                    minLength={6}
                     maxLength={100}
                     value={pendingAutoPayTxId}
                     onChange={(e) => setPendingAutoPayTxId(e.target.value)}
@@ -597,7 +632,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     disabled={activatingAutoPay}
                     className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-xs rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    {activatingAutoPay ? 'Activating...' : 'Activate Now'}
+                    {activatingAutoPay ? 'Submitting...' : 'Submit TxID'}
                   </button>
                 </div>
               </form>
@@ -758,9 +793,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
 
             {/* Feedback Messages */}
-            {errorMsg && (
+            {(errorMsg || (!firebaseUser && accountError)) && (
               <div className="p-3.5 rounded-xl bg-red-950/50 border border-red-800/70 text-red-200 text-xs space-y-1.5">
-                <div className="font-semibold">{errorMsg}</div>
+                <div className="font-semibold">{errorMsg || accountError}</div>
                 {isProviderDisabled && (
                   <div className="text-[11px] text-amber-300 font-mono pt-1 border-t border-red-900/60">
                     Setup Tip: Open Firebase Console → Authentication → Sign-in method → Enable Email/Password, OR click "Continue with Google" below (already active!).
@@ -967,7 +1002,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1">
-                    {language === 'ta' ? '🚀 Auto-Pay Transaction ID / Hash (உடனடி ஒப்புதலுக்கு)' : '🚀 Auto-Pay Transaction ID / Hash (Optional Instant Approval)'}
+                    {language === 'ta' ? 'Payment Transaction ID / Hash (விருப்பத்தேர்வு)' : 'Payment Transaction ID / Hash (Optional)'}
                   </label>
                   <input
                     type="text"
@@ -979,8 +1014,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   />
                   <p className="text-[10px] text-slate-500 mt-1">
                     {language === 'ta'
-                      ? 'கட்டணம் செலுத்திய Transaction ID-ஐ உள்ளிட்டால் கணக்கு உடனடியாக Approved ஆகும்.'
-                      : 'Providing a valid payment transaction hash instantly approves your registration without waiting for manual admin review.'}
+                      ? 'கட்டணம் செலுத்திய Transaction ID-ஐ உள்ளிட்டால் Super Admin சரிபார்ப்புக்குப் பிறகு கணக்கு Approve ஆகும்.'
+                      : 'Submitting a payment transaction hash attaches it to your profile for Super Admin verification.'}
                   </p>
                 </div>
 

@@ -7,7 +7,7 @@ import {
   Zap,
   RotateCcw,
 } from 'lucide-react';
-import { AiBotDraft, BotModel, CryptoTicker, Mode } from '../../types/trading';
+import { AiBotDraft, BotModel, CryptoTicker, Mode, Order } from '../../types/trading';
 import { Language } from '../../services/languageService';
 import {
   AcademyTutorMessage,
@@ -15,12 +15,15 @@ import {
   loadAcademyTutorMessages,
   saveAcademyTutorMessages,
 } from '../../services/academyStorageService';
+import { getOptionalFirebaseAuthHeaders } from '../../services/firebase';
+import { computeQuantAssistantTradeStats } from '../../services/quantAssistantLocal';
 
 interface AcademyTutorChatProps {
   language: Language;
   mode: Mode;
   tickers: CryptoTicker[];
   bots: BotModel[];
+  orders?: Order[];
   pendingPrompt?: string | null;
   onConsumePendingPrompt?: () => void;
   onDeploySetup?: (draft: AiBotDraft) => void;
@@ -52,6 +55,7 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
   mode,
   tickers,
   bots,
+  orders = [],
   pendingPrompt,
   onConsumePendingPrompt,
   onDeploySetup,
@@ -83,6 +87,14 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
     const trimmed = promptText.trim();
     if (!trimmed || isLoading) return;
 
+    const historyPayload = messages
+      .filter((m) => !m.isError)
+      .slice(-6)
+      .map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+
     const userMsg: AcademyTutorMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
@@ -98,24 +110,36 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
     const streamId = `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const controller = new AbortController();
     abortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 24000);
+    let timeoutId = window.setTimeout(() => controller.abort(), 24000);
+    const resetStreamWatchdog = (ms: number) => {
+      window.clearTimeout(timeoutId);
+      timeoutId = window.setTimeout(() => controller.abort(), ms);
+    };
+
+    const sortedBots = [...bots].sort((a, b) => {
+      const tDiff = Number(b.tradesExecuted || 0) - Number(a.tradesExecuted || 0);
+      if (tDiff !== 0) return tDiff;
+      if (a.status === 'RUNNING' && b.status !== 'RUNNING') return -1;
+      if (b.status === 'RUNNING' && a.status !== 'RUNNING') return 1;
+      return 0;
+    });
+    const tradeStats = computeQuantAssistantTradeStats({ bots, orders, mode });
 
     try {
+      const authHeaders = await getOptionalFirebaseAuthHeaders();
       const response = await fetch('/api/ai/assistant', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         signal: controller.signal,
         body: JSON.stringify({
           message: trimmed,
-          history: nextHistory.slice(-6).map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
+          history: historyPayload,
           language,
           stream: true,
           context: {
             mode,
             focusPair: tickers[0]?.symbol || 'BTC/USDT',
+            tradeStats,
             tickers: tickers.slice(0, 6).map((t) => ({
               symbol: t.symbol,
               price: t.price,
@@ -123,7 +147,7 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
               high24h: t.high24h,
               low24h: t.low24h,
             })),
-            bots: bots.slice(0, 6).map((b) => ({
+            bots: sortedBots.slice(0, 20).map((b) => ({
               id: b.id,
               name: b.name,
               pair: b.pair,
@@ -132,17 +156,28 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
               mode: b.mode,
               totalPnL: b.totalPnL,
               tradesExecuted: b.tradesExecuted,
+              winCount: b.winCount,
+              lossCount: b.lossCount,
             })),
           },
         }),
       });
 
-      window.clearTimeout(timeoutId);
-
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          throw new Error(
+            language === 'ta'
+              ? 'AI Tutor பயன்படுத்த மின்னஞ்சல் சரிபார்க்கப்பட்ட கணக்கில் உள்நுழையவும்.'
+              : language === 'si'
+              ? 'AI Tutor භාවිතා කිරීමට සත්‍යාපිත ගිණුමකින් පිවිසෙන්න.'
+              : 'Please sign in with a verified account to use the AI Tutor.'
+          );
+        }
         throw new Error(err.error || `Tutor request failed (${response.status})`);
       }
+
+      resetStreamWatchdog(20000);
 
       const contentType = response.headers.get('content-type') || '';
       if (contentType.includes('text/event-stream') && response.body) {
@@ -187,6 +222,7 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
+          resetStreamWatchdog(20000);
           buffer += decoder.decode(value, { stream: true });
           const frames = buffer.split('\n\n');
           buffer = frames.pop() || '';
@@ -253,7 +289,6 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
         ]);
       }
     } catch (err: any) {
-      window.clearTimeout(timeoutId);
       setIsLoading(false);
       setMessages((prev) => [
         ...prev,
@@ -273,6 +308,10 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
           isError: true,
         },
       ]);
+    } finally {
+      window.clearTimeout(timeoutId);
+      abortRef.current = null;
+      setIsLoading(false);
     }
   };
 
@@ -394,16 +433,17 @@ export const AcademyTutorChat: React.FC<AcademyTutorChatProps> = ({
                     <div className="mt-2">
                       <button
                         type="button"
+                        disabled={isLoading}
                         onClick={() => {
                           const lastUser = [...messages]
                             .reverse()
                             .find((m) => m.role === 'user');
                           if (lastUser) void sendPrompt(lastUser.content);
                         }}
-                        className="inline-flex items-center gap-1 text-xs font-mono font-bold text-cyan-300 hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-xs font-mono font-bold text-cyan-300 hover:underline cursor-pointer disabled:opacity-50"
                       >
                         <RotateCcw className="w-3 h-3" />
-                        <span>Retry</span>
+                        <span>{language === 'ta' ? 'மீண்டும் முயற்சி' : 'Retry'}</span>
                       </button>
                     </div>
                   )}

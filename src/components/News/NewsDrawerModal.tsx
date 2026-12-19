@@ -25,6 +25,7 @@ import {
 } from '../../types/trading';
 import { newsService } from '../../services/newsService';
 import { Language } from '../../services/languageService';
+import { sanitizeExternalHttpUrl } from '../../utils/safeUrl';
 
 export type NewsWireTab = 'CRYPTO' | 'FOREX' | 'CALENDAR';
 
@@ -149,6 +150,7 @@ export const NewsDrawerModal: React.FC<NewsDrawerModalProps> = ({
         const titleMatch =
           ev.title.toLowerCase().includes(q) ||
           (ev.titleTa && ev.titleTa.toLowerCase().includes(q)) ||
+          (ev.titleSi && ev.titleSi.toLowerCase().includes(q)) ||
           ev.country.toLowerCase().includes(q);
         if (!titleMatch) return false;
       }
@@ -688,9 +690,9 @@ export const NewsDrawerModal: React.FC<NewsDrawerModalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {item.url && (
+                    {sanitizeExternalHttpUrl(item.url) && (
                       <a
-                        href={item.url}
+                        href={sanitizeExternalHttpUrl(item.url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}

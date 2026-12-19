@@ -4,7 +4,7 @@ import { BotModel, BotConfig, CryptoTicker } from '../../types/trading';
 import { classifyTradeOutcome, calculateWinRate } from '../../services/botExecutionEngine';
 import { fetchLiveOrderBook } from '../../services/realMarketFeedService';
 import { BotLiquidityImpact, evaluateBotLiquidityImpact, TOP_OF_BOOK_THRESHOLD_PCT } from '../../services/liquidityDepthService';
-import { formatColomboDateTime, getBotLastActivityIso, getBotStartedAtIso, SRI_LANKA_LABEL } from '../../services/dateTimeService';
+import { formatColomboDateTime, getActiveTimeZoneLabel, getBotLastActivityIso, getBotStartedAtIso } from '../../services/dateTimeService';
 
 interface BotDetailDrawerProps {
   bot: BotModel | null;
@@ -171,7 +171,7 @@ export const BotDetailDrawer: React.FC<BotDetailDrawerProps> = ({
                     <span>Bot Lifecycle &amp; Timestamps</span>
                   </span>
                   <span className="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-[10px] text-cyan-300 font-semibold">
-                    {SRI_LANKA_LABEL}
+                    {getActiveTimeZoneLabel()}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

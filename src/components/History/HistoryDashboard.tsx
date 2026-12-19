@@ -13,14 +13,16 @@ import {
   Share2
 } from 'lucide-react';
 import { Order, BotModel, Mode, TradeOutcome, CryptoTicker } from '../../types/trading';
+import { ExternalTradeRecord } from '../../types/navigation';
 import { Language, t } from '../../services/languageService';
 import { downloadOrdersAsCSV } from '../../services/csvExport';
-import { formatColomboDateTime, SRI_LANKA_OFFSET_LABEL } from '../../services/dateTimeService';
+import { formatColomboDateTime, getTimeZoneOffsetLabel, getTimeZoneShortLabel } from '../../services/dateTimeService';
 import { classifyTradeOutcome, isSpotBotNeedsProfitOptimization, summarizeOrderCounts } from '../../services/botExecutionEngine';
 import { hasInvertedRiskReward, isFuturesBotNeedsProfitOptimization } from '../../services/futuresPaperEngine';
 import { extractOrderCalendarDateKey } from '../../services/botCalendarHeatmapService';
 import { BotCalendarHeatmapSection } from './BotCalendarHeatmapSection';
 import { PerformanceSnapshotsSection } from './PerformanceSnapshotsSection';
+import { MonthlyReportPanel } from './MonthlyReportView';
 
 interface HistoryDashboardProps {
   orders: Order[];
@@ -38,6 +40,8 @@ interface HistoryDashboardProps {
   marketScopeFilter?: 'ALL' | 'FUTURES' | 'SPOT';
   onChangeMarketScope?: (scope: 'ALL' | 'FUTURES' | 'SPOT') => void;
   onShowToast?: (msg: string) => void;
+  userId?: string | null;
+  externalTrades?: ExternalTradeRecord[];
 }
 
 export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
@@ -56,6 +60,8 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
   marketScopeFilter = 'ALL',
   onChangeMarketScope,
   onShowToast = () => {},
+  userId,
+  externalTrades = [],
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [sideFilter, setSideFilter] = useState<'ALL' | 'BUY' | 'SELL'>('ALL');
@@ -64,7 +70,7 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
   const [modeFilter, setModeFilter] = useState<'ALL' | Mode>('ALL');
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [historyView, setHistoryView] = useState<'orders' | 'snapshots'>('orders');
+  const [historyView, setHistoryView] = useState<'orders' | 'monthly' | 'snapshots'>('orders');
 
   const futuresBotIdSet = React.useMemo(
     () => new Set(bots.filter((b) => b.strategy === 'FUTURES_GRID').map((b) => b.id)),
@@ -277,8 +283,17 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
           )}
 
           <button
+            type="button"
+            onClick={() => setHistoryView('monthly')}
+            className="px-3.5 py-2.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 font-bold font-mono text-xs rounded-xl transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>{language === 'ta' ? 'Monthly Report (CSV)' : 'Monthly Report (CSV)'}</span>
+          </button>
+
+          <button
             onClick={handleDownloadCSV}
-            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold font-mono text-xs rounded-xl shadow-lg shadow-emerald-950/50 transition-all flex items-center gap-2 active:scale-95"
+            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold font-mono text-xs rounded-xl shadow-lg shadow-emerald-950/50 transition-all flex items-center gap-2 active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>{t('exportExcel', language)}</span>
@@ -291,7 +306,7 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
         <button
           type="button"
           onClick={() => setHistoryView('orders')}
-          className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+          className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             historyView === 'orders'
               ? 'bg-slate-800 text-white border border-slate-700'
               : 'text-slate-400 hover:text-white'
@@ -301,8 +316,19 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setHistoryView('monthly')}
+          className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            historyView === 'monthly'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          📊 {language === 'ta' ? 'Monthly Report · Bot / Trade / Signal-to-SL (CSV)' : 'Monthly Report · Bot / Trade / Signal-to-SL (CSV)'}
+        </button>
+        <button
+          type="button"
           onClick={() => setHistoryView('snapshots')}
-          className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+          className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             historyView === 'snapshots'
               ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
               : 'text-slate-400 hover:text-white'
@@ -312,7 +338,17 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
         </button>
       </div>
 
-      {historyView === 'snapshots' ? (
+      {historyView === 'monthly' ? (
+        <MonthlyReportPanel
+          bots={bots}
+          orders={orders}
+          tickers={tickers}
+          externalTrades={externalTrades}
+          userId={userId}
+          language={language}
+          onShowToast={onShowToast}
+        />
+      ) : historyView === 'snapshots' ? (
         <PerformanceSnapshotsSection
           language={language}
           mode={mode}
@@ -717,7 +753,7 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
                           </span>
                           <div className="flex items-center gap-1.5">
                             <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[9px] text-slate-400">
-                              SL · {SRI_LANKA_OFFSET_LABEL}
+                              {getTimeZoneShortLabel()} · {getTimeZoneOffsetLabel()}
                             </span>
                             {onDeleteOrder && (
                               <button
@@ -769,8 +805,8 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
                 <th className="py-2.5 px-2.5 text-right">Total</th>
                 <th className="py-2.5 px-2.5 text-center">Status</th>
                 <th className="py-2.5 px-2.5">{t('reasonLabel', language)}</th>
-                <th className="py-2.5 px-2.5 text-right">Entry (SL {SRI_LANKA_OFFSET_LABEL})</th>
-                <th className="py-2.5 px-2.5 text-right">Exit (SL {SRI_LANKA_OFFSET_LABEL})</th>
+                <th className="py-2.5 px-2.5 text-right">Entry ({getTimeZoneShortLabel()} {getTimeZoneOffsetLabel()})</th>
+                <th className="py-2.5 px-2.5 text-right">Exit ({getTimeZoneShortLabel()} {getTimeZoneOffsetLabel()})</th>
                 {onDeleteOrder && <th className="py-2.5 px-2 text-center">Del</th>}
               </tr>
             </thead>

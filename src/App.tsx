@@ -1,38 +1,40 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
 import { Sparkles } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { MarketOverview } from './components/Home/MarketOverview';
-import { QuickTradeModal } from './components/Home/QuickTradeModal';
-import { BotDashboard } from './components/Bots/BotDashboard';
-import { CreateBotModal } from './components/Bots/CreateBotModal';
-import { QuickBacktestModal } from './components/Bots/QuickBacktestModal';
-import { AutoSpotLauncherModal } from './components/Bots/AutoSpotLauncherModal';
-import { AutoFuturesLauncherModal } from './components/Bots/AutoFuturesLauncherModal';
 import { TradingViewBotPreset } from './components/Home/TradingViewChart';
-import { DemoApiDashboard } from './components/DemoAPI/DemoApiDashboard';
-import { HistoryDashboard } from './components/History/HistoryDashboard';
-import { EducationDashboard } from './components/Education/EducationDashboard';
-import { SettingsDashboard } from './components/Settings/SettingsDashboard';
-import { ProTradingSuiteModal } from './components/Bots/ProTradingSuiteModal';
-import { GeminiCopilotModal } from './components/AI/GeminiCopilotModal';
-import { AiAssistantLaunchView } from './components/AI/AiAssistantLaunchView';
 import { Sidebar } from './components/Sidebar';
-import { WalletDashboard } from './components/Wallet/WalletDashboard';
-import { Mt5BotWorkspace } from './components/Platforms/Mt5BotWorkspace';
-import { BinaryBotWorkspace } from './components/Platforms/BinaryBotWorkspace';
-import { ProfitDashboard } from './components/Profit/ProfitDashboard';
-import { StrategyEffectivenessDashboard } from './components/Bots/StrategyEffectivenessDashboard';
-import { CoinScannerSingleBotWorkspace } from './components/ScannerBot/CoinScannerSingleBotWorkspace';
-import { HelpSupportDashboard } from './components/Support/HelpSupportDashboard';
-import { AddPairModal } from './components/Home/AddPairModal';
-import { NewsDetailModal } from './components/News/NewsDetailModal';
-import { NewsDrawerModal } from './components/News/NewsDrawerModal';
-import { ReferralDashboardModal } from './components/Referral/ReferralDashboardModal';
-import { CommunityFeedDashboard } from './components/Community/CommunityFeedDashboard';
-import { SuperAdminPanel } from './components/Admin/SuperAdminPanel';
-import { TournamentHub } from './components/Tournaments/TournamentHub';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { lazyWithRetry } from './utils/lazyWithRetry';
+
+const QuickTradeModal = lazyWithRetry(() => import('./components/Home/QuickTradeModal').then((m) => ({ default: m.QuickTradeModal })), 'QuickTradeModal');
+const BotDashboard = lazyWithRetry(() => import('./components/Bots/BotDashboard').then((m) => ({ default: m.BotDashboard })), 'BotDashboard');
+const CreateBotModal = lazyWithRetry(() => import('./components/Bots/CreateBotModal').then((m) => ({ default: m.CreateBotModal })), 'CreateBotModal');
+const QuickBacktestModal = lazyWithRetry(() => import('./components/Bots/QuickBacktestModal').then((m) => ({ default: m.QuickBacktestModal })), 'QuickBacktestModal');
+const AutoSpotLauncherModal = lazyWithRetry(() => import('./components/Bots/AutoSpotLauncherModal').then((m) => ({ default: m.AutoSpotLauncherModal })), 'AutoSpotLauncherModal');
+const AutoFuturesLauncherModal = lazyWithRetry(() => import('./components/Bots/AutoFuturesLauncherModal').then((m) => ({ default: m.AutoFuturesLauncherModal })), 'AutoFuturesLauncherModal');
+const DemoApiDashboard = lazyWithRetry(() => import('./components/DemoAPI/DemoApiDashboard').then((m) => ({ default: m.DemoApiDashboard })), 'DemoApiDashboard');
+const HistoryDashboard = lazyWithRetry(() => import('./components/History/HistoryDashboard').then((m) => ({ default: m.HistoryDashboard })), 'HistoryDashboard');
+const EducationDashboard = lazyWithRetry(() => import('./components/Education/EducationDashboard').then((m) => ({ default: m.EducationDashboard })), 'EducationDashboard');
+const SettingsDashboard = lazyWithRetry(() => import('./components/Settings/SettingsDashboard').then((m) => ({ default: m.SettingsDashboard })), 'SettingsDashboard');
+const ProTradingSuiteModal = lazyWithRetry(() => import('./components/Bots/ProTradingSuiteModal').then((m) => ({ default: m.ProTradingSuiteModal })), 'ProTradingSuiteModal');
+const GeminiCopilotModal = lazyWithRetry(() => import('./components/AI/GeminiCopilotModal').then((m) => ({ default: m.GeminiCopilotModal })), 'GeminiCopilotModal');
+const AiAssistantLaunchView = lazyWithRetry(() => import('./components/AI/AiAssistantLaunchView').then((m) => ({ default: m.AiAssistantLaunchView })), 'AiAssistantLaunchView');
+const WalletDashboard = lazyWithRetry(() => import('./components/Wallet/WalletDashboard').then((m) => ({ default: m.WalletDashboard })), 'WalletDashboard');
+const Mt5BotWorkspace = lazyWithRetry(() => import('./components/Platforms/Mt5BotWorkspace').then((m) => ({ default: m.Mt5BotWorkspace })), 'Mt5BotWorkspace');
+const BinaryBotWorkspace = lazyWithRetry(() => import('./components/Platforms/BinaryBotWorkspace').then((m) => ({ default: m.BinaryBotWorkspace })), 'BinaryBotWorkspace');
+const ProfitDashboard = lazyWithRetry(() => import('./components/Profit/ProfitDashboard').then((m) => ({ default: m.ProfitDashboard })), 'ProfitDashboard');
+const StrategyEffectivenessDashboard = lazyWithRetry(() => import('./components/Bots/StrategyEffectivenessDashboard').then((m) => ({ default: m.StrategyEffectivenessDashboard })), 'StrategyEffectivenessDashboard');
+const CoinScannerSingleBotWorkspace = lazyWithRetry(() => import('./components/ScannerBot/CoinScannerSingleBotWorkspace').then((m) => ({ default: m.CoinScannerSingleBotWorkspace })), 'CoinScannerSingleBotWorkspace');
+const HelpSupportDashboard = lazyWithRetry(() => import('./components/Support/HelpSupportDashboard').then((m) => ({ default: m.HelpSupportDashboard })), 'HelpSupportDashboard');
+const AddPairModal = lazyWithRetry(() => import('./components/Home/AddPairModal').then((m) => ({ default: m.AddPairModal })), 'AddPairModal');
+const NewsDetailModal = lazyWithRetry(() => import('./components/News/NewsDetailModal').then((m) => ({ default: m.NewsDetailModal })), 'NewsDetailModal');
+const NewsDrawerModal = lazyWithRetry(() => import('./components/News/NewsDrawerModal').then((m) => ({ default: m.NewsDrawerModal })), 'NewsDrawerModal');
+const ReferralDashboardModal = lazyWithRetry(() => import('./components/Referral/ReferralDashboardModal').then((m) => ({ default: m.ReferralDashboardModal })), 'ReferralDashboardModal');
+const CommunityFeedDashboard = lazyWithRetry(() => import('./components/Community/CommunityFeedDashboard').then((m) => ({ default: m.CommunityFeedDashboard })), 'CommunityFeedDashboard');
+const SuperAdminPanel = lazyWithRetry(() => import('./components/Admin/SuperAdminPanel').then((m) => ({ default: m.SuperAdminPanel })), 'SuperAdminPanel');
+const TournamentHub = lazyWithRetry(() => import('./components/Tournaments/TournamentHub').then((m) => ({ default: m.TournamentHub })), 'TournamentHub');
 import {
   BotSubMode,
   ExternalPlatformId,
@@ -102,10 +104,15 @@ import {
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from './services/firebase';
 import {
+  DUPLICATE_EMAIL_ERROR_CODE,
+  DuplicateEmailRegistrationError,
   ensureUserDocument,
+  getCachedVerifiedUserAccount,
+  reconcileLegacyEmailLocks,
   subscribeToCurrentUser,
   subscribeToAllUsers,
   subscribeToAuditLogs,
+  subscribeToEmailLocks,
   subscribeToMyReferrals,
   logoutAccount,
   syncApprovedUserBalances,
@@ -116,9 +123,11 @@ import {
 } from './services/walletService';
 import {
   createTradingSyncTracker,
+  deleteAllTradingBotsFromFirestore,
   deleteRegularTradingOrdersFromFirestore,
   deleteSingleTradingOrderFromFirestore,
   deleteTradingBotFromFirestore,
+  deleteTradingBotsBatchFromFirestore,
   isOrderClearedByCutoff,
   IsolatedTestWalletFirestoreDoc,
   mergeBotsById,
@@ -137,11 +146,12 @@ import {
   TradingSyncTracker,
 } from './services/tradingFirestoreService';
 import {
+  deleteBotsOnServerRunner,
   fetchServerAutoRunnerState,
   ServerRunnerClientState,
   syncServerAutoRunner,
 } from './services/serverRunnerClient';
-import { formatColomboTime, toUtcIso } from './services/dateTimeService';
+import { formatColomboTime, getActiveTimeZone, setActiveTimeZone, toUtcIso } from './services/dateTimeService';
 import {
   incrementSharedStrategyCopyCountInFirestore,
   publishSharedStrategyToFirestore,
@@ -188,7 +198,14 @@ import {
   calculateWalletEquitySummary,
   cancelBuyOrderReservation,
   cancelSellOrderReservation,
+  executeSpotBuy,
+  executeSpotSell,
   formatCurrency,
+  getWalletNetInvestedUsdt,
+  liquidateSpotHoldingsToUsdt,
+  reconcileMissingSpotBuyFillEntries,
+  reconcileOrphanedWalletLocks,
+  reconcileSpotWalletWithOpenBots,
   reserveBuyOrderCash,
   reserveSellOrderAsset,
   roundDec,
@@ -209,6 +226,7 @@ import {
 } from './services/futuresAutoScanner';
 import {
   DEFAULT_FUTURES_PAPER_BALANCE,
+  calculateFuturesPaperAccountSummary,
   calculateFuturesTargetPrices,
   checkFuturesPaperEligibility,
   enforceFuturesConfigSafety,
@@ -216,6 +234,7 @@ import {
   executeQuickExitForFuturesBot,
   isFuturesMultiTpActive,
   optimizeFuturesBotsForProfit,
+  reconcileFuturesPaperPortfolio,
   repairBotsRiskRewardList,
 } from './services/futuresPaperEngine';
 import {
@@ -231,19 +250,26 @@ import {
   detectSignificantPriceMoves,
   formatBinarySettlementTelegramMessage,
   formatBotStoppedTelegramMessage,
+  formatMorningGreetingTelegramMessage,
   formatPriceMoveTelegramMessage,
   formatTradeTelegramMessage,
+  getMorningScheduleState,
   isTelegramConfigured,
   normalizeTelegramBotToken,
   normalizeTelegramChatId,
   sendTelegramAlert,
   shouldDispatchTelegramEvent,
+  shouldSendMorningGreetingNow,
+  shouldSendPreSignalMorningGreeting,
 } from './services/telegramService';
 import {
   assessMarketPanicState,
   buildPanicGuardedBotForTick,
+  isPanicPausedBot,
   normalizeEmotionalFilterConfig,
+  shouldAutoResumePanicPausedBot,
 } from './services/emotionalFilterService';
+import { loadScannerSingleBotState } from './services/scannerSingleBotEngine';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -251,7 +277,10 @@ export default function App() {
   const [userAccount, setUserAccount] = useState<FirebaseUserAccount | null>(null);
   const [accountLoading, setAccountLoading] = useState(true);
   const [accountError, setAccountError] = useState<string | null>(null);
+  const preserveAccountErrorRef = useRef<string | null>(null);
+  const reconciledEmailLocksSignatureRef = useRef<string>('');
   const [adminUsers, setAdminUsers] = useState<FirebaseUserAccount[]>([]);
+  const [emailLocks, setEmailLocks] = useState<import('./types/trading').EmailRegistrationLockRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRecord[]>([]);
   const [wallets, setWallets] = useState<PaymentWalletMethod[]>([]);
   const [transfers, setTransfers] = useState<ExchangeTransferRecord[]>([]);
@@ -295,9 +324,11 @@ export default function App() {
   // Persistence State
   const [profile, setProfile] = useState<UserProfile>(() => storage.getProfile());
   const [bots, setBots] = useState<BotModel[]>(() => {
-    const loaded = storage.getBots();
+    const deletedBotIds = storage.getDeletedBotIds();
+    const rawLoaded = storage.getBots();
+    const loaded = rawLoaded.filter((b) => !deletedBotIds.has(b.id));
     const { bots: repaired, repairedCount } = repairBotsRiskRewardList(loaded);
-    if (repairedCount > 0) {
+    if (repairedCount > 0 || loaded.length !== rawLoaded.length) {
       storage.saveBots(repaired);
     }
     return repaired;
@@ -309,6 +340,112 @@ export default function App() {
       .getOrders()
       .filter((o) => !deletedIds.has(o.id) && !isOrderClearedByCutoff(o, clearedMap));
   });
+
+  // One-time startup reconciliation of cached Paper Futures duplicates, missing Spot BUY deductions, timezone, & new-day loss reset
+  useEffect(() => {
+    const curProf = profileRef.current;
+    const activeTz = setActiveTimeZone(curProf.timezone);
+    const futRec = reconcileFuturesPaperPortfolio({
+      bots: botsRef.current,
+      orders: ordersRef.current,
+      profile: curProf,
+    });
+    if (futRec.removedDuplicateOrderIds.length > 0) {
+      futRec.removedDuplicateOrderIds.forEach((id) => locallyDeletedOrderIdsRef.current.add(id));
+      storage.addDeletedOrderIds(futRec.removedDuplicateOrderIds, firebaseUser?.uid);
+    }
+    const cbStartupRec = reconcileDailyLossCircuitBreaker({
+      bots: futRec.bots,
+      protection: curProf.dailyLossProtection,
+      orders: futRec.orders,
+      fallbackMode: modeRef.current,
+      timeZone: activeTz,
+      profile: curProf,
+    });
+    const baseBots = cbStartupRec.bots;
+    const baseOrders = futRec.orders;
+    if (futRec.changed || cbStartupRec.botsChanged) {
+      botsRef.current = baseBots;
+      setBots(baseBots);
+      storage.saveBots(baseBots);
+    }
+    if (futRec.changed) {
+      ordersRef.current = baseOrders;
+      setOrders(baseOrders);
+      storage.saveOrders(baseOrders);
+    }
+    const updatedProfBase: UserProfile = {
+      ...curProf,
+      timezone: activeTz,
+      dailyLossProtection: cbStartupRec.protection,
+      futuresPaperBalance: futRec.futuresPaperBalance,
+      futuresPaperInitialBalance: futRec.futuresPaperInitialBalance,
+    };
+    const nextDemoWallets = { ...(updatedProfBase.wallets || {}) };
+    const nextDemoHoldings = { ...(updatedProfBase.spotHoldings || {}) };
+    let dummyCleaned = false;
+    const currentStoredKeys = storage.getExchangeKeys();
+    const hasRealDemoKey = currentStoredKeys.some(
+      (k) => hasRealExchangeCredentials(k) && k.isTestnet
+    );
+    const hasRealLiveKey = currentStoredKeys.some(
+      (k) => hasRealExchangeCredentials(k) && !k.isTestnet
+    );
+    const hasDemoActivity =
+      baseBots.some((b) => b.mode === 'DEMO') ||
+      baseOrders.some((o) => o.mode === 'DEMO');
+    const hasLiveActivity =
+      baseBots.some((b) => b.mode === 'LIVE') ||
+      baseOrders.some((o) => o.mode === 'LIVE');
+
+    if (!hasRealDemoKey && !hasDemoActivity && (updatedProfBase.demoBalance === 32450.2 || updatedProfBase.demoBalance === 50000 || nextDemoWallets.DEMO || nextDemoHoldings.DEMO)) {
+      updatedProfBase.demoBalance = 0;
+      delete nextDemoWallets.DEMO;
+      delete nextDemoHoldings.DEMO;
+      dummyCleaned = true;
+    }
+    if (!hasRealLiveKey && !hasLiveActivity && (updatedProfBase.liveBalance === 12500 || updatedProfBase.liveBalance === 50000 || nextDemoWallets.LIVE || nextDemoHoldings.LIVE)) {
+      updatedProfBase.liveBalance = 0;
+      delete nextDemoWallets.LIVE;
+      delete nextDemoHoldings.LIVE;
+      dummyCleaned = true;
+    }
+    const dummyCleanupKey = 'auvyq_demo_live_dummy_cleaned_v2';
+    if (typeof localStorage !== 'undefined' && !localStorage.getItem(dummyCleanupKey)) {
+      storage.saveExchangeKeys(currentStoredKeys);
+      storage.saveDemoApiKeys(storage.getDemoApiKeys());
+      localStorage.setItem(dummyCleanupKey, '1');
+    }
+
+    const prevW = nextDemoWallets.PAPER;
+    const rawSpotWallet = ensureModeWallet(updatedProfBase, 'PAPER', baseBots, baseOrders);
+    const orphanRec = reconcileOrphanedWalletLocks(rawSpotWallet, baseBots, {
+      releaseAllUnbackedReservations: true,
+    });
+    const recSpotWallet = orphanRec.wallet;
+    const spotChanged =
+      !prevW ||
+      orphanRec.changed ||
+      Math.abs((prevW.availableUsdt ?? 0) - recSpotWallet.availableUsdt) > 0.009 ||
+      (recSpotWallet.ledger?.length || 0) !== (prevW.ledger?.length || 0);
+    if (futRec.changed || spotChanged || cbStartupRec.protectionChanged || curProf.timezone !== activeTz || dummyCleaned) {
+      const nextProf: UserProfile = {
+        ...updatedProfBase,
+        paperBalance: roundDec(recSpotWallet.availableUsdt, 2),
+        wallets: {
+          ...nextDemoWallets,
+          PAPER: recSpotWallet,
+        },
+        spotHoldings: {
+          ...nextDemoHoldings,
+          PAPER: recSpotWallet.holdings,
+        },
+      };
+      profileRef.current = nextProf;
+      setProfile(nextProf);
+      storage.saveProfile(nextProf);
+    }
+  }, []);
   const [testWalletState, setTestWalletState] = useState<IsolatedTestWalletState>(() =>
     loadOrCreateIsolatedTestWallet()
   );
@@ -330,6 +467,7 @@ export default function App() {
   const modeRef = useRef<Mode>(mode);
   const autoTradeRef = useRef<boolean>(isAutoTradeEnabled);
   const exchangeKeysRef = useRef<ExchangeKeyConfig[]>(exchangeKeys);
+  const explicitlyClearedExchangeKeysRef = useRef<boolean>(false);
   const pendingExchangeBotIdsRef = useRef<Set<string>>(new Set());
   const liveTickerInFlightRef = useRef<boolean>(false);
   const lastTickerPersistAtRef = useRef<number>(0);
@@ -337,14 +475,101 @@ export default function App() {
   const chartAnalysisInFlightRef = useRef<Set<string>>(new Set());
   const orderBooksBySymbolRef = useRef<Map<string, OrderBookSnapshot>>(new Map());
   const bookTickersBySymbolRef = useRef<Map<string, BookTickerQuote>>(new Map());
+  const futuresFundingRatesRef = useRef<Map<string, number>>(new Map());
+  const lastFundingRatesFetchAtRef = useRef<number>(0);
   const [telegramAlertLog, setTelegramAlertLog] = useState<TelegramAlertLogEntry[]>([]);
   const priceAlertBaselinesRef = useRef<Map<string, number>>(new Map());
   const priceAlertLastSentRef = useRef<Map<string, number>>(new Map());
   const sentTelegramKeysRef = useRef<Set<string>>(new Set());
+  const morningGreetingPromiseRef = useRef<Promise<void> | null>(null);
   const lastTelegramErrorToastAtRef = useRef<number>(0);
 
   const recordTelegramLogEntry = (entry: TelegramAlertLogEntry) => {
     setTelegramAlertLog((prev) => [entry, ...prev].slice(0, 20));
+  };
+
+  const dispatchMorningGreetingIfDue = async (preSignalMode: boolean): Promise<void> => {
+    if (morningGreetingPromiseRef.current) {
+      await morningGreetingPromiseRef.current;
+      return;
+    }
+    const curProf = profileRef.current;
+    const notifs = curProf?.notifications;
+    if (!notifs || notifs.telegramEnabled === false || notifs.morningGreetingEnabled === false) return;
+    const scannerTokenFallback = normalizeTelegramBotToken(
+      loadScannerSingleBotState(firebaseUser?.uid)?.telegramChannel?.botToken
+    );
+    const token = normalizeTelegramBotToken(notifs?.telegramBotToken) || scannerTokenFallback;
+    const chatId = normalizeTelegramChatId(notifs?.telegramChatId);
+    if (!token || !chatId) return;
+
+    const schedule = getMorningScheduleState(Date.now());
+    const lockKey = `morning_${schedule.dateKey}`;
+    if (sentTelegramKeysRef.current.has(lockKey)) return;
+
+    const isDue = preSignalMode
+      ? shouldSendPreSignalMorningGreeting(
+          notifs?.morningGreetingEnabled,
+          notifs?.lastMorningGreetingDate,
+          schedule.dateKey,
+          schedule.isPreNoon
+        )
+      : shouldSendMorningGreetingNow(
+          {
+            ...notifs,
+            telegramBotToken: token,
+            telegramChatId: chatId,
+          },
+          schedule.dateKey,
+          schedule.isMorningWindow
+        );
+
+    if (!isDue) return;
+
+    sentTelegramKeysRef.current.add(lockKey);
+
+    const htmlMsg = formatMorningGreetingTelegramMessage(curProf.language || 'en');
+    const task = (async () => {
+      try {
+        const res = await sendTelegramAlert({
+          botToken: token,
+          chatId,
+          message: htmlMsg,
+        });
+        if (!res.success) {
+          sentTelegramKeysRef.current.delete(lockKey);
+        } else {
+          const latestProf = profileRef.current;
+          if (latestProf?.notifications?.lastMorningGreetingDate !== schedule.dateKey) {
+            const updatedProfile: UserProfile = {
+              ...latestProf,
+              notifications: {
+                ...latestProf.notifications,
+                lastMorningGreetingDate: schedule.dateKey,
+              },
+            };
+            profileRef.current = updatedProfile;
+            handleSaveProfile(updatedProfile);
+          }
+          if (preSignalMode) {
+            await new Promise((r) => window.setTimeout(r, 350));
+          }
+        }
+        recordTelegramLogEntry({
+          id: `tg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: new Date().toLocaleTimeString(),
+          eventType: 'MORNING_GREETING',
+          subject: 'Daily Morning Greeting',
+          status: res.success ? 'SENT' : 'FAILED',
+          detail: res.success ? 'Delivered to Telegram' : res.error,
+        });
+      } finally {
+        morningGreetingPromiseRef.current = null;
+      }
+    })();
+
+    morningGreetingPromiseRef.current = task;
+    await task;
   };
 
   const dispatchRealtimeTelegramAlert = (
@@ -367,11 +592,16 @@ export default function App() {
     const chatId = normalizeTelegramChatId(notifs?.telegramChatId);
     if (!token || !chatId) return;
 
-    void sendTelegramAlert({
-      botToken: token,
-      chatId,
-      message: htmlMessage,
-    }).then((res) => {
+    void (async () => {
+      if (eventType !== 'MORNING_GREETING' && eventType !== 'ERROR') {
+        await dispatchMorningGreetingIfDue(true);
+      }
+
+      const res = await sendTelegramAlert({
+        botToken: token,
+        chatId,
+        message: htmlMessage,
+      });
       if (!res.success && dedupeKey) {
         sentTelegramKeysRef.current.delete(dedupeKey);
       }
@@ -390,7 +620,7 @@ export default function App() {
         status: res.success ? 'SENT' : 'FAILED',
         detail: res.success ? 'Delivered to Telegram' : res.error,
       });
-    });
+    })();
   };
 
   useEffect(() => { botsRef.current = bots; }, [bots]);
@@ -406,7 +636,7 @@ export default function App() {
   useEffect(() => { approvedRef.current = isAccountApproved; }, [isAccountApproved]);
 
   const tradingSyncTrackerRef = useRef<TradingSyncTracker>(createTradingSyncTracker());
-  const locallyDeletedBotIdsRef = useRef<Set<string>>(new Set());
+  const locallyDeletedBotIdsRef = useRef<Set<string>>(storage.getDeletedBotIds());
   const locallyDeletedOrderIdsRef = useRef<Set<string>>(storage.getDeletedOrderIds());
   const historyClearedAtRef = useRef<Partial<Record<'ALL' | Mode, number>>>(storage.getHistoryClearedMap());
   const cloudTestWalletDocRef = useRef<IsolatedTestWalletFirestoreDoc | null>(null);
@@ -414,6 +644,9 @@ export default function App() {
   const knownServerRevisionRef = useRef<number>(0);
   const cachedIdTokenRef = useRef<string | null>(null);
   const serverPullInFlightRef = useRef<boolean>(false);
+  const initialServerPullCompletedRef = useRef<boolean>(false);
+  const hasExplicitLocalBotsRef = useRef<boolean>(storage.hasExplicitBotsState());
+  const hadCloudBotsThisSessionRef = useRef<boolean>(false);
 
   const findExchangeKeyForExecution = (
     keys: ExchangeKeyConfig[],
@@ -446,7 +679,26 @@ export default function App() {
   // Firebase Auth & Account Lifecycle Listener
   useEffect(() => {
     let unsubUserDoc: (() => void) | null = null;
+    let accountLoadingFailsafe: ReturnType<typeof setTimeout> | null = null;
+    let authSettled = false;
+    const authInitFailsafe = setTimeout(() => {
+      if (!authSettled) {
+        setAuthReady(true);
+        setAccountLoading(false);
+      }
+    }, 2500);
+
+    const clearAccountLoadingFailsafe = () => {
+      if (accountLoadingFailsafe) {
+        clearTimeout(accountLoadingFailsafe);
+        accountLoadingFailsafe = null;
+      }
+    };
+
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
+      authSettled = true;
+      clearTimeout(authInitFailsafe);
+      clearAccountLoadingFailsafe();
       if (unsubUserDoc) {
         unsubUserDoc();
         unsubUserDoc = null;
@@ -457,8 +709,15 @@ export default function App() {
 
       if (!fbUser) {
         setUserAccount(null);
-        setAccountError(null);
+        if (preserveAccountErrorRef.current) {
+          const kept = preserveAccountErrorRef.current;
+          preserveAccountErrorRef.current = null;
+          setAccountError(kept);
+        } else {
+          setAccountError(null);
+        }
         setAdminUsers([]);
+        setEmailLocks([]);
         setAuditLogs([]);
         setAccountLoading(false);
         return;
@@ -471,47 +730,129 @@ export default function App() {
         return;
       }
 
-      setAccountLoading(true);
+      // Fast verified session hydration while live Firestore listener reconciles immediately
+      const cachedAccount = getCachedVerifiedUserAccount(fbUser.uid, fbUser.email);
+      if (cachedAccount) {
+        setUserAccount(cachedAccount);
+        setAccountLoading(false);
+      } else {
+        setAccountLoading(true);
+        accountLoadingFailsafe = setTimeout(() => {
+          setAccountLoading(false);
+        }, 3500);
+      }
       setAccountError(null);
+
+      // Attach live user listener immediately so Firestore IndexedDB cache resolves right away
+      // without blocking on ensureUserDocument server round-trips.
+      unsubUserDoc = subscribeToCurrentUser(
+        fbUser.uid,
+        (account) => {
+          if (account) {
+            clearAccountLoadingFailsafe();
+            setUserAccount(account);
+            setAccountError(null);
+            setAccountLoading(false);
+            const cur = profileRef.current;
+            const hasRealDemoKeyCloud = exchangeKeysRef.current.some(
+              (k) => hasRealExchangeCredentials(k) && Boolean(k.isTestnet)
+            );
+            const hasRealLiveKeyCloud = exchangeKeysRef.current.some(
+              (k) => hasRealExchangeCredentials(k) && !Boolean(k.isTestnet)
+            );
+            const hasDemoActivityCloud =
+              botsRef.current.some((b) => b.mode === 'DEMO') ||
+              ordersRef.current.some((o) => o.mode === 'DEMO');
+            const hasLiveActivityCloud =
+              botsRef.current.some((b) => b.mode === 'LIVE') ||
+              ordersRef.current.some((o) => o.mode === 'LIVE');
+
+            const shouldZeroLocalDemo =
+              !hasRealDemoKeyCloud &&
+              !hasDemoActivityCloud &&
+              (cur.demoBalance === 32450.2 || cur.demoBalance === 50000);
+            const shouldZeroLocalLive =
+              !hasRealLiveKeyCloud &&
+              !hasLiveActivityCloud &&
+              (cur.liveBalance === 12500 || cur.liveBalance === 50000);
+            const nextDemoBal = shouldZeroLocalDemo ? 0 : (cur.demoBalance ?? 0);
+            const nextLiveBal = shouldZeroLocalLive ? 0 : (cur.liveBalance ?? 0);
+
+            const nextName = account.displayName || cur.name;
+            const nextEmail = account.email || cur.email;
+            const nextReferral = account.referralCode || cur.referralCode;
+            if (
+              nextName !== cur.name ||
+              nextEmail !== cur.email ||
+              nextReferral !== cur.referralCode ||
+              shouldZeroLocalDemo ||
+              shouldZeroLocalLive
+            ) {
+              const updated: UserProfile = {
+                ...cur,
+                name: nextName,
+                email: nextEmail,
+                referralCode: nextReferral,
+                demoBalance: nextDemoBal,
+                liveBalance: nextLiveBal,
+              };
+              profileRef.current = updated;
+              setProfile(updated);
+              storage.saveProfile(updated);
+            }
+            const hasDummyCloudDemo =
+              !hasRealDemoKeyCloud &&
+              !hasDemoActivityCloud &&
+              (account.demoBalance === 32450.2 || account.demoBalance === 50000);
+            const hasDummyCloudLive =
+              !hasRealLiveKeyCloud &&
+              !hasLiveActivityCloud &&
+              (account.liveBalance === 12500 || account.liveBalance === 50000);
+            if (
+              account.accountStatus === 'APPROVED' &&
+              (hasDummyCloudDemo || hasDummyCloudLive)
+            ) {
+              void syncApprovedUserBalances(fbUser.uid, {
+                displayName: nextName,
+                paperBalance: cur.paperBalance,
+                demoBalance: hasDummyCloudDemo ? 0 : nextDemoBal,
+                liveBalance: hasDummyCloudLive ? 0 : nextLiveBal,
+              }).catch(() => {});
+            }
+          }
+        },
+        (err) => {
+          clearAccountLoadingFailsafe();
+          setAccountError(err.message);
+          setAccountLoading(false);
+        }
+      );
+
       try {
         const synced = await ensureUserDocument(fbUser);
         if (synced) {
           setUserAccount(synced);
         }
       } catch (err) {
+        const anyErr = err as { code?: string; message?: string };
         const msg = err instanceof Error ? err.message : 'Unable to reach Firestore database.';
+        if (
+          err instanceof DuplicateEmailRegistrationError ||
+          anyErr?.code === DUPLICATE_EMAIL_ERROR_CODE
+        ) {
+          preserveAccountErrorRef.current = msg;
+          await logoutAccount().catch(() => {});
+        }
         setAccountError(msg);
       } finally {
+        clearAccountLoadingFailsafe();
         setAccountLoading(false);
       }
-
-      unsubUserDoc = subscribeToCurrentUser(
-        fbUser.uid,
-        (account) => {
-          setUserAccount(account);
-          setAccountError(null);
-          setAccountLoading(false);
-          if (account) {
-            setProfile((prev) => {
-              const updated: UserProfile = {
-                ...prev,
-                name: account.displayName || prev.name,
-                email: account.email || prev.email,
-                referralCode: account.referralCode || prev.referralCode,
-              };
-              storage.saveProfile(updated);
-              return updated;
-            });
-          }
-        },
-        (err) => {
-          setAccountError(err.message);
-          setAccountLoading(false);
-        }
-      );
     });
 
     return () => {
+      clearTimeout(authInitFailsafe);
+      clearAccountLoadingFailsafe();
       unsubAuth();
       if (unsubUserDoc) unsubUserDoc();
     };
@@ -523,11 +864,35 @@ export default function App() {
     cloudTestWalletDocRef.current = null;
     cloudTestOrdersRef.current = [];
     const uidScope = firebaseUser?.uid;
+    hasExplicitLocalBotsRef.current = storage.hasExplicitBotsState();
+    hadCloudBotsThisSessionRef.current = false;
+    locallyDeletedBotIdsRef.current = storage.getDeletedBotIds(uidScope);
+    tradingSyncTrackerRef.current.deletedBotIds = new Set(locallyDeletedBotIdsRef.current);
     locallyDeletedOrderIdsRef.current = storage.getDeletedOrderIds(uidScope);
     historyClearedAtRef.current = storage.getHistoryClearedMap(uidScope);
 
+    const prunedBots = botsRef.current.filter((b) => !locallyDeletedBotIdsRef.current.has(b.id));
+    if (prunedBots.length !== botsRef.current.length) {
+      botsRef.current = prunedBots;
+      setBots(prunedBots);
+      storage.saveBots(prunedBots);
+    }
+    const prunedOrders = ordersRef.current.filter(
+      (o) =>
+        !locallyDeletedOrderIdsRef.current.has(o.id) &&
+        !isOrderClearedByCutoff(o, historyClearedAtRef.current)
+    );
+    if (prunedOrders.length !== ordersRef.current.length) {
+      ordersRef.current = prunedOrders;
+      setOrders(prunedOrders);
+      storage.saveOrders(prunedOrders);
+    }
+
     if (!firebaseUser || !firebaseUser.emailVerified || !userAccount || userAccount.accountStatus !== 'APPROVED') {
+      knownServerRevisionRef.current = 0;
+      initialServerPullCompletedRef.current = false;
       setAdminUsers([]);
+      setEmailLocks([]);
       setAuditLogs([]);
       setWallets([]);
       setTransfers([]);
@@ -541,7 +906,15 @@ export default function App() {
 
     if (userAccount.role === 'SUPER_ADMIN') {
       unsubs.push(
-        subscribeToAllUsers((list) => setAdminUsers(list)),
+        subscribeToAllUsers((list) => {
+          setAdminUsers(list);
+          const sig = list.map((u) => `${u.uid}:${u.accountStatus}`).sort().join('|');
+          if (sig && sig !== reconciledEmailLocksSignatureRef.current) {
+            reconciledEmailLocksSignatureRef.current = sig;
+            void reconcileLegacyEmailLocks(list).catch(() => {});
+          }
+        }),
+        subscribeToEmailLocks((locks) => setEmailLocks(locks)),
         subscribeToAuditLogs((logs) => setAuditLogs(logs))
       );
     }
@@ -551,46 +924,66 @@ export default function App() {
       subscribeToUserTransfers(uid, (items) => setTransfers(items)),
       subscribeToMyReferrals(uid, (refs) => {
         if (refs.length > 0) {
-          setProfile((prev) => {
-            const totalPts = refs.reduce(
-              (acc, r) => acc + (r.pointsAwarded ?? platformConfigRef.current.pointsPerReferral),
-              0
-            );
-            const totalUsdt = refs.reduce(
-              (acc, r) => acc + (r.bonusUsdtAwarded ?? platformConfigRef.current.bonusUsdtPerReferral),
-              0
-            );
-            const mapped = refs.map((r) => ({
-              id: r.referralId,
-              friendName: r.refereeName,
-              friendEmail: r.refereeEmail,
-              status: 'REGISTERED' as const,
-              joinedDate: typeof r.createdAt?.toDate === 'function'
-                ? r.createdAt.toDate().toISOString().split('T')[0]
-                : new Date().toISOString().split('T')[0],
-              pointsEarned: r.pointsAwarded,
-              bonusUsdtEarned: r.bonusUsdtAwarded,
-            }));
-            const next: UserProfile = {
-              ...prev,
-              referralPoints: Math.max(prev.referralPoints || 0, totalPts),
-              totalReferredUsers: Math.max(prev.totalReferredUsers || 0, refs.length),
-              referralEarningsUsdt: Math.max(prev.referralEarningsUsdt || 0, totalUsdt),
-              referralsList: mapped,
-            };
-            storage.saveProfile(next);
-            return next;
-          });
+          const prev = profileRef.current;
+          const totalPts = refs.reduce(
+            (acc, r) => acc + (r.pointsAwarded ?? platformConfigRef.current.pointsPerReferral),
+            0
+          );
+          const totalUsdt = refs.reduce(
+            (acc, r) => acc + (r.bonusUsdtAwarded ?? platformConfigRef.current.bonusUsdtPerReferral),
+            0
+          );
+          const mapped = refs.map((r) => ({
+            id: r.referralId,
+            friendName: r.refereeName,
+            friendEmail: r.refereeEmail,
+            status: 'REGISTERED' as const,
+            joinedDate: typeof r.createdAt?.toDate === 'function'
+              ? r.createdAt.toDate().toISOString().split('T')[0]
+              : new Date().toISOString().split('T')[0],
+            pointsEarned: r.pointsAwarded,
+            bonusUsdtEarned: r.bonusUsdtAwarded,
+          }));
+          const next: UserProfile = {
+            ...prev,
+            referralPoints: Math.max(prev.referralPoints || 0, totalPts),
+            totalReferredUsers: Math.max(prev.totalReferredUsers || 0, refs.length),
+            referralEarningsUsdt: Math.max(prev.referralEarningsUsdt || 0, totalUsdt),
+            referralsList: mapped,
+          };
+          profileRef.current = next;
+          setProfile(next);
+          storage.saveProfile(next);
         }
       }),
       subscribeToUserTradingBots(
         uid,
         tracker,
-        (cloudBots) => {
-          if (cloudBots.length === 0) return;
+        (cloudBots, meta) => {
+          const deletedCloudIds = cloudBots
+            .map((b) => b.id)
+            .filter((id) => Boolean(id) && locallyDeletedBotIdsRef.current.has(id));
+          if (deletedCloudIds.length > 0 && approvedRef.current && !meta?.fromCache) {
+            void deleteTradingBotsBatchFromFirestore(uid, deletedCloudIds, tracker).catch(() => {});
+          }
+          const visibleCloudBots = cloudBots.filter(
+            (b) => Boolean(b?.id) && !locallyDeletedBotIdsRef.current.has(b.id)
+          );
+          if (visibleCloudBots.length === 0) {
+            if (hadCloudBotsThisSessionRef.current && !meta?.fromCache && botsRef.current.length > 0) {
+              hasExplicitLocalBotsRef.current = true;
+              botsRef.current = [];
+              setBots([]);
+              storage.saveBots([]);
+            }
+            return;
+          }
+          hadCloudBotsThisSessionRef.current = true;
+          const localBaseBots = hasExplicitLocalBotsRef.current ? botsRef.current : [];
+          hasExplicitLocalBotsRef.current = true;
           const merged = mergeBotsById(
-            botsRef.current,
-            cloudBots,
+            localBaseBots,
+            visibleCloudBots,
             locallyDeletedBotIdsRef.current
           );
           const { bots: repairedMerged, repairedCount } = repairBotsRiskRewardList(merged);
@@ -599,6 +992,8 @@ export default function App() {
             protection: profileRef.current.dailyLossProtection,
             orders: ordersRef.current,
             fallbackMode: modeRef.current,
+            timeZone: profileRef.current.timezone || getActiveTimeZone(),
+            profile: profileRef.current,
           });
           const normalizedMerged = cbRec.bots;
           if (
@@ -685,16 +1080,15 @@ export default function App() {
         tracker,
         (cloudPrefDoc) => {
           if (!cloudPrefDoc) return;
-          setProfile((prev) => {
-            const mergedNotif = mergeNotificationPrefs(prev.notifications, cloudPrefDoc);
-            if (JSON.stringify(mergedNotif) === JSON.stringify(prev.notifications)) {
-              return prev;
-            }
-            const next: UserProfile = { ...prev, notifications: mergedNotif };
-            profileRef.current = next;
-            storage.saveProfile(next);
-            return next;
-          });
+          const prev = profileRef.current;
+          const mergedNotif = mergeNotificationPrefs(prev.notifications, cloudPrefDoc);
+          if (JSON.stringify(mergedNotif) === JSON.stringify(prev.notifications)) {
+            return;
+          }
+          const next: UserProfile = { ...prev, notifications: mergedNotif };
+          profileRef.current = next;
+          setProfile(next);
+          storage.saveProfile(next);
         },
         () => {}
       )
@@ -708,11 +1102,14 @@ export default function App() {
   // Debounced non-destructive Firestore synchronization for approved users (bots, orders, wallet snapshots & $100 TEST WALLET)
   useEffect(() => {
     if (!firebaseUser || !isAccountApproved) return;
+    if (!initialServerPullCompletedRef.current && !hasExplicitLocalBotsRef.current) return;
     const uid = firebaseUser.uid;
     const tracker = tradingSyncTrackerRef.current;
 
     const timer = setTimeout(() => {
-      void syncTradingBotsToFirestore(uid, botsRef.current, tracker).catch(() => {});
+      if (initialServerPullCompletedRef.current || hasExplicitLocalBotsRef.current) {
+        void syncTradingBotsToFirestore(uid, botsRef.current, tracker).catch(() => {});
+      }
       void syncTradingOrdersToFirestore(uid, ordersRef.current, false, tracker).catch(() => {});
       void syncIsolatedTestWalletToFirestore(uid, testWalletRef.current, tracker).catch(() => {});
       void syncTradingOrdersToFirestore(uid, testWalletRef.current.orders, true, tracker).catch(() => {});
@@ -898,7 +1295,7 @@ export default function App() {
       const prevById = new Map<string, CryptoNewsItem>(newsRef.current.map((item) => [item.id, item]));
       const mergedItems = result.items.map((item) => {
         const prev = prevById.get(item.id);
-        if (!prev) return item;
+        if (!prev || prev.title !== item.title || prev.summary !== item.summary) return item;
         return {
           ...item,
           titleTa: item.titleTa || prev.titleTa,
@@ -1011,12 +1408,15 @@ export default function App() {
       return;
     }
 
+    const activeTimeZone = currentProfile.timezone || getActiveTimeZone();
     const currentBots = botsRef.current;
     const preReconcile = reconcileDailyLossCircuitBreaker({
       bots: currentBots,
       protection: currentProfile.dailyLossProtection,
       orders: ordersRef.current,
       fallbackMode: modeRef.current,
+      timeZone: activeTimeZone,
+      profile: currentProfile,
     });
     const normalizedProtection = preReconcile.protection;
     const protectionDayChanged =
@@ -1034,6 +1434,9 @@ export default function App() {
         ...currentProfile,
         dailyLossProtection: normalizedProtection,
       });
+    }
+    if ((preReconcile.resumedCount || 0) > 0) {
+      showToast(`☀️ New trading day: Auto-resumed ${preReconcile.resumedCount} previous-day loss-paused bot(s).`);
     }
     if (preReconcile.trippedNow || preReconcile.pausedCount > 0) {
       const cbMsg =
@@ -1057,7 +1460,7 @@ export default function App() {
 
     const runningModes = new Set<Mode>();
     for (const b of workingBots) {
-      if (b.status === 'RUNNING') {
+      if (b.status === 'RUNNING' || isPanicPausedBot(b)) {
         runningModes.add((b.mode || 'PAPER') as Mode);
       }
     }
@@ -1124,6 +1527,7 @@ export default function App() {
       executedOrders: Order[];
       canceledOrders: Order[];
       updatedWallet?: WalletAccount;
+      preWalletUpdatedAt?: string;
       updatedFuturesMargin?: number;
       pnlChange: number;
       occurredLoss: boolean;
@@ -1158,20 +1562,45 @@ export default function App() {
       );
     }
 
-    const updatedBots = workingBots.map((bot) => {
+    const updatedBots = workingBots.map((rawBot) => {
+      if (!rawBot) return rawBot;
+      const botMode: Mode = rawBot.mode || 'PAPER';
+      const modeBlocked =
+        trippedAllThisCycle ||
+        trippedModesThisCycle.has(botMode) ||
+        isModeBlocked(botMode, normalizedProtection);
+
+      let bot = rawBot;
+      if (shouldAutoResumePanicPausedBot(rawBot, panicAssessment, modeBlocked)) {
+        hasChanges = true;
+        const resumeTs = new Date().toISOString();
+        bot = {
+          ...rawBot,
+          status: 'RUNNING' as BotStatus,
+          pausedBy: undefined,
+          pausedMode: undefined,
+          pauseReason: undefined,
+          lastActivityAt: resumeTs,
+          logs: [
+            {
+              id: `l_panclr_${Date.now()}_${rawBot.id}`,
+              timestamp: resumeTs,
+              level: 'INFO' as const,
+              message: '☀️ [PANIC CLEARED] Market returned to CALM — bot auto-resumed for trading.',
+            },
+            ...(rawBot.logs || []),
+          ].slice(0, 50),
+        };
+      }
+
       if (bot.status !== 'RUNNING') return bot;
-      const botMode: Mode = bot.mode || 'PAPER';
       const isRealExchange = botMode === 'DEMO' || botMode === 'LIVE';
 
       if (isRealExchange && pendingExchangeBotIdsRef.current.has(bot.id)) {
         return bot;
       }
 
-      if (
-        trippedAllThisCycle ||
-        trippedModesThisCycle.has(botMode) ||
-        isModeBlocked(botMode, normalizedProtection)
-      ) {
+      if (modeBlocked) {
         return bot;
       }
       const matchingTicker = tickersToUse.find((t) => t.symbol === bot.pair);
@@ -1263,12 +1692,19 @@ export default function App() {
           ? (walletsByMode[botMode]?.availableUsdt ?? getBalanceForMode(currentProfile, botMode))
           : workingFuturesMargin;
 
+        const cleanFutSym = guardedBot.pair.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+        const liveFutFundingPct =
+          futuresFundingRatesRef.current.get(cleanFutSym) ??
+          futuresFundingRatesRef.current.get(guardedBot.pair.toUpperCase());
+
         const futRes = evaluateFuturesPaperBotTick(guardedBot, matchingTicker, {
           availableFuturesMargin: futAvailMargin,
           chartAnalysis: freshChartAnalysis,
+          fundingRatePct: liveFutFundingPct,
           blockNewEntries: panicAssessment.shouldBlockNewEntries,
           panicBlockReason: panicAssessment.headline,
           allowRealExchangeMode: isRealExchange,
+          existingOrders: [...ordersRef.current, ...historyOrdersToAdd],
           executionVenueTag: futKey
             ? `${futKey.exchangeId.toUpperCase()}_FUTURES_${futKey.isTestnet ? 'TESTNET' : 'MAINNET'}`
             : undefined,
@@ -1454,6 +1890,7 @@ export default function App() {
           requireOrderBook: true,
           blockNewEntries: panicAssessment.shouldBlockNewEntries,
           panicBlockReason: panicAssessment.headline,
+          timeZone: activeTimeZone,
         }
       );
 
@@ -1477,6 +1914,7 @@ export default function App() {
           executedOrders: evalResult.executedOrders,
           canceledOrders: evalResult.canceledOrders,
           updatedWallet: evalResult.updatedWallet,
+          preWalletUpdatedAt: prevWallet.updatedAt,
           pnlChange: evalResult.pnlChange,
           occurredLoss: evalResult.occurredLoss,
         });
@@ -1616,19 +2054,36 @@ export default function App() {
       let nextProtection = normalizedProtection;
       for (const evt of protectionEvents) {
         if (evt.type === 'WIN') {
-          nextProtection = recordWinOnProtection(nextProtection);
+          nextProtection = recordWinOnProtection(nextProtection, new Date(), activeTimeZone);
         } else {
-          const lossRes = recordLossOnProtection(nextProtection, 1);
+          const lossRes = recordLossOnProtection(nextProtection, 1, new Date(), activeTimeZone);
           nextProtection = lossRes.protection;
         }
       }
 
       const fallbackTripMode: Mode = trippedModesThisCycle.values().next().value || modeRef.current;
+      const postCycleProfile: UserProfile = {
+        ...currentProfile,
+        paperBalance: walletsByMode.PAPER ? roundDec(walletsByMode.PAPER.availableUsdt, 2) : currentProfile.paperBalance,
+        futuresPaperBalance: futuresMarginUpdated
+          ? roundDec(workingFuturesMargin, 2)
+          : (currentProfile.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE),
+        demoBalance: walletsByMode.DEMO ? roundDec(walletsByMode.DEMO.availableUsdt, 2) : currentProfile.demoBalance,
+        liveBalance: walletsByMode.LIVE ? roundDec(walletsByMode.LIVE.availableUsdt, 2) : currentProfile.liveBalance,
+        wallets: {
+          ...(currentProfile.wallets || {}),
+          ...(walletsByMode.PAPER ? { PAPER: walletsByMode.PAPER } : {}),
+          ...(walletsByMode.DEMO ? { DEMO: walletsByMode.DEMO } : {}),
+          ...(walletsByMode.LIVE ? { LIVE: walletsByMode.LIVE } : {}),
+        },
+      };
       const postReconcile = reconcileDailyLossCircuitBreaker({
         bots: updatedBots,
         protection: nextProtection,
         orders: nextOrdersList,
         fallbackMode: fallbackTripMode,
+        timeZone: activeTimeZone,
+        profile: postCycleProfile,
       });
       const finalCycleBots = postReconcile.bots;
       nextProtection = postReconcile.protection;
@@ -1825,8 +2280,21 @@ export default function App() {
           const isConfirmedFuturesEntry =
             Boolean(firstConfirmed) &&
             (firstConfirmed.outcome === 'OPEN' || firstConfirmed.outcome === 'ENTRY');
+
+          const liveBot = botsRef.current.find((b) => b.id === item.bot.id);
+          const preservePauseState =
+            liveBot && liveBot.status === 'PAUSED'
+              ? {
+                  status: liveBot.status,
+                  pausedBy: liveBot.pausedBy,
+                  pauseReason: liveBot.pauseReason,
+                  pausedMode: liveBot.pausedMode,
+                }
+              : {};
+
           const syncedBot: BotModel = {
             ...item.updatedBot,
+            ...preservePauseState,
             lastActivityAt: exchNowIso,
             openPosition:
               item.updatedBot.openPosition && firstConfirmed && item.marketType === 'SPOT'
@@ -1848,10 +2316,12 @@ export default function App() {
             logs: [exchLog, ...item.updatedBot.logs].slice(0, 50),
           };
 
-          const latestBots = botsRef.current.map((b) => (b.id === item.bot.id ? syncedBot : b));
-          botsRef.current = latestBots;
-          setBots(latestBots);
-          storage.saveBots(latestBots);
+          if (liveBot) {
+            const latestBots = botsRef.current.map((b) => (b.id === item.bot.id ? syncedBot : b));
+            botsRef.current = latestBots;
+            setBots(latestBots);
+            storage.saveBots(latestBots);
+          }
 
           const mergedOrders = [...confirmedOrders, ...item.canceledOrders, ...ordersRef.current];
           const seen = new Set<string>();
@@ -1866,7 +2336,56 @@ export default function App() {
 
           const latestProfile = profileRef.current;
           if (item.marketType === 'SPOT' && item.updatedWallet) {
-            const nextWallet = item.updatedWallet;
+            const curLatestWallet = ensureModeWallet(latestProfile, item.botMode);
+            let nextWallet = item.updatedWallet;
+            if (
+              item.preWalletUpdatedAt &&
+              curLatestWallet.updatedAt !== item.preWalletUpdatedAt
+            ) {
+              let working = curLatestWallet;
+              for (const canOrd of item.canceledOrders) {
+                if (canOrd.side === 'BUY') {
+                  const rel = cancelBuyOrderReservation(working, {
+                    orderId: canOrd.id,
+                    reason: canOrd.reason || 'Grid order canceled',
+                  });
+                  if (rel.ok) working = rel.wallet;
+                } else {
+                  const rel = cancelSellOrderReservation(working, {
+                    orderId: canOrd.id,
+                    botId: item.bot.id,
+                    symbol: canOrd.symbol,
+                    quantity: canOrd.remainingQuantity ?? canOrd.amount,
+                    reason: canOrd.reason || 'Grid order canceled',
+                  });
+                  if (rel.ok) working = rel.wallet;
+                }
+              }
+              for (const confOrd of confirmedOrders) {
+                if (confOrd.side === 'BUY') {
+                  const tx = executeSpotBuy(working, {
+                    orderId: confOrd.id,
+                    botId: item.bot.id,
+                    symbol: confOrd.symbol,
+                    price: confOrd.price,
+                    quantity: confOrd.amount,
+                    feeRate: confOrd.total > 0 ? confOrd.fee / confOrd.total : undefined,
+                  });
+                  if (tx.ok) working = tx.wallet;
+                } else {
+                  const tx = executeSpotSell(working, {
+                    orderId: confOrd.id,
+                    botId: item.bot.id,
+                    symbol: confOrd.symbol,
+                    price: confOrd.price,
+                    quantity: confOrd.amount,
+                    feeRate: confOrd.total > 0 ? confOrd.fee / confOrd.total : undefined,
+                  });
+                  if (tx.ok) working = tx.wallet;
+                }
+              }
+              nextWallet = working;
+            }
             const avail = roundDec(nextWallet.availableUsdt, 2);
             handleSaveProfile({
               ...latestProfile,
@@ -1904,7 +2423,11 @@ export default function App() {
           if (item.occurredLoss) {
             recordDailyLossCount(1, item.botMode);
           } else if (item.pnlChange > 0) {
-            const nextProt = recordWinOnProtection(profileRef.current.dailyLossProtection);
+            const nextProt = recordWinOnProtection(
+              profileRef.current.dailyLossProtection,
+              new Date(),
+              profileRef.current.timezone || getActiveTimeZone()
+            );
             handleSaveProfile({
               ...profileRef.current,
               dailyLossProtection: nextProt,
@@ -1943,12 +2466,15 @@ export default function App() {
             level: 'WARN' as const,
             message: `⚠️ [${item.botMode} ${item.marketType} REJECTED] ${errMsg}`,
           };
-          const latestBots = botsRef.current.map((b) =>
-            b.id === item.bot.id ? { ...b, lastActivityAt: errNowIso, logs: [errLog, ...b.logs].slice(0, 50) } : b
-          );
-          botsRef.current = latestBots;
-          setBots(latestBots);
-          storage.saveBots(latestBots);
+          const liveBot = botsRef.current.find((b) => b.id === item.bot.id);
+          if (liveBot) {
+            const latestBots = botsRef.current.map((b) =>
+              b.id === item.bot.id ? { ...b, lastActivityAt: errNowIso, logs: [errLog, ...b.logs].slice(0, 50) } : b
+            );
+            botsRef.current = latestBots;
+            setBots(latestBots);
+            storage.saveBots(latestBots);
+          }
           showToast(`🛑 [${item.bot.name}] Exchange rejected order: ${errMsg}`);
         } finally {
           pendingExchangeBotIdsRef.current.delete(item.bot.id);
@@ -2072,6 +2598,32 @@ export default function App() {
               }
             })
           );
+        }
+
+        // Refresh live USD-M Futures funding rates every 60s when Futures bots hold positions or are running
+        const hasRunningFuturesBots = botsRef.current.some(
+          (b) => b.status === 'RUNNING' && b.strategy === 'FUTURES_GRID'
+        );
+        if (hasRunningFuturesBots && Date.now() - lastFundingRatesFetchAtRef.current >= 55_000) {
+          lastFundingRatesFetchAtRef.current = Date.now();
+          try {
+            const fRes = await fetch('/api/market/futures-funding');
+            if (fRes.ok) {
+              const fJson = await fRes.json();
+              if (fJson?.rates && typeof fJson.rates === 'object') {
+                const nextMap = new Map<string, number>();
+                for (const [k, v] of Object.entries(fJson.rates)) {
+                  const num = Number(v);
+                  if (Number.isFinite(num)) {
+                    nextMap.set(k.toUpperCase(), num);
+                  }
+                }
+                futuresFundingRatesRef.current = nextMap;
+              }
+            }
+          } catch {
+            // Retain previously cached funding rates if offline temporarily
+          }
         }
 
         // Detect major price swings on active bot pairs & major market leaders
@@ -2264,6 +2816,16 @@ export default function App() {
     serverBots: BotModel[],
     deletedBotIds: Set<string>
   ): BotModel[] => {
+    const isHardPaused = (bot: BotModel): boolean =>
+      bot.status === 'PAUSED' &&
+      (bot.pausedBy === 'TRADE_COMPLETE' ||
+        bot.pausedBy === 'BOT_LOSS_LIMIT' ||
+        bot.pausedBy === 'CIRCUIT_BREAKER' ||
+        bot.pauseReason === 'TRADE_COMPLETE' ||
+        bot.pauseReason === 'BOT_LOSS_LIMIT' ||
+        bot.pauseReason === 'CIRCUIT_BREAKER' ||
+        String(bot.pauseReason || '').startsWith('Auto-paused'));
+
     const map = new Map<string, BotModel>();
     for (const lb of localBots) {
       if (lb?.id && !deletedBotIds.has(lb.id)) {
@@ -2277,16 +2839,74 @@ export default function App() {
         map.set(sb.id, sb);
         continue;
       }
+      const exReset = existing.statsResetAtMs || 0;
+      const sbReset = sb.statsResetAtMs || 0;
+      if (exReset > sbReset) continue;
+      if (sbReset > exReset) {
+        map.set(sb.id, sb);
+        continue;
+      }
       const sbTs = Date.parse(sb.lastActivityAt || '') || 0;
       const exTs = Date.parse(existing.lastActivityAt || '') || 0;
+      const sbStartedMs = Date.parse(sb.startedAt || '') || 0;
+      const exStartedMs = Date.parse(existing.startedAt || '') || 0;
       const sbCount = sb.tradesExecuted || 0;
       const exCount = existing.tradesExecuted || 0;
+
+      const sbClosedPos =
+        sbCount >= exCount &&
+        ((!sb.futuresPosition && Boolean(existing.futuresPosition)) ||
+          (!sb.openPosition && Boolean(existing.openPosition)));
+      const exClosedPos =
+        sbCount <= exCount &&
+        ((!existing.futuresPosition && Boolean(sb.futuresPosition)) ||
+          (!existing.openPosition && Boolean(sb.openPosition)));
+
+      const sameFutPos =
+        Boolean(existing.futuresPosition?.id) &&
+        existing.futuresPosition?.id === sb.futuresPosition?.id;
+      const exTpScore =
+        (existing.futuresPosition?.tp1Hit ? 1 : 0) + (existing.futuresPosition?.tp2Hit ? 2 : 0);
+      const sbTpScore =
+        (sb.futuresPosition?.tp1Hit ? 1 : 0) + (sb.futuresPosition?.tp2Hit ? 2 : 0);
+      const exMoreProgress = sbCount === exCount && sameFutPos && exTpScore > sbTpScore;
+      const sbMoreProgress = sbCount === exCount && sameFutPos && sbTpScore > exTpScore;
+
+      const explicitSbResume = sbStartedMs > exTs + 500 && sbTs >= exTs;
+      const explicitExResume = exStartedMs > sbTs + 500 && exTs >= sbTs;
+
+      const exAutoPaused =
+        sbCount === exCount &&
+        isHardPaused(existing) &&
+        sb.status === 'RUNNING' &&
+        !explicitSbResume;
+      const sbAutoPaused =
+        sbCount === exCount &&
+        isHardPaused(sb) &&
+        existing.status === 'RUNNING' &&
+        !explicitExResume;
+
+      const mergedKeys = Array.from(
+        new Set([...(existing.processedSignalKeys || []), ...(sb.processedSignalKeys || [])])
+      ).slice(-120);
+
+      if (exClosedPos || exAutoPaused || exMoreProgress) {
+        if (mergedKeys.length > (existing.processedSignalKeys?.length || 0)) {
+          map.set(sb.id, { ...existing, processedSignalKeys: mergedKeys });
+        }
+        continue;
+      }
       if (
+        sbClosedPos ||
+        sbAutoPaused ||
+        sbMoreProgress ||
         sbCount > exCount ||
         sbTs > exTs ||
         (sbCount === exCount && sbTs === exTs && sb.status !== existing.status && sb.status === 'PAUSED')
       ) {
-        map.set(sb.id, sb);
+        map.set(sb.id, { ...sb, processedSignalKeys: mergedKeys });
+      } else if (mergedKeys.length > (existing.processedSignalKeys?.length || 0)) {
+        map.set(sb.id, { ...existing, processedSignalKeys: mergedKeys });
       }
     }
     return Array.from(map.values());
@@ -2300,11 +2920,40 @@ export default function App() {
     const nextServerRev = Number(serverState.serverRevision || 0);
     knownServerRevisionRef.current = Math.max(prevKnownRev, nextServerRev);
 
+    const uidScope = firebaseUser?.uid;
+    if (Array.isArray(serverState.deletedBotIds) && serverState.deletedBotIds.length > 0) {
+      if (!tradingSyncTrackerRef.current.deletedBotIds) {
+        tradingSyncTrackerRef.current.deletedBotIds = new Set<string>();
+      }
+      serverState.deletedBotIds.forEach((id) => {
+        if (id) {
+          locallyDeletedBotIdsRef.current.add(id);
+          tradingSyncTrackerRef.current.deletedBotIds!.add(id);
+        }
+      });
+      storage.addDeletedBotIds(serverState.deletedBotIds, uidScope);
+    }
+    if (Array.isArray(serverState.deletedOrderIds) && serverState.deletedOrderIds.length > 0) {
+      serverState.deletedOrderIds.forEach((id) => {
+        if (id) locallyDeletedOrderIdsRef.current.add(id);
+      });
+      storage.addDeletedOrderIds(serverState.deletedOrderIds, uidScope);
+    }
+    if (serverState.historyClearedAtMap && typeof serverState.historyClearedAtMap === 'object') {
+      (['ALL', 'PAPER', 'DEMO', 'LIVE'] as const).forEach((scope) => {
+        const val = Number(serverState.historyClearedAtMap?.[scope]);
+        if (Number.isFinite(val) && val > (historyClearedAtRef.current[scope] || 0)) {
+          historyClearedAtRef.current = { ...historyClearedAtRef.current, [scope]: val };
+          storage.saveHistoryClearedAt(scope, val, uidScope);
+        }
+      });
+    }
+
     const serverAhead = nextServerRev > prevKnownRev;
     let anythingChanged = false;
     let newOrdersCount = 0;
 
-    if (Array.isArray(serverState.orders) && serverState.orders.length > 0) {
+    if (Array.isArray(serverState.orders)) {
       const prevIds = new Set(ordersRef.current.map((o) => o.id));
       const mergedOrders = mergeOrdersById(
         ordersRef.current,
@@ -2333,12 +2982,20 @@ export default function App() {
 
     let nextBotsSnapshot = botsRef.current;
     let botsWereUpdatedFromServer = false;
-    if (Array.isArray(serverState.bots) && serverState.bots.length > 0) {
-      const mergedBots = mergeServerBotsIntoLocal(
-        botsRef.current,
-        serverState.bots,
-        locallyDeletedBotIdsRef.current
-      );
+    if (Array.isArray(serverState.bots)) {
+      const mergedBots =
+        !hasExplicitLocalBotsRef.current && nextServerRev >= 1
+          ? serverState.bots.filter(
+              (b) => Boolean(b?.id) && !locallyDeletedBotIdsRef.current.has(b.id)
+            )
+          : mergeServerBotsIntoLocal(
+              botsRef.current,
+              serverState.bots,
+              locallyDeletedBotIdsRef.current
+            );
+      if (nextServerRev >= 1 || serverState.bots.length > 0) {
+        hasExplicitLocalBotsRef.current = true;
+      }
       const changedBots =
         mergedBots.length !== botsRef.current.length ||
         mergedBots.some((b, idx) => {
@@ -2363,33 +3020,148 @@ export default function App() {
       protection: effectiveProtection,
       orders: ordersRef.current,
       fallbackMode: modeRef.current,
+      timeZone: profileRef.current.timezone || getActiveTimeZone(),
+      profile: {
+        ...profileRef.current,
+        ...(patch || {}),
+      },
     });
-    if (botsWereUpdatedFromServer || cbMergeRec.botsChanged) {
-      botsRef.current = cbMergeRec.bots;
-      setBots(cbMergeRec.bots);
-      storage.saveBots(cbMergeRec.bots);
+    const futPortRec = reconcileFuturesPaperPortfolio({
+      bots: cbMergeRec.bots,
+      orders: ordersRef.current,
+      profile: {
+        futuresPaperBalance:
+          typeof patch?.futuresPaperBalance === 'number'
+            ? patch.futuresPaperBalance
+            : profileRef.current.futuresPaperBalance,
+        futuresPaperInitialBalance:
+          typeof patch?.futuresPaperInitialBalance === 'number'
+            ? patch.futuresPaperInitialBalance
+            : profileRef.current.futuresPaperInitialBalance,
+      },
+    });
+    if (futPortRec.removedDuplicateOrderIds.length > 0) {
+      futPortRec.removedDuplicateOrderIds.forEach((id) => locallyDeletedOrderIdsRef.current.add(id));
+      storage.addDeletedOrderIds(futPortRec.removedDuplicateOrderIds, firebaseUser?.uid);
+      ordersRef.current = futPortRec.orders;
+      setOrders(futPortRec.orders);
+      storage.saveOrders(futPortRec.orders);
+      anythingChanged = true;
+    }
+
+    if (botsWereUpdatedFromServer || cbMergeRec.botsChanged || futPortRec.changed) {
+      botsRef.current = futPortRec.bots;
+      setBots(futPortRec.bots);
+      storage.saveBots(futPortRec.bots);
       anythingChanged = true;
     }
 
     if (
-      (patch && (serverAhead || newOrdersCount > 0 || serverState.serverTradesExecuted > 0)) ||
-      cbMergeRec.protectionChanged
+      (patch && (serverAhead || newOrdersCount > 0 || botsWereUpdatedFromServer)) ||
+      cbMergeRec.protectionChanged ||
+      futPortRec.changed
     ) {
       const curProf = profileRef.current;
-      const mergedProfile: UserProfile = {
+      const nextWallets = patch?.wallets
+        ? { ...(curProf.wallets || {}), ...patch.wallets }
+        : { ...(curProf.wallets || {}) };
+      const nextSpotHoldings = patch?.spotHoldings
+        ? { ...(curProf.spotHoldings || {}), ...patch.spotHoldings }
+        : { ...(curProf.spotHoldings || {}) };
+      const hasRealDemoKeySrv = exchangeKeysRef.current.some(
+        (k) => hasRealExchangeCredentials(k) && Boolean(k.isTestnet)
+      );
+      const hasRealLiveKeySrv = exchangeKeysRef.current.some(
+        (k) => hasRealExchangeCredentials(k) && !Boolean(k.isTestnet)
+      );
+      const hasDemoActivitySrv =
+        futPortRec.bots.some((b) => b.mode === 'DEMO') ||
+        futPortRec.orders.some((o) => o.mode === 'DEMO');
+      const hasLiveActivitySrv =
+        futPortRec.bots.some((b) => b.mode === 'LIVE') ||
+        futPortRec.orders.some((o) => o.mode === 'LIVE');
+
+      const forceZeroDemo =
+        !hasRealDemoKeySrv &&
+        !hasDemoActivitySrv &&
+        (patch?.demoBalance === 32450.2 ||
+          patch?.demoBalance === 50000 ||
+          curProf.demoBalance === 32450.2 ||
+          curProf.demoBalance === 50000);
+      const forceZeroLive =
+        !hasRealLiveKeySrv &&
+        !hasLiveActivitySrv &&
+        (patch?.liveBalance === 12500 ||
+          patch?.liveBalance === 50000 ||
+          curProf.liveBalance === 12500 ||
+          curProf.liveBalance === 50000);
+
+      if (forceZeroDemo) {
+        delete nextWallets.DEMO;
+        delete nextSpotHoldings.DEMO;
+      }
+      if (forceZeroLive) {
+        delete nextWallets.LIVE;
+        delete nextSpotHoldings.LIVE;
+      }
+
+      const patchDemoVal = forceZeroDemo
+        ? 0
+        : typeof patch?.demoBalance === 'number'
+        ? patch.demoBalance
+        : undefined;
+      const patchLiveVal = forceZeroLive
+        ? 0
+        : typeof patch?.liveBalance === 'number'
+        ? patch.liveBalance
+        : undefined;
+
+      const mergedProfileBase: UserProfile = {
         ...curProf,
         serverAutoRunEnabled: serverState.enabled,
         ...(typeof patch?.paperBalance === 'number' ? { paperBalance: patch.paperBalance } : {}),
-        ...(typeof patch?.futuresPaperBalance === 'number'
-          ? { futuresPaperBalance: patch.futuresPaperBalance }
+        futuresPaperBalance: futPortRec.futuresPaperBalance,
+        futuresPaperInitialBalance: futPortRec.futuresPaperInitialBalance,
+        ...(typeof patchDemoVal === 'number' ? { demoBalance: patchDemoVal } : {}),
+        ...(typeof patchLiveVal === 'number' ? { liveBalance: patchLiveVal } : {}),
+        ...(serverAhead &&
+        patch?.autoSpotPilot &&
+        (!curProf.autoSpotPilot ||
+          Number(patch.autoSpotPilot.updatedAt || 0) >= Number(curProf.autoSpotPilot?.updatedAt || 0))
+          ? { autoSpotPilot: patch.autoSpotPilot }
           : {}),
-        ...(typeof patch?.demoBalance === 'number' ? { demoBalance: patch.demoBalance } : {}),
-        ...(typeof patch?.liveBalance === 'number' ? { liveBalance: patch.liveBalance } : {}),
-        ...(patch?.wallets ? { wallets: { ...(curProf.wallets || {}), ...patch.wallets } } : {}),
-        ...(patch?.spotHoldings
-          ? { spotHoldings: { ...(curProf.spotHoldings || {}), ...patch.spotHoldings } }
+        ...(serverAhead &&
+        patch?.autoFuturesPilot &&
+        (!curProf.autoFuturesPilot ||
+          Number(patch.autoFuturesPilot.updatedAt || 0) >= Number(curProf.autoFuturesPilot?.updatedAt || 0))
+          ? { autoFuturesPilot: patch.autoFuturesPilot }
           : {}),
+        wallets: nextWallets,
+        spotHoldings: nextSpotHoldings,
         dailyLossProtection: cbMergeRec.protection,
+      };
+      const rawReconciledPaperWallet = ensureModeWallet(
+        mergedProfileBase,
+        'PAPER',
+        futPortRec.bots,
+        futPortRec.orders
+      );
+      const reconciledPaperWallet = reconcileOrphanedWalletLocks(
+        rawReconciledPaperWallet,
+        futPortRec.bots,
+        { releaseAllUnbackedReservations: true }
+      ).wallet;
+      const mergedProfile: UserProfile = {
+        ...mergedProfileBase,
+        paperBalance: roundDec(reconciledPaperWallet.availableUsdt, 2),
+        wallets: {
+          ...(mergedProfileBase.wallets || {}),
+          PAPER: reconciledPaperWallet,
+        },
+        spotHoldings: {
+          ...(mergedProfileBase.spotHoldings || {}),
+          PAPER: reconciledPaperWallet.holdings,
+        },
       };
       profileRef.current = mergedProfile;
       setProfile(mergedProfile);
@@ -2400,8 +3172,8 @@ export default function App() {
         syncApprovedUserBalances(firebaseUser.uid, {
           displayName: mergedProfile.name,
           paperBalance: mergedProfile.paperBalance,
-          demoBalance: mergedProfile.demoBalance ?? 32450.2,
-          liveBalance: mergedProfile.liveBalance ?? 12500.0,
+          demoBalance: mergedProfile.demoBalance ?? 0,
+          liveBalance: mergedProfile.liveBalance ?? 0,
         }).catch(() => {});
       }
     }
@@ -2449,6 +3221,7 @@ export default function App() {
     const res = await syncServerAutoRunner({
       clientVisible: params.clientVisible,
       autoTradeEnabled: autoTradeRef.current,
+      activeMode: modeRef.current,
       enabled: profileRef.current.serverAutoRunEnabled !== false,
       knownServerRevision: knownServerRevisionRef.current,
       syncReason: params.syncReason,
@@ -2456,10 +3229,17 @@ export default function App() {
       orders: ordersRef.current,
       profile: profileRef.current,
       exchangeKeys: exchangeKeysRef.current,
+      clearExchangeKeys: explicitlyClearedExchangeKeysRef.current,
+      deletedBotIds: Array.from(locallyDeletedBotIdsRef.current),
+      deletedOrderIds: Array.from(locallyDeletedOrderIdsRef.current),
+      historyClearedAtMap: historyClearedAtRef.current,
       keepalive: params.keepalive,
       cachedToken: cachedIdTokenRef.current,
     });
     if (res?.success) {
+      if (explicitlyClearedExchangeKeysRef.current && exchangeKeysRef.current.length === 0) {
+        explicitlyClearedExchangeKeysRef.current = false;
+      }
       if (res.needsClientPull) {
         void pullAndMergeServerRunnerState(true);
       } else if (typeof res.serverRevision === 'number') {
@@ -2493,14 +3273,26 @@ export default function App() {
 
   // Initial pull-before-push when authenticated user enters app
   useEffect(() => {
-    if (!firebaseUser || !isAccountApproved) return;
+    if (!firebaseUser || !isAccountApproved) {
+      initialServerPullCompletedRef.current = false;
+      return;
+    }
     let cancelled = false;
+    initialServerPullCompletedRef.current = false;
     void (async () => {
       await pullAndMergeServerRunnerState(true);
       if (!cancelled) {
+        initialServerPullCompletedRef.current = true;
         saveLastBackgroundTickTime(Date.now());
+        if (hasExplicitLocalBotsRef.current && botsRef.current.length > 0) {
+          void syncTradingBotsToFirestore(
+            firebaseUser.uid,
+            botsRef.current,
+            tradingSyncTrackerRef.current
+          ).catch(() => {});
+        }
         await pushSnapshotToServerRunner({
-          syncReason: 'USER_ACTION',
+          syncReason: 'HEARTBEAT',
           clientVisible: typeof document === 'undefined' ? true : !document.hidden,
         });
       }
@@ -2512,8 +3304,9 @@ export default function App() {
 
   // Debounced push of user-initiated state edits & periodic 10s visible heartbeat to Server Auto-Runner
   useEffect(() => {
-    if (!firebaseUser || !isAccountApproved) return;
+    if (!firebaseUser || !isAccountApproved || !initialServerPullCompletedRef.current) return;
     const timer = setTimeout(() => {
+      if (!initialServerPullCompletedRef.current) return;
       void pushSnapshotToServerRunner({
         syncReason: 'USER_ACTION',
         clientVisible: typeof document === 'undefined' ? true : !document.hidden,
@@ -2523,6 +3316,7 @@ export default function App() {
   }, [
     firebaseUser?.uid,
     isAccountApproved,
+    mode,
     bots,
     orders,
     profile.paperBalance,
@@ -2533,6 +3327,8 @@ export default function App() {
     profile.panicKillSwitchActive,
     profile.notifications,
     profile.serverAutoRunEnabled,
+    profile.autoSpotPilot,
+    profile.autoFuturesPilot,
     exchangeKeys,
     isAutoTradeEnabled,
   ]);
@@ -2555,10 +3351,33 @@ export default function App() {
       });
     };
 
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) {
+        // Phone display locked / app backgrounded -> hand off to Cloud Server immediately
+        void pushSnapshotToServerRunner({
+          syncReason: 'VISIBILITY_HIDE',
+          clientVisible: false,
+          keepalive: true,
+        });
+      } else {
+        // Phone display unlocked -> pull server background state before resuming heartbeats
+        void pullAndMergeServerRunnerState(true).then(() => {
+          saveLastBackgroundTickTime(Date.now());
+          void pushSnapshotToServerRunner({
+            syncReason: 'HEARTBEAT',
+            clientVisible: true,
+          });
+        });
+      }
+    };
+
     window.addEventListener('pagehide', handlePageHide);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       clearInterval(hbInterval);
       window.removeEventListener('pagehide', handlePageHide);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [firebaseUser?.uid, isAccountApproved]);
 
@@ -2686,13 +3505,15 @@ export default function App() {
     };
   }, [isAutoTradeEnabled, profile.panicKillSwitchActive, profile.dailyLossProtection?.isCircuitBreakerTripped, mode, firebaseUser?.uid, isAccountApproved]);
 
-  // Reactive invariant guard: ensures NO eligible bot stays RUNNING once daily or consecutive loss limit is hit
+  // Reactive invariant guard: ensures NO eligible bot stays RUNNING once daily, consecutive, or portfolio % loss limit is hit
   useEffect(() => {
     const rec = reconcileDailyLossCircuitBreaker({
       bots: botsRef.current,
       protection: profileRef.current.dailyLossProtection,
       orders: ordersRef.current,
       fallbackMode: modeRef.current,
+      timeZone: profileRef.current.timezone || getActiveTimeZone(),
+      profile: profileRef.current,
     });
     if (!rec.botsChanged && !rec.protectionChanged) return;
     if (rec.botsChanged) {
@@ -2716,6 +3537,8 @@ export default function App() {
   }, [
     bots,
     orders,
+    profile.maxDailyLossLimit,
+    profile.timezone,
     profile.dailyLossProtection?.enabled,
     profile.dailyLossProtection?.maxLossesPerDay,
     profile.dailyLossProtection?.currentDayLosses,
@@ -2728,8 +3551,8 @@ export default function App() {
   ]);
 
   const getBalanceForMode = (prof: UserProfile, targetMode: Mode): number => {
-    if (targetMode === 'LIVE') return prof.liveBalance ?? 12500.0;
-    if (targetMode === 'DEMO') return prof.demoBalance ?? 32450.2;
+    if (targetMode === 'LIVE') return prof.liveBalance ?? 0;
+    if (targetMode === 'DEMO') return prof.demoBalance ?? 0;
     return prof.paperBalance;
   };
 
@@ -2744,17 +3567,23 @@ export default function App() {
       targetMode === 'PAPER'
         ? (prof.initialPaperBalance ?? currentBal)
         : currentBal;
+    const explicitHoldings = prof.spotHoldings?.[targetMode];
     const holdings =
-      prof.spotHoldings?.[targetMode] ??
-      reconstructSpotHoldingsFromOrders(currentOrders, currentBots, targetMode);
+      explicitHoldings !== undefined
+        ? explicitHoldings
+        : reconstructSpotHoldingsFromOrders(currentOrders, currentBots, targetMode);
 
-    return bootstrapWalletAccount({
+    const bootstrapped = bootstrapWalletAccount({
       existingWallet: prof.wallets?.[targetMode],
       mode: targetMode,
       currentBalance: currentBal,
       initialDeposit,
       existingHoldings: holdings,
     });
+    const withHoldings = reconcileSpotWalletWithOpenBots(bootstrapped, currentBots);
+    return targetMode === 'PAPER'
+      ? reconcileMissingSpotBuyFillEntries(withHoldings, currentBots, currentOrders)
+      : withHoldings;
   };
 
   // Save changes to local storage, keep wallet ledger synchronized with external cash adjustments, and sync approved balances to Firestore
@@ -2784,8 +3613,10 @@ export default function App() {
       }
     }
 
+    const resolvedTimeZone = setActiveTimeZone(newProfile.timezone);
     const finalProfile: UserProfile = {
       ...newProfile,
+      timezone: resolvedTimeZone,
       wallets: Object.keys(nextWallets).length > 0 ? nextWallets : newProfile.wallets,
     };
 
@@ -2795,14 +3626,14 @@ export default function App() {
     const balanceOrNameChanged =
       prevProfile.name !== finalProfile.name ||
       prevProfile.paperBalance !== finalProfile.paperBalance ||
-      (prevProfile.demoBalance ?? 32450.2) !== (finalProfile.demoBalance ?? 32450.2) ||
-      (prevProfile.liveBalance ?? 12500.0) !== (finalProfile.liveBalance ?? 12500.0);
+      (prevProfile.demoBalance ?? 0) !== (finalProfile.demoBalance ?? 0) ||
+      (prevProfile.liveBalance ?? 0) !== (finalProfile.liveBalance ?? 0);
     if (balanceOrNameChanged && firebaseUser && userAccount?.accountStatus === 'APPROVED') {
       syncApprovedUserBalances(firebaseUser.uid, {
         displayName: finalProfile.name,
         paperBalance: finalProfile.paperBalance,
-        demoBalance: finalProfile.demoBalance ?? 32450.2,
-        liveBalance: finalProfile.liveBalance ?? 12500.0,
+        demoBalance: finalProfile.demoBalance ?? 0,
+        liveBalance: finalProfile.liveBalance ?? 0,
       }).catch(() => {});
     }
 
@@ -2816,6 +3647,21 @@ export default function App() {
       ).catch(() => {});
     }
   };
+
+  // Client-side Daily Morning Greeting scheduler (runs immediately at app open in 05:00–11:59 local time)
+  useEffect(() => {
+    const checkAndSendMorningGreeting = () => {
+      if (!authReady || !firebaseUser?.emailVerified) return;
+      void dispatchMorningGreetingIfDue(false);
+    };
+
+    const initTimer = window.setTimeout(checkAndSendMorningGreeting, 350);
+    const interval = window.setInterval(checkAndSendMorningGreeting, 5 * 60_000);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+    };
+  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, profile.notifications?.morningGreetingEnabled, profile.notifications?.telegramEnabled, profile.notifications?.telegramBotToken, profile.notifications?.telegramChatId, profile.notifications?.lastMorningGreetingDate]);
 
   const handleUpdateSimulatedBalance = (targetMode: 'PAPER' | 'DEMO', rawAmount: number) => {
     const parsed = Number(rawAmount);
@@ -2856,10 +3702,20 @@ export default function App() {
     if (!Number.isFinite(parsed) || parsed < 0) return;
     const sanitized = Math.max(0, Math.min(100000000, Number(parsed.toFixed(2))));
     const baseProfile = profileRef.current;
+    const curSummary = calculateFuturesPaperAccountSummary(
+      botsRef.current,
+      baseProfile.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE,
+      tickersRef.current,
+      'PAPER'
+    );
+    const impliedInitial = roundDec(
+      Math.max(0, sanitized + curSummary.lockedMargin - curSummary.realizedPnl),
+      2
+    );
     handleSaveProfile({
       ...baseProfile,
       futuresPaperBalance: sanitized,
-      futuresPaperInitialBalance: sanitized,
+      futuresPaperInitialBalance: impliedInitial,
     });
     showToast(
       `🔥 Futures Paper Margin updated to $${sanitized.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Virtual USDT`
@@ -2867,6 +3723,7 @@ export default function App() {
   };
 
   const handleSaveBots = (newBots: BotModel[]) => {
+    hasExplicitLocalBotsRef.current = true;
     botsRef.current = newBots;
     setBots(newBots);
     storage.saveBots(newBots);
@@ -2960,8 +3817,15 @@ export default function App() {
       }
     }
 
+    const curFutAvail = curProf.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE;
+    const curFutLocked = resetBots
+      .filter((b) => (b.mode || 'PAPER') === 'PAPER' && b.strategy === 'FUTURES_GRID' && b.futuresPosition && b.futuresPosition.quantity > 1e-8)
+      .reduce((sum, b) => sum + (b.futuresPosition?.marginUsed || 0), 0);
     const updatedProfile: UserProfile = {
       ...curProf,
+      ...(scope === 'ALL' || scope === 'PAPER'
+        ? { futuresPaperInitialBalance: roundDec(curFutAvail + curFutLocked, 2) }
+        : {}),
       wallets: nextWallets,
       dailyLossProtection: {
         ...curProf.dailyLossProtection,
@@ -2998,6 +3862,14 @@ export default function App() {
           }
         }
       })();
+    }
+
+    if (initialServerPullCompletedRef.current) {
+      void pushSnapshotToServerRunner({
+        syncReason: 'USER_ACTION',
+        clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+        keepalive: true,
+      });
     }
 
     showToast(
@@ -3074,6 +3946,14 @@ export default function App() {
           await syncTradingBotsToFirestore(firebaseUser.uid, nextBots, tracker).catch(() => {});
         }
       })();
+    }
+
+    if (initialServerPullCompletedRef.current) {
+      void pushSnapshotToServerRunner({
+        syncReason: 'USER_ACTION',
+        clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+        keepalive: true,
+      });
     }
 
     showToast(`🗑️ Deleted order ${target.symbol} from history.`);
@@ -3659,6 +4539,8 @@ export default function App() {
       protection: profileRef.current.dailyLossProtection,
       orders: ordersRef.current,
       fallbackMode: activeMode,
+      timeZone: profileRef.current.timezone || getActiveTimeZone(),
+      profile: profileRef.current,
     }).protection;
     const maxLimit = Math.max(1, latestProtection.maxLossesPerDay || 3);
     const blockedByCircuitBreaker = isModeBlockedByDailyLimit(activeMode);
@@ -3908,7 +4790,11 @@ export default function App() {
       return;
     }
 
-    const normProtForPanic = normalizeDailyLossProtection(currentProfile.dailyLossProtection);
+    const normProtForPanic = normalizeDailyLossProtection(
+      currentProfile.dailyLossProtection,
+      new Date(),
+      currentProfile.timezone || getActiveTimeZone()
+    );
     const panicCheck = assessMarketPanicState({
       tickers: tickersRef.current,
       news: newsRef.current,
@@ -4073,7 +4959,7 @@ export default function App() {
     if (autoSpotInFlightRef.current) return;
     const curProfile = profileRef.current;
     const curPilot = curProfile.autoSpotPilot || {
-      enabled: true,
+      enabled: false,
       maxConcurrentBots: 3,
       capitalPerBot: 500,
       strategyPreference: 'AUTO' as const,
@@ -4097,7 +4983,11 @@ export default function App() {
       return;
     }
 
-    const normProt = normalizeDailyLossProtection(curProfile.dailyLossProtection);
+    const normProt = normalizeDailyLossProtection(
+      curProfile.dailyLossProtection,
+      new Date(),
+      curProfile.timezone || getActiveTimeZone()
+    );
     const maxProtLimit = Math.max(1, normProt.maxLossesPerDay || 3);
     if (isModeBlockedByDailyLimit(activeMode)) {
       return;
@@ -4167,28 +5057,41 @@ export default function App() {
         lastScanTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       });
 
+      const latestProf = profileRef.current;
+      const latestPilot = latestProf.autoSpotPilot || curPilot;
+      if (
+        (!forceImmediate && !latestPilot.enabled) ||
+        !approvedRef.current ||
+        !autoTradeRef.current ||
+        latestProf.panicKillSwitchActive ||
+        modeRef.current !== activeMode ||
+        isModeBlockedByDailyLimit(activeMode)
+      ) {
+        return;
+      }
+
+      const latestAvailUsdt = ensureModeWallet(latestProf, activeMode).availableUsdt;
       const batch = selectAutoSpotDeploymentBatch({
         candidates: scan.candidates,
         existingBots: botsRef.current,
         mode: activeMode,
-        availableUsdt: modeWallet.availableUsdt,
+        availableUsdt: latestAvailUsdt,
         desiredCount: batchDesired,
         capitalPerBot: perBotCapital,
-        strategyPreference: curPilot.strategyPreference,
+        strategyPreference: latestPilot.strategyPreference,
       });
       if (batch.selected.length > 0) {
         profileRef.current = {
           ...profileRef.current,
           autoSpotPilot: {
-            ...curPilot,
-            enabled: curPilot.enabled,
+            ...latestPilot,
             lastAutoLaunchAt: Date.now(),
           },
         };
         handleDeployAutoSpotBatch({
           selectedCandidates: batch.selected,
           capitalPerBot: perBotCapital,
-          strategyPreference: curPilot.strategyPreference,
+          strategyPreference: latestPilot.strategyPreference,
           targetMode: activeMode,
         });
       } else if (forceImmediate && batch.skippedReason) {
@@ -4252,7 +5155,11 @@ export default function App() {
       return;
     }
 
-    const latestProtection = normalizeDailyLossProtection(currentProfile.dailyLossProtection);
+    const latestProtection = normalizeDailyLossProtection(
+      currentProfile.dailyLossProtection,
+      new Date(),
+      currentProfile.timezone || getActiveTimeZone()
+    );
     const maxLimit = Math.max(1, latestProtection.maxLossesPerDay || 3);
     if (isModeBlockedByDailyLimit(activeMode)) {
       showToast(`🛑 Daily Loss Circuit Breaker is tripped — reset or resume before launching ${activeMode} Futures bots.`);
@@ -4285,7 +5192,7 @@ export default function App() {
       desiredCount: params.selectedCandidates.length,
       capitalPerBot: params.capitalPerBot,
       leverage: Math.max(1, Math.min(10, Math.round(params.leverage || 3))),
-      marginType: 'ISOLATED',
+      marginType: params.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
       sidePreference: params.sidePreference,
       enforceSpotOnlyScope: false,
     });
@@ -4311,10 +5218,19 @@ export default function App() {
       setTickers(nextTickers);
     }
 
-    const createdFuturesBots: BotModel[] = deployment.botDrafts.map((draft, idx) => {
+    const activeFutPairsNow = new Set(
+      botsRef.current
+        .filter((b) => (b.mode || 'PAPER') === activeMode && b.status === 'RUNNING' && b.strategy === 'FUTURES_GRID')
+        .map((b) => String(b.pair || '').trim().toUpperCase())
+    );
+    const createdFuturesBots: BotModel[] = [];
+    deployment.botDrafts.forEach((draft, idx) => {
+      const normPair = String(draft.pair || 'BTC/USDT').trim().toUpperCase();
+      if (activeFutPairsNow.has(normPair)) return;
+      activeFutPairsNow.add(normPair);
       const safeCfg = enforceFuturesConfigSafety(draft.config || { investmentAmount: params.capitalPerBot });
       const futBatchIso = toUtcIso(draft.createdTime) ?? new Date().toISOString();
-      return {
+      createdFuturesBots.push({
         id: 'bot_autofut_' + Math.random().toString(36).substring(2, 8) + '_' + idx,
         name: draft.name || `Auto ${draft.pair?.split('/')[0] || 'BTC'} ${safeCfg.leverage}x Futures`,
         pair: draft.pair || 'BTC/USDT',
@@ -4336,12 +5252,18 @@ export default function App() {
         processedSignalKeys: [],
         config: safeCfg,
         logs: draft.logs || [],
-      };
+      });
     });
+
+    if (createdFuturesBots.length === 0) {
+      showToast(`⚠️ Selected Futures pairs already have active running bots in ${activeMode} mode.`);
+      return;
+    }
 
     handleSaveBots([...createdFuturesBots, ...botsRef.current]);
     const pairLabels = createdFuturesBots.map((b) => `${b.pair} (${b.config.leverage}x ${b.config.futuresSide || 'AUTO'})`).join(', ');
-    showToast(`🔥 [${activeMode} FUTURES] Launched ${createdFuturesBots.length} Isolated Bot(s): ${pairLabels}`);
+    const deployedMarginLabel = params.marginType === 'CROSS' ? 'Cross' : 'Isolated';
+    showToast(`🔥 [${activeMode} FUTURES] Launched ${createdFuturesBots.length} ${deployedMarginLabel} Bot(s): ${pairLabels}`);
 
     void refreshChartAnalysisForRunningBots(createdFuturesBots.map((b) => b.pair)).then(() => {
       runBotExecutionCycle(nextTickers);
@@ -4388,7 +5310,11 @@ export default function App() {
       return;
     }
 
-    const normFutProt = normalizeDailyLossProtection(curProfile.dailyLossProtection);
+    const normFutProt = normalizeDailyLossProtection(
+      curProfile.dailyLossProtection,
+      new Date(),
+      curProfile.timezone || getActiveTimeZone()
+    );
     const maxFutLimit = Math.max(1, normFutProt.maxLossesPerDay || 3);
     if (isModeBlockedByDailyLimit(activeMode)) {
       if (forceImmediate) {
@@ -4456,17 +5382,35 @@ export default function App() {
         lastScanTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       });
 
+      const latestProf = profileRef.current;
+      const latestPilot = latestProf.autoFuturesPilot || curPilot;
+      if (
+        (!forceImmediate && !latestPilot.enabled) ||
+        !approvedRef.current ||
+        !autoTradeRef.current ||
+        latestProf.panicKillSwitchActive ||
+        modeRef.current !== activeMode ||
+        isModeBlockedByDailyLimit(activeMode)
+      ) {
+        return;
+      }
+
+      const latestAvailFutures = isRealExchange
+        ? getBalanceForMode(latestProf, activeMode)
+        : (latestProf.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE);
       const desiredSlots = Math.max(1, cap - runningAutoFutCount);
+      const resolvedPilotMarginType: 'ISOLATED' | 'CROSS' =
+        latestPilot.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED';
       const batch = selectAutoFuturesDeploymentBatch({
         candidates: scan.candidates,
         existingBots: botsRef.current,
         mode: activeMode,
-        availableUsdt: availFutures,
+        availableUsdt: latestAvailFutures,
         desiredCount: desiredSlots,
-        capitalPerBot: curPilot.capitalPerBot || 300,
-        leverage: curPilot.leverage || 3,
-        marginType: 'ISOLATED',
-        sidePreference: curPilot.sidePreference,
+        capitalPerBot: latestPilot.capitalPerBot || 300,
+        leverage: latestPilot.leverage || 3,
+        marginType: resolvedPilotMarginType,
+        sidePreference: latestPilot.sidePreference,
         enforceSpotOnlyScope: false,
       });
 
@@ -4474,17 +5418,17 @@ export default function App() {
         profileRef.current = {
           ...profileRef.current,
           autoFuturesPilot: {
-            ...curPilot,
-            marginType: 'ISOLATED',
+            ...latestPilot,
+            marginType: resolvedPilotMarginType,
             lastAutoLaunchAt: Date.now(),
           },
         };
         handleDeployAutoFuturesBatch({
           selectedCandidates: batch.selected,
-          capitalPerBot: curPilot.capitalPerBot || 300,
-          leverage: curPilot.leverage || 3,
-          marginType: 'ISOLATED',
-          sidePreference: curPilot.sidePreference,
+          capitalPerBot: latestPilot.capitalPerBot || 300,
+          leverage: latestPilot.leverage || 3,
+          marginType: resolvedPilotMarginType,
+          sidePreference: latestPilot.sidePreference,
           targetMode: activeMode,
         });
       } else if (forceImmediate && batch.skippedReason) {
@@ -4538,11 +5482,14 @@ export default function App() {
         const modified = manuallyCancelBotOrder(b, orderId);
         if (target) {
           const botMode: Mode = b.mode || modeRef.current;
-          if (target.status === 'OPEN') {
+          if (target.status === 'OPEN' || target.status === 'PARTIALLY_FILLED') {
             releasedMode = botMode;
             releasedSide = target.side;
             releasedSymbol = b.pair;
-            releasedQty = target.amount;
+            releasedQty =
+              typeof target.remainingQuantity === 'number' && Number.isFinite(target.remainingQuantity)
+                ? Math.max(0, target.remainingQuantity)
+                : Math.max(0, (target.requestedQuantity ?? target.amount) - (target.filledQuantity ?? 0));
           }
           canceledOrderRecord = {
             id: `ord_can_${orderId}_${Date.now()}`,
@@ -4622,6 +5569,8 @@ export default function App() {
       protection: profileRef.current.dailyLossProtection,
       orders: ordersRef.current,
       fallbackMode: targetMode,
+      timeZone: profileRef.current.timezone || getActiveTimeZone(),
+      profile: profileRef.current,
     }).protection;
     const modeMatchesTrip = !protection.trippedMode || protection.trippedMode === targetMode;
     if (protection.isCircuitBreakerTripped && modeMatchesTrip) return true;
@@ -4642,9 +5591,15 @@ export default function App() {
     if (targetBot && targetBot.status !== 'RUNNING') {
       const botMode: Mode = targetBot.mode || 'PAPER';
       if (isModeBlockedByDailyLimit(botMode)) {
-        const prot = normalizeDailyLossProtection(profileRef.current.dailyLossProtection);
+        const prot = normalizeDailyLossProtection(
+          profileRef.current.dailyLossProtection,
+          new Date(),
+          profileRef.current.timezone || getActiveTimeZone()
+        );
+        const detail =
+          prot.trippedReason || `${prot.currentDayLosses}/${prot.maxLossesPerDay} daily losses`;
         showToast(
-          `🛑 Cannot resume "${targetBot.name}" — ${botMode} Daily Loss Circuit Breaker (${prot.currentDayLosses}/${prot.maxLossesPerDay}) is active. Use "Resume All Bots" or "Reset Count" in Circuit Breaker first.`
+          `🛑 Cannot resume "${targetBot.name}" — ${botMode} Daily Loss Circuit Breaker (${detail}) is active. Use "Resume All Bots" or "Reset Count" in Circuit Breaker first.`
         );
         return;
       }
@@ -4670,21 +5625,26 @@ export default function App() {
     }
   };
 
-  const releaseDeletedBotsReservations = (removedBots: BotModel[]) => {
+  const releaseDeletedBotsReservations = (
+    removedBots: BotModel[],
+    remainingBots: BotModel[] = botsRef.current
+  ) => {
     if (removedBots.length === 0) return;
     const curProf = profileRef.current;
     const touchedModes = new Set<Mode>();
     const walletsByMode: Partial<Record<Mode, WalletAccount>> = {};
+    const removedBotIdSet = new Set(removedBots.map((b) => b.id));
     let releasedFuturesMargin = 0;
+    const generatedSellOrders: Order[] = [];
 
     for (const bot of removedBots) {
       const bMode: Mode = bot.mode || 'PAPER';
       if (bot.strategy === 'FUTURES_GRID' && bMode === 'PAPER' && bot.futuresPosition?.marginUsed) {
         releasedFuturesMargin = roundDec(releasedFuturesMargin + bot.futuresPosition.marginUsed, 2);
       }
-      let w = walletsByMode[bMode] || ensureModeWallet(curProf, bMode);
+      let w = walletsByMode[bMode] || ensureModeWallet(curProf, bMode, remainingBots, ordersRef.current);
       for (const ord of bot.activeGridOrders || []) {
-        if (ord.status !== 'OPEN') continue;
+        if (ord.status !== 'OPEN' && ord.status !== 'PARTIALLY_FILLED') continue;
         if (ord.side === 'BUY') {
           const res = cancelBuyOrderReservation(w, {
             orderId: ord.id,
@@ -4695,11 +5655,12 @@ export default function App() {
             touchedModes.add(bMode);
           }
         } else if (ord.side === 'SELL') {
+          const remSell = Math.max(0, ord.remainingQuantity ?? ord.amount);
           const res = cancelSellOrderReservation(w, {
             orderId: ord.id,
             botId: bot.id,
             symbol: bot.pair,
-            quantity: ord.amount,
+            quantity: remSell,
             reason: `Released asset reservation upon deleting bot "${bot.name}"`,
           });
           if (res.ok && res.entriesAdded.length > 0) {
@@ -4709,6 +5670,114 @@ export default function App() {
         }
       }
       walletsByMode[bMode] = w;
+    }
+
+    for (const bMode of ['PAPER', 'DEMO', 'LIVE'] as Mode[]) {
+      const hasRemovedInMode = removedBots.some((b) => (b.mode || 'PAPER') === bMode);
+      if (!hasRemovedInMode && !walletsByMode[bMode]) continue;
+      let w = walletsByMode[bMode] || ensureModeWallet(curProf, bMode, remainingBots, ordersRef.current);
+      const orphanRes = reconcileOrphanedWalletLocks(w, remainingBots, {
+        deletedBotIds: removedBotIdSet,
+        releaseAllUnbackedReservations: true,
+      });
+      if (orphanRes.changed) {
+        w = orphanRes.wallet;
+        touchedModes.add(bMode);
+      }
+
+      // Close open Spot holdings of deleted PAPER bots (including GRID & orphaned bot holdings when all Spot bots are removed) back to USDT unless another remaining bot uses that asset
+      if (bMode === 'PAPER') {
+        const remainingPaperSpotBots = remainingBots.filter(
+          (rb) => rb.strategy !== 'FUTURES_GRID' && (rb.mode || 'PAPER') === 'PAPER'
+        );
+        const remainingSpotAssets = new Set<string>();
+        for (const rb of remainingPaperSpotBots) {
+          const openAsset = (rb.openPosition?.baseAsset || '').toUpperCase();
+          const pairAsset = (rb.pair.split('/')[0] || '').toUpperCase();
+          if (openAsset) remainingSpotAssets.add(openAsset);
+          if (pairAsset) remainingSpotAssets.add(pairAsset);
+        }
+
+        const capByAsset: Record<string, number> = {};
+        const uncappedAssets = new Set<string>();
+
+        for (const bot of removedBots) {
+          if (bot.strategy === 'FUTURES_GRID' || (bot.mode || 'PAPER') !== 'PAPER') continue;
+          const asset = (bot.openPosition?.baseAsset || bot.pair.split('/')[0] || '').toUpperCase();
+          if (!asset || remainingSpotAssets.has(asset)) continue;
+          const qty = Number(bot.openPosition?.quantity || 0);
+          if (bot.strategy === 'GRID' || qty <= 0) {
+            uncappedAssets.add(asset);
+          } else if (!uncappedAssets.has(asset)) {
+            capByAsset[asset] = roundDec((capByAsset[asset] || 0) + qty, 8);
+          }
+        }
+
+        if (remainingPaperSpotBots.length === 0) {
+          for (const assetKey of Object.keys(w.holdings || {})) {
+            const asset = assetKey.toUpperCase();
+            if (!asset || remainingSpotAssets.has(asset)) continue;
+            const hasManualQuickTradeBuy = (w.ledger || []).some(
+              (entry) => entry.asset?.toUpperCase() === asset && entry.type === 'BUY_FILL' && !entry.botId
+            );
+            if (!hasManualQuickTradeBuy) {
+              uncappedAssets.add(asset);
+            }
+          }
+        }
+
+        const filteredCapByAsset: Record<string, number> = {};
+        for (const [asset, qty] of Object.entries(capByAsset)) {
+          if (!uncappedAssets.has(asset) && qty > 0) {
+            filteredCapByAsset[asset] = qty;
+          }
+        }
+        const targetAssets = Array.from(
+          new Set([...Object.keys(filteredCapByAsset), ...Array.from(uncappedAssets)])
+        );
+
+        if (targetAssets.length > 0) {
+          const now = new Date();
+          const liq = liquidateSpotHoldingsToUsdt(w, {
+            tickers: tickersRef.current,
+            targetAssets,
+            ...(Object.keys(filteredCapByAsset).length > 0
+              ? { maxQuantityByAsset: filteredCapByAsset }
+              : {}),
+            now,
+          });
+          if (liq.changed) {
+            w = liq.wallet;
+            touchedModes.add('PAPER');
+            for (const sold of liq.soldAssets) {
+              generatedSellOrders.push({
+                id: `ord_del_sell_${sold.asset}_${now.getTime()}_${Math.random().toString(36).slice(2, 6)}`,
+                botId: 'MANUAL_RELEASE',
+                symbol: sold.symbol,
+                side: 'SELL',
+                type: 'MARKET',
+                price: sold.price,
+                amount: sold.quantity,
+                total: roundDec(sold.price * sold.quantity, 2),
+                fee: sold.feeUsdt,
+                status: 'FILLED',
+                timestamp: now.toISOString(),
+                isDemo: true,
+                mode: 'PAPER',
+                outcome: sold.realizedPnl >= 0 ? 'WIN' : 'LOSS',
+                pnl: sold.realizedPnl,
+                reason: 'Auto-closed Spot holding back to USDT on bot deletion',
+              });
+            }
+          }
+        }
+      }
+
+      walletsByMode[bMode] = w;
+    }
+
+    if (generatedSellOrders.length > 0) {
+      handleSaveOrders([...generatedSellOrders, ...ordersRef.current]);
     }
 
     if (touchedModes.size > 0 || releasedFuturesMargin > 0) {
@@ -4732,15 +5801,181 @@ export default function App() {
     }
   };
 
+  const handleReleaseIdleSpotToUsdt = (targetAssets?: string[], targetMode: Mode = modeRef.current) => {
+    const curProf = profileRef.current;
+    const modeBots = botsRef.current.filter(
+      (b) => b.strategy !== 'FUTURES_GRID' && (b.mode || 'PAPER') === targetMode
+    );
+    const runningSpotAssets = new Set(
+      modeBots
+        .filter((b) => b.status === 'RUNNING')
+        .map((b) => (b.openPosition?.baseAsset || b.pair.split('/')[0] || '').toUpperCase())
+        .filter(Boolean)
+    );
+
+    if (targetAssets && targetAssets.length > 0) {
+      const blocked = targetAssets.filter((a) => runningSpotAssets.has(a.toUpperCase()));
+      if (blocked.length > 0) {
+        showToast(`⚠️ Pause the running ${blocked.join(', ')} bot first before selling its holding.`);
+        return;
+      }
+    }
+
+    let workingWallet = ensureModeWallet(curProf, targetMode, botsRef.current, ordersRef.current);
+    const orphanRes = reconcileOrphanedWalletLocks(workingWallet, botsRef.current, {
+      releaseAllUnbackedReservations: !targetAssets || targetAssets.length === 0,
+    });
+    workingWallet = orphanRes.wallet;
+
+    const allHeldAssets = Object.keys(workingWallet.holdings || {});
+    const assetsToLiquidate =
+      targetAssets && targetAssets.length > 0
+        ? targetAssets.map((a) => a.toUpperCase())
+        : allHeldAssets.filter((a) => !runningSpotAssets.has(a.toUpperCase()));
+
+    const now = new Date();
+    const liqRes =
+      assetsToLiquidate.length > 0
+        ? liquidateSpotHoldingsToUsdt(workingWallet, {
+            tickers: tickersRef.current,
+            targetAssets: assetsToLiquidate,
+            now,
+          })
+        : { wallet: workingWallet, soldAssets: [], totalProceedsUsdt: 0, changed: false };
+    workingWallet = liqRes.wallet;
+
+    if (!orphanRes.changed && !liqRes.changed) {
+      showToast('ℹ️ No idle Spot holdings or orphaned reservations to release.');
+      return;
+    }
+
+    const soldAssetSet = new Set(liqRes.soldAssets.map((s) => s.asset.toUpperCase()));
+    if (soldAssetSet.size > 0) {
+      const updatedBots = botsRef.current.map((b) => {
+        if (
+          b.strategy === 'FUTURES_GRID' ||
+          (b.mode || 'PAPER') !== targetMode ||
+          b.status === 'RUNNING'
+        ) {
+          return b;
+        }
+        const bAsset = (b.openPosition?.baseAsset || b.pair.split('/')[0] || '').toUpperCase();
+        if (!bAsset || !soldAssetSet.has(bAsset)) return b;
+        const cancelTime = now.toISOString();
+        return {
+          ...b,
+          openPosition: null,
+          activeOrdersCount: 0,
+          activeGridOrders: (b.activeGridOrders || []).map((ord) =>
+            ord.status === 'OPEN' || ord.status === 'PARTIALLY_FILLED'
+              ? { ...ord, status: 'CANCELED' as const, canceledAt: cancelTime }
+              : ord
+          ),
+          lastActivityAt: cancelTime,
+          logs: [
+            {
+              id: `l_rel_${now.getTime()}`,
+              timestamp: cancelTime,
+              level: 'INFO' as const,
+              message: `💰 Idle ${bAsset} holding released back to ${targetMode} Available USDT`,
+            },
+            ...b.logs,
+          ].slice(0, 50),
+        };
+      });
+      handleSaveBots(updatedBots);
+    }
+
+    if (liqRes.soldAssets.length > 0) {
+      const newOrders: Order[] = liqRes.soldAssets.map((sold, idx) => ({
+        id: `ord_idle_rel_${sold.asset}_${now.getTime()}_${idx}`,
+        botId: 'MANUAL_RELEASE',
+        symbol: sold.symbol,
+        side: 'SELL',
+        type: 'MARKET',
+        price: sold.price,
+        amount: sold.quantity,
+        total: roundDec(sold.price * sold.quantity, 2),
+        fee: sold.feeUsdt,
+        status: 'FILLED',
+        timestamp: now.toISOString(),
+        isDemo: targetMode !== 'LIVE',
+        mode: targetMode,
+        outcome: sold.realizedPnl >= 0 ? 'WIN' : 'LOSS',
+        pnl: sold.realizedPnl,
+        reason: 'Manual Release Idle Spot Holding to Available USDT',
+      }));
+      handleSaveOrders([...newOrders, ...ordersRef.current]);
+    }
+
+    const nextAvail = roundDec(workingWallet.availableUsdt, 2);
+    handleSaveProfile({
+      ...curProf,
+      paperBalance: targetMode === 'PAPER' ? nextAvail : curProf.paperBalance,
+      demoBalance: targetMode === 'DEMO' ? nextAvail : curProf.demoBalance,
+      liveBalance: targetMode === 'LIVE' ? nextAvail : curProf.liveBalance,
+      wallets: {
+        ...(curProf.wallets || {}),
+        [targetMode]: workingWallet,
+      },
+      spotHoldings: {
+        ...(curProf.spotHoldings || {}),
+        [targetMode]: workingWallet.holdings,
+      },
+    });
+
+    if (initialServerPullCompletedRef.current) {
+      void pushSnapshotToServerRunner({
+        syncReason: 'USER_ACTION',
+        clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+        keepalive: false,
+      });
+    }
+
+    const totalReleased = roundDec(orphanRes.releasedReserveUsdt + liqRes.totalProceedsUsdt, 2);
+    showToast(
+      `💰 Released $${totalReleased.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT back to Spot Available ($${nextAvail.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}).`
+    );
+  };
+
   // Delete bot (releases any open order reservations back to available wallet/holdings)
   const handleDeleteBot = (botId: string) => {
     locallyDeletedBotIdsRef.current.add(botId);
+    if (!tradingSyncTrackerRef.current.deletedBotIds) {
+      tradingSyncTrackerRef.current.deletedBotIds = new Set<string>();
+    }
+    tradingSyncTrackerRef.current.deletedBotIds.add(botId);
+    storage.addDeletedBotIds([botId], firebaseUser?.uid);
     const removed = botsRef.current.filter((b) => b.id === botId);
     const updated = botsRef.current.filter(b => b.id !== botId);
     handleSaveBots(updated);
     releaseDeletedBotsReservations(removed);
     if (firebaseUser && approvedRef.current) {
       void deleteTradingBotFromFirestore(firebaseUser.uid, botId, tradingSyncTrackerRef.current).catch(() => {});
+      void deleteBotsOnServerRunner({
+        botIds: [botId],
+        cachedToken: cachedIdTokenRef.current,
+      })
+        .then((res) => {
+          if (res?.success && typeof res.serverRevision === 'number') {
+            knownServerRevisionRef.current = Math.max(knownServerRevisionRef.current, res.serverRevision);
+          }
+        })
+        .finally(() => {
+          if (initialServerPullCompletedRef.current) {
+            void pushSnapshotToServerRunner({
+              syncReason: 'USER_ACTION',
+              clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+              keepalive: false,
+            });
+          }
+        });
+    } else if (initialServerPullCompletedRef.current) {
+      void pushSnapshotToServerRunner({
+        syncReason: 'USER_ACTION',
+        clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+        keepalive: false,
+      });
     }
     showToast('Bot stopped and deleted.');
   };
@@ -4880,14 +6115,24 @@ export default function App() {
     }
 
     const curProf = profileRef.current;
-    let nextProtection = normalizeDailyLossProtection(curProf.dailyLossProtection);
+    const activeSpotOrFutTz = curProf.timezone || getActiveTimeZone();
+    let nextProtection = normalizeDailyLossProtection(
+      curProf.dailyLossProtection,
+      new Date(),
+      activeSpotOrFutTz
+    );
 
     if (targetBot.strategy === 'FUTURES_GRID') {
       const availFutures = isRealExchange
         ? (ensureModeWallet(curProf, botMode).availableUsdt ?? getBalanceForMode(curProf, botMode))
         : (curProf.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE);
+      const cleanQuickSym = targetBot.pair.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+      const quickFundingPct =
+        futuresFundingRatesRef.current.get(cleanQuickSym) ??
+        futuresFundingRatesRef.current.get(targetBot.pair.toUpperCase());
       const futRes = executeQuickExitForFuturesBot(targetBot, ticker, {
         availableFuturesMargin: availFutures,
+        fundingRatePct: quickFundingPct,
         allowRealExchangeMode: isRealExchange,
         executionVenueTag: exchKey
           ? `${exchKey.exchangeId.toUpperCase()}_FUTURES_${exchKey.isTestnet ? 'TESTNET' : 'MAINNET'}`
@@ -4962,10 +6207,11 @@ export default function App() {
         handleSaveOrders(nextOrdersList);
       }
 
+      const activeTz = curProf.timezone || getActiveTimeZone();
       if (futRes.occurredLoss) {
-        nextProtection = recordLossOnProtection(nextProtection, 1).protection;
+        nextProtection = recordLossOnProtection(nextProtection, 1, new Date(), activeTz).protection;
       } else if (futRes.pnlChange > 0) {
-        nextProtection = recordWinOnProtection(nextProtection);
+        nextProtection = recordWinOnProtection(nextProtection, new Date(), activeTz);
       }
 
       const reconciled = reconcileDailyLossCircuitBreaker({
@@ -4973,6 +6219,8 @@ export default function App() {
         protection: nextProtection,
         orders: nextOrdersList,
         fallbackMode: botMode,
+        timeZone: activeTz,
+        profile: curProf,
       });
       handleSaveBots(reconciled.bots);
       nextProtection = reconciled.protection;
@@ -5049,6 +6297,7 @@ export default function App() {
     const spotRes = executeQuickSellForSpotBot(targetBot, ticker, {
       wallet: modeWallet,
       orderBook: liveOrderBook,
+      timeZone: curProf.timezone || getActiveTimeZone(),
     });
     if (!spotRes.ok) {
       showToast(`⚠️ ${spotRes.reason || 'Quick Sell failed.'}`);
@@ -5122,10 +6371,11 @@ export default function App() {
       handleSaveOrders(nextOrdersList);
     }
 
+    const spotActiveTz = curProf.timezone || getActiveTimeZone();
     if (spotRes.occurredLoss) {
-      nextProtection = recordLossOnProtection(nextProtection, 1).protection;
+      nextProtection = recordLossOnProtection(nextProtection, 1, new Date(), spotActiveTz).protection;
     } else if (spotRes.realizedPnl > 0) {
-      nextProtection = recordWinOnProtection(nextProtection);
+      nextProtection = recordWinOnProtection(nextProtection, new Date(), spotActiveTz);
     }
 
     const reconciled = reconcileDailyLossCircuitBreaker({
@@ -5133,6 +6383,8 @@ export default function App() {
       protection: nextProtection,
       orders: nextOrdersList,
       fallbackMode: botMode,
+      timeZone: spotActiveTz,
+      profile: curProf,
     });
     handleSaveBots(reconciled.bots);
     nextProtection = reconciled.protection;
@@ -5215,7 +6467,11 @@ export default function App() {
     if (targetStatus === 'PAUSED') {
       showToast(`⏸️ ${updatedCount > 0 ? updatedCount : botIds.length} bot(s) paused.`);
     } else if (blockedCount > 0 && updatedCount === 0) {
-      const prot = normalizeDailyLossProtection(profileRef.current.dailyLossProtection);
+      const prot = normalizeDailyLossProtection(
+        profileRef.current.dailyLossProtection,
+        new Date(),
+        profileRef.current.timezone || getActiveTimeZone()
+      );
       showToast(`🛑 Daily Loss Circuit Breaker (${prot.currentDayLosses}/${prot.maxLossesPerDay}) is active! Reset or clear Circuit Breaker before resuming.`);
     } else if (blockedCount > 0) {
       showToast(`▶️ ${updatedCount} bot(s) resumed. 🛑 ${blockedCount} bot(s) kept PAUSED by Daily Loss Circuit Breaker.`);
@@ -5225,9 +6481,19 @@ export default function App() {
   };
 
   // Bulk delete bots (releases all open order reservations back to available wallet/holdings)
-  const handleBulkDeleteBots = (botIds: string[]) => {
+  const handleBulkDeleteBots = (
+    botIds: string[],
+    options?: { pauseAutoSpotPilot?: boolean; pauseAutoFuturesPilot?: boolean }
+  ) => {
     if (botIds.length === 0) return;
-    botIds.forEach((id) => locallyDeletedBotIdsRef.current.add(id));
+    if (!tradingSyncTrackerRef.current.deletedBotIds) {
+      tradingSyncTrackerRef.current.deletedBotIds = new Set<string>();
+    }
+    botIds.forEach((id) => {
+      locallyDeletedBotIdsRef.current.add(id);
+      tradingSyncTrackerRef.current.deletedBotIds!.add(id);
+    });
+    storage.addDeletedBotIds(botIds, firebaseUser?.uid);
     const idSet = new Set(botIds);
     const prevCount = botsRef.current.length;
     const removed = botsRef.current.filter((b) => idSet.has(b.id));
@@ -5235,12 +6501,82 @@ export default function App() {
     const removedCount = prevCount - updated.length;
     handleSaveBots(updated);
     releaseDeletedBotsReservations(removed);
-    if (firebaseUser && approvedRef.current) {
-      botIds.forEach((id) => {
-        void deleteTradingBotFromFirestore(firebaseUser.uid, id, tradingSyncTrackerRef.current).catch(() => {});
+
+    const curProf = profileRef.current;
+    const pauseNowMs = Date.now();
+    const pauseSpot = Boolean(options?.pauseAutoSpotPilot && curProf.autoSpotPilot?.enabled);
+    const pauseFutures = Boolean(options?.pauseAutoFuturesPilot && curProf.autoFuturesPilot?.enabled);
+    if (pauseSpot || pauseFutures) {
+      handleSaveProfile({
+        ...curProf,
+        ...(pauseSpot && curProf.autoSpotPilot
+          ? { autoSpotPilot: { ...curProf.autoSpotPilot, enabled: false, updatedAt: pauseNowMs } }
+          : {}),
+        ...(pauseFutures && curProf.autoFuturesPilot
+          ? { autoFuturesPilot: { ...curProf.autoFuturesPilot, enabled: false, updatedAt: pauseNowMs } }
+          : {}),
       });
     }
-    showToast(`🗑️ ${removedCount} bot(s) stopped and deleted.`);
+
+    if (firebaseUser && approvedRef.current) {
+      const firestoreDeletePromise =
+        updated.length === 0
+          ? deleteAllTradingBotsFromFirestore(firebaseUser.uid, tradingSyncTrackerRef.current)
+          : deleteTradingBotsBatchFromFirestore(
+              firebaseUser.uid,
+              botIds,
+              tradingSyncTrackerRef.current
+            );
+      void firestoreDeletePromise.catch((err) => {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg) {
+          showToast(`⚠️ Cloud bot cleanup delayed: ${msg}`);
+        }
+      });
+      void deleteBotsOnServerRunner({
+        botIds,
+        pauseAutoSpotPilot: pauseSpot,
+        pauseAutoFuturesPilot: pauseFutures,
+        cachedToken: cachedIdTokenRef.current,
+      })
+        .then((res) => {
+          if (res?.success && typeof res.serverRevision === 'number') {
+            knownServerRevisionRef.current = Math.max(knownServerRevisionRef.current, res.serverRevision);
+          }
+        })
+        .finally(() => {
+          if (initialServerPullCompletedRef.current) {
+            void pushSnapshotToServerRunner({
+              syncReason: 'USER_ACTION',
+              clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+              keepalive: false,
+            });
+          }
+        });
+    } else if (initialServerPullCompletedRef.current) {
+      void pushSnapshotToServerRunner({
+        syncReason: 'USER_ACTION',
+        clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+        keepalive: false,
+      });
+    }
+    const autoSpotStillOn = Boolean(profileRef.current.autoSpotPilot?.enabled) && !pauseSpot;
+    const autoFutStillOn = Boolean(profileRef.current.autoFuturesPilot?.enabled) && !pauseFutures;
+    if (updated.length === 0 && (autoSpotStillOn || autoFutStillOn)) {
+      const activePilots = [
+        autoSpotStillOn ? 'Auto-Spot Pilot' : null,
+        autoFutStillOn ? 'Auto-Futures Pilot' : null,
+      ]
+        .filter(Boolean)
+        .join(' & ');
+      showToast(
+        `🗑️ ${removedCount} bot(s) stopped and deleted. ⚠️ ${activePilots} is still ON and will auto-launch new bots unless paused.`
+      );
+    } else if (pauseSpot || pauseFutures) {
+      showToast(`🗑️ ${removedCount} bot(s) deleted & Auto-Pilot paused.`);
+    } else {
+      showToast(`🗑️ ${removedCount} bot(s) stopped and deleted.`);
+    }
   };
 
   // Panic Switch Trigger (preserves already manually paused bots)
@@ -5289,8 +6625,11 @@ export default function App() {
     const latestBots = botsRef.current;
     const latestProfile = profileRef.current;
 
+    const activeTz = latestProfile.timezone || getActiveTimeZone();
     const baseProtection = normalizeDailyLossProtection(
-      protectionOverride || latestProfile.dailyLossProtection
+      protectionOverride || latestProfile.dailyLossProtection,
+      new Date(),
+      activeTz
     );
     const maxDaily = Math.max(1, baseProtection.maxLossesPerDay || 3);
     const maxConsec = Math.max(1, baseProtection.consecutiveLossLimit || 3);
@@ -5303,7 +6642,7 @@ export default function App() {
       ...baseProtection,
       currentDayLosses: effectiveLosses,
       isCircuitBreakerTripped: true,
-      trippedAt: formatColomboTime(new Date()),
+      trippedAt: new Date().toISOString(),
       trippedReason: reason,
       trippedMode: isGlobalThreshold ? undefined : targetMode,
     };
@@ -5312,6 +6651,8 @@ export default function App() {
       protection: candidateProtection,
       orders: ordersRef.current,
       fallbackMode: targetMode,
+      timeZone: activeTz,
+      profile: latestProfile,
     });
     handleSaveBots(reconciled.bots);
 
@@ -5345,7 +6686,9 @@ export default function App() {
     const latestProfile = profileRef.current;
     const { protection: nextProtection, shouldTrip, tripReason } = recordLossOnProtection(
       latestProfile.dailyLossProtection,
-      lossIncrement
+      lossIncrement,
+      new Date(),
+      latestProfile.timezone || getActiveTimeZone()
     );
 
     if (shouldTrip) {
@@ -5474,6 +6817,8 @@ export default function App() {
       protection: candidateProtection,
       orders: ordersRef.current,
       fallbackMode: modeRef.current,
+      timeZone: curProf.timezone || getActiveTimeZone(),
+      profile: curProf,
     });
     if (reconciled.botsChanged) {
       handleSaveBots(reconciled.bots);
@@ -5530,15 +6875,53 @@ export default function App() {
     () => calculateWalletEquitySummary(activeModeWallet, tickers),
     [activeModeWallet, tickers]
   );
+  const paperSpotWallet = useMemo(
+    () => (mode === 'PAPER' ? activeModeWallet : ensureModeWallet(profile, 'PAPER', bots, orders)),
+    [mode, activeModeWallet, profile, bots, orders]
+  );
+  const paperSpotEquitySummary = useMemo(
+    () => (mode === 'PAPER' ? activeEquitySummary : calculateWalletEquitySummary(paperSpotWallet, tickers)),
+    [mode, activeEquitySummary, paperSpotWallet, tickers]
+  );
+  const paperSpotInvested = useMemo(
+    () => getWalletNetInvestedUsdt(paperSpotWallet),
+    [paperSpotWallet]
+  );
+  const paperFuturesInvested = useMemo(
+    () =>
+      roundDec(
+        Math.max(0, Number(profile.futuresPaperInitialBalance ?? DEFAULT_FUTURES_PAPER_BALANCE)),
+        2
+      ),
+    [profile.futuresPaperInitialBalance]
+  );
+  const paperCryptoInvestedTotal = useMemo(
+    () => roundDec(paperSpotInvested + paperFuturesInvested, 2),
+    [paperSpotInvested, paperFuturesInvested]
+  );
+  const futuresPaperSummary = useMemo(
+    () =>
+      calculateFuturesPaperAccountSummary(
+        bots,
+        profile.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE,
+        tickers,
+        'PAPER'
+      ),
+    [bots, profile.futuresPaperBalance, tickers]
+  );
+  const paperCombinedEquity = useMemo(
+    () => roundDec(paperSpotEquitySummary.totalEquity + futuresPaperSummary.totalFuturesEquity, 2),
+    [paperSpotEquitySummary.totalEquity, futuresPaperSummary.totalFuturesEquity]
+  );
   const consolidatedProfitSummary = useMemo(
     () =>
       buildConsolidatedProfitSummary({
         bots,
         orders,
         externalTrades: externalPlatforms.trades,
-        modeFilter: 'ALL',
+        modeFilter: mode,
       }),
-    [bots, orders, externalPlatforms.trades]
+    [bots, orders, externalPlatforms.trades, mode]
   );
 
   if (!authReady) {
@@ -5575,7 +6958,16 @@ export default function App() {
             const synced = await ensureUserDocument(firebaseUser);
             if (synced) setUserAccount(synced);
           } catch (err) {
-            setAccountError(err instanceof Error ? err.message : 'Unable to connect to Firestore.');
+            const anyErr = err as { code?: string; message?: string };
+            const msg = err instanceof Error ? err.message : 'Unable to connect to Firestore.';
+            if (
+              err instanceof DuplicateEmailRegistrationError ||
+              anyErr?.code === DUPLICATE_EMAIL_ERROR_CODE
+            ) {
+              preserveAccountErrorRef.current = msg;
+              await logoutAccount().catch(() => {});
+            }
+            setAccountError(msg);
           } finally {
             setAccountLoading(false);
           }
@@ -5601,8 +6993,15 @@ export default function App() {
         bots={bots}
         profile={profile}
         netProfitUsd={consolidatedProfitSummary.totalRealizedPnl}
+        pnlScope={mode}
         onOpenProfitHub={() => handleSidebarNavigate('profit')}
-        onToggleMobileSidebar={() => setIsMobileSidebarOpen((v) => !v)}
+        onToggleMobileSidebar={() => {
+          if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+            setIsDesktopSidebarCollapsed((c) => !c);
+          } else {
+            setIsMobileSidebarOpen((v) => !v);
+          }
+        }}
         onOpenNotifications={() => {
           setUnreadNotificationsCount(0);
           setIsNewsDrawerOpen(true);
@@ -5617,8 +7016,16 @@ export default function App() {
             '🌐 Switched to English'
           );
         }}
+        onChangeTimezone={(tz) => {
+          const nextTz = setActiveTimeZone(tz);
+          handleSaveProfile({ ...profile, timezone: nextTz });
+          showToast(`🕒 Timezone updated to ${nextTz}`);
+        }}
         unreadCount={unreadNotificationsCount}
         onOpenProSuite={() => setShowProSuiteModal(true)}
+        onSignOut={() => {
+          void logoutAccount();
+        }}
       />
 
       {/* Responsive Workspace Shell: Sidebar + Main Content */}
@@ -5642,6 +7049,10 @@ export default function App() {
           isSuperAdmin={userAccount?.role === 'SUPER_ADMIN'}
           totalUsersCount={adminUsers.length}
           pendingUsersCount={adminUsers.filter((u) => u.accountStatus === 'PENDING_APPROVAL').length}
+          userEmail={firebaseUser?.email || profile.email}
+          onSignOut={() => {
+            void logoutAccount();
+          }}
         />
 
       {/* Main Content Area (independent scroll pane so Navbar & Sidebar never scroll away) */}
@@ -5652,6 +7063,13 @@ export default function App() {
           fallbackTitle="Trading Workspace Recovery"
           onRecoverHome={() => handleSidebarNavigate('dashboard')}
         >
+        <Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center text-xs font-mono text-slate-400">
+              Loading trading workspace...
+            </div>
+          }
+        >
         {sidebarSection === 'wallet' && (
           <WalletDashboard
             uid={firebaseUser?.uid}
@@ -5660,6 +7078,10 @@ export default function App() {
             setMode={handleSelectMode}
             activeWallet={activeModeWallet}
             equitySummary={activeEquitySummary}
+            paperSpotEquitySummary={paperSpotEquitySummary}
+            spotInvestedCapital={paperSpotInvested}
+            futuresInitialBalance={paperFuturesInvested}
+            futuresPaperSummary={futuresPaperSummary}
             tickers={tickers}
             exchangeKeys={exchangeKeys}
             wallets={wallets}
@@ -5675,6 +7097,7 @@ export default function App() {
               });
             }}
             onOpenExchangeSettings={openExchangeSettings}
+            onLiquidateSpotHoldings={(assets) => handleReleaseIdleSpotToUsdt(assets, mode)}
             onNotify={showToast}
           />
         )}
@@ -5799,10 +7222,17 @@ export default function App() {
             orders={orders}
             tickers={tickers}
             externalTrades={externalPlatforms.trades}
+            activeMode={mode}
             language={profile.language}
+            userId={firebaseUser?.uid}
             onNavigateToSection={(sec) => handleSidebarNavigate(sec)}
             onClearHistory={handleClearHistory}
             onOptimizeFuturesBots={handleOptimizeFuturesBots}
+            spotInvestedCapital={paperSpotInvested}
+            futuresInvestedCapital={paperFuturesInvested}
+            paperSpotEquity={paperSpotEquitySummary.totalEquity}
+            paperFuturesEquity={futuresPaperSummary.totalFuturesEquity}
+            spotUnrealizedPnl={paperSpotEquitySummary.unrealizedPnl}
           />
         )}
 
@@ -5813,6 +7243,29 @@ export default function App() {
           language={profile.language}
           defaultTelegramToken={profile.notifications?.telegramBotToken}
           defaultTelegramChatId={profile.notifications?.telegramChatId}
+          morningGreetingEnabled={profile.notifications?.morningGreetingEnabled !== false}
+          profileMorningGreetingDate={profile.notifications?.lastMorningGreetingDate}
+          onMorningGreetingSent={(dateKey, targetChatId) => {
+            const curProf = profileRef.current;
+            const profChatId = normalizeTelegramChatId(curProf.notifications?.telegramChatId);
+            if (profChatId && profChatId === normalizeTelegramChatId(targetChatId)) {
+              sentTelegramKeysRef.current.add(`morning_${dateKey}`);
+              if (curProf.notifications?.lastMorningGreetingDate !== dateKey) {
+                const nextProf: UserProfile = {
+                  ...curProf,
+                  notifications: {
+                    ...curProf.notifications,
+                    lastMorningGreetingDate: dateKey,
+                  },
+                };
+                profileRef.current = nextProf;
+                handleSaveProfile(nextProf);
+              }
+            }
+          }}
+          bots={bots}
+          orders={orders}
+          externalTrades={externalPlatforms.trades}
         />
 
         {sidebarSection === 'help-support' && (
@@ -5838,6 +7291,7 @@ export default function App() {
             tickers={tickers}
             mode={mode}
             activeBalance={getBalanceForMode(profile, mode)}
+            futuresBalance={mode === 'PAPER' ? profile.futuresPaperBalance : undefined}
             language={profile.language}
             onOpenCopilotModal={() => setIsCopilotOpen(true)}
             onOpenCopilotWithPrompt={(promptText, focusPair) => {
@@ -5874,6 +7328,7 @@ export default function App() {
               setIsCreateBotOpen(true);
             }}
             onOpenBacktest={() => {
+              setBotMarketScope('FUTURES');
               setSidebarSection('crypto-futures');
               setActiveTab('bots');
             }}
@@ -5898,6 +7353,7 @@ export default function App() {
           <SuperAdminPanel
             currentAdmin={userAccount}
             users={adminUsers}
+            emailLocks={emailLocks}
             auditLogs={auditLogs}
             platformConfig={platformConfig}
             initialWorkspaceTab={sidebarSection === 'super-admin-offers' ? 'OFFERS_REFERRALS' : 'USERS'}
@@ -5948,13 +7404,21 @@ export default function App() {
             mode={mode}
             setMode={handleSelectMode}
             paperBalance={profile.paperBalance ?? 50000}
-            demoBalance={profile.demoBalance ?? 32450.20}
-            liveBalance={profile.liveBalance ?? 12500.00}
+            demoBalance={profile.demoBalance ?? 0}
+            liveBalance={profile.liveBalance ?? 0}
             reservedBalance={activeEquitySummary.reservedUsdt}
-            totalEquity={activeEquitySummary.totalEquity}
+            totalEquity={mode === 'PAPER' ? paperCombinedEquity : activeEquitySummary.totalEquity}
             spotMarketValue={activeEquitySummary.spotMarketValue}
             unrealizedPnl={activeEquitySummary.unrealizedPnl}
+            futuresPaperBalance={futuresPaperSummary.availableMargin}
+            futuresLockedMargin={futuresPaperSummary.lockedMargin}
+            futuresUnrealizedPnl={futuresPaperSummary.unrealizedPnl}
+            futuresTotalEquity={futuresPaperSummary.totalFuturesEquity}
+            spotInvestedCapital={paperSpotInvested}
+            futuresInitialBalance={paperFuturesInvested}
             onUpdateSimulatedBalance={handleUpdateSimulatedBalance}
+            onUpdateFuturesPaperBalance={handleUpdateFuturesPaperBalance}
+            onReleaseIdleSpotToUsdt={() => handleReleaseIdleSpotToUsdt(undefined, mode)}
             connectedExchangeName={connectedExchangeName}
             connectedDemoExchangeName={connectedDemoExchangeName}
             onOpenExchangeSettings={openExchangeSettings}
@@ -6012,10 +7476,8 @@ export default function App() {
           />
         )}
 
-        {(sidebarSection === 'bot-maintenance' ||
-          sidebarSection === 'crypto-spot' ||
-          sidebarSection === 'crypto-futures' ||
-          activeTab === 'bots') &&
+        {activeTab === 'bots' &&
+          sidebarSubMode !== 'HISTORY' &&
           sidebarSection !== 'wallet' &&
           sidebarSection !== 'mt5' &&
           sidebarSection !== 'quotex' &&
@@ -6037,20 +7499,23 @@ export default function App() {
             mode={mode}
             setMode={handleSelectMode}
             maintenanceOnly={sidebarSection === 'bot-maintenance'}
-            marketScopeFilter={
-              sidebarSection === 'crypto-spot'
-                ? 'SPOT'
-                : sidebarSection === 'crypto-futures'
-                ? 'FUTURES'
-                : botMarketScope
-            }
-            onChangeMarketScope={setBotMarketScope}
+            marketScopeFilter={botMarketScope}
+            onChangeMarketScope={(nextScope) => {
+              setBotMarketScope(nextScope);
+              if (nextScope === 'SPOT' && sidebarSection === 'crypto-futures') {
+                setSidebarSection('crypto-spot');
+              } else if (nextScope === 'FUTURES' && sidebarSection === 'crypto-spot') {
+                setSidebarSection('crypto-futures');
+              }
+            }}
             paperBalance={profile.paperBalance ?? 50000}
-            demoBalance={profile.demoBalance ?? 32450.20}
-            liveBalance={profile.liveBalance ?? 12500.00}
+            demoBalance={profile.demoBalance ?? 0}
+            liveBalance={profile.liveBalance ?? 0}
             reservedBalance={activeEquitySummary.reservedUsdt}
-            totalEquity={activeEquitySummary.totalEquity}
+            spotMarketValue={activeEquitySummary.spotMarketValue}
+            totalEquity={mode === 'PAPER' ? paperCombinedEquity : activeEquitySummary.totalEquity}
             onUpdateSimulatedBalance={handleUpdateSimulatedBalance}
+            onReleaseIdleSpotToUsdt={() => handleReleaseIdleSpotToUsdt(undefined, mode)}
             connectedExchangeName={connectedExchangeName}
             connectedDemoExchangeName={connectedDemoExchangeName}
             onOpenExchangeSettings={openExchangeSettings}
@@ -6096,17 +7561,26 @@ export default function App() {
             onToggleAutoSpotPilot={(enabled) => {
               const cur = profileRef.current;
               const prevPilot = cur.autoSpotPilot;
+              const toggleNow = Date.now();
               const nextPilot: AutoSpotPilotConfig = {
                 enabled,
                 maxConcurrentBots: prevPilot?.maxConcurrentBots || 3,
                 capitalPerBot: prevPilot?.capitalPerBot || 500,
                 strategyPreference: prevPilot?.strategyPreference || 'AUTO',
                 lastAutoLaunchAt: enabled ? 0 : prevPilot?.lastAutoLaunchAt,
+                updatedAt: toggleNow,
               };
               handleSaveProfile({
                 ...cur,
                 autoSpotPilot: nextPilot,
               });
+              if (initialServerPullCompletedRef.current) {
+                void pushSnapshotToServerRunner({
+                  syncReason: 'USER_ACTION',
+                  clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+                  keepalive: false,
+                });
+              }
               if (enabled) {
                 const activeM = modeRef.current;
                 if ((activeM === 'DEMO' || activeM === 'LIVE') && !findExchangeKeyForExecution(exchangeKeysRef.current, activeM, 'SPOT')) {
@@ -6118,7 +7592,12 @@ export default function App() {
                 showToast('⏸️ Auto-Spot Pilot turned OFF');
               }
             }}
-            futuresPaperBalance={profile.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE}
+            futuresPaperBalance={futuresPaperSummary.availableMargin}
+            futuresLockedMargin={futuresPaperSummary.lockedMargin}
+            futuresUnrealizedPnl={futuresPaperSummary.unrealizedPnl}
+            spotInvestedCapital={paperSpotInvested}
+            futuresInitialBalance={paperFuturesInvested}
+            spotUnrealizedPnl={paperSpotEquitySummary.unrealizedPnl}
             onUpdateFuturesPaperBalance={handleUpdateFuturesPaperBalance}
             onOpenQuickBacktest={() => setIsQuickBacktestOpen(true)}
             onOpenAutoFuturesLauncher={() => setIsAutoFuturesOpen(true)}
@@ -6133,26 +7612,37 @@ export default function App() {
             onToggleAutoFuturesPilot={(enabled) => {
               const cur = profileRef.current;
               const prevPilot = cur.autoFuturesPilot;
+              const toggleNow = Date.now();
+              const preservedMarginType: 'ISOLATED' | 'CROSS' =
+                prevPilot?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED';
               const nextPilot: AutoFuturesPilotConfig = {
                 enabled,
                 maxConcurrentBots: prevPilot?.maxConcurrentBots || 2,
                 capitalPerBot: prevPilot?.capitalPerBot || 300,
                 leverage: Math.max(1, Math.min(10, prevPilot?.leverage || 3)),
-                marginType: 'ISOLATED',
+                marginType: preservedMarginType,
                 sidePreference: prevPilot?.sidePreference || 'AUTO',
                 lastAutoLaunchAt: enabled ? 0 : prevPilot?.lastAutoLaunchAt,
                 userSetLeverage: prevPilot?.userSetLeverage,
+                updatedAt: toggleNow,
               };
               handleSaveProfile({
                 ...cur,
                 autoFuturesPilot: nextPilot,
               });
+              if (initialServerPullCompletedRef.current) {
+                void pushSnapshotToServerRunner({
+                  syncReason: 'USER_ACTION',
+                  clientVisible: typeof document === 'undefined' ? true : !document.hidden,
+                  keepalive: false,
+                });
+              }
               if (enabled) {
                 const activeM = modeRef.current;
                 if ((activeM === 'DEMO' || activeM === 'LIVE') && !findExchangeKeyForExecution(exchangeKeysRef.current, activeM, 'FUTURES')) {
                   showToast(`🔥 Auto-Futures ON — connect ${activeM} Futures API Key in Settings to deploy ${activeM} perpetual bots.`);
                 } else {
-                  showToast(`🔥 Auto-Futures Pilot ON (${nextPilot.leverage}x) — launching isolated Futures bots in ${activeM} mode.`);
+                  showToast(`🔥 Auto-Futures Pilot ON (${nextPilot.leverage}x ${preservedMarginType}) — launching Futures bots in ${activeM} mode.`);
                 }
               } else {
                 showToast('⏸️ Auto-Futures Pilot turned OFF');
@@ -6162,21 +7652,24 @@ export default function App() {
               const safeLev = Math.max(1, Math.min(10, Math.round(nextLev || 3)));
               const cur = profileRef.current;
               const prevPilot = cur.autoFuturesPilot;
+              const preservedMarginType: 'ISOLATED' | 'CROSS' =
+                prevPilot?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED';
               const nextPilot: AutoFuturesPilotConfig = {
                 enabled: Boolean(prevPilot?.enabled),
                 maxConcurrentBots: prevPilot?.maxConcurrentBots || 2,
                 capitalPerBot: prevPilot?.capitalPerBot || 300,
                 leverage: safeLev,
-                marginType: 'ISOLATED',
+                marginType: preservedMarginType,
                 sidePreference: prevPilot?.sidePreference || 'AUTO',
                 lastAutoLaunchAt: prevPilot?.lastAutoLaunchAt,
                 userSetLeverage: true,
+                updatedAt: Date.now(),
               };
               handleSaveProfile({
                 ...cur,
                 autoFuturesPilot: nextPilot,
               });
-              showToast(`⚙️ Auto-Futures leverage set to ${safeLev}x ISOLATED`);
+              showToast(`⚙️ Auto-Futures leverage set to ${safeLev}x ${preservedMarginType}`);
             }}
             onDeployStrategy={(draft) => {
               if (draft.targetMode && draft.targetMode !== modeRef.current) {
@@ -6283,6 +7776,7 @@ export default function App() {
             news={news}
             tickers={tickers}
             bots={bots}
+            orders={orders}
             isRefreshingNews={isNewsRefreshing}
             onRefreshNews={handleRefreshNews}
             onNavigateToBots={() => handleSelectTab('bots')}
@@ -6334,8 +7828,12 @@ export default function App() {
             bots={bots}
             tickers={tickers}
             mode={mode}
-            totalEquity={activeEquitySummary.totalEquity}
-            realizedPnl={activeEquitySummary.realizedPnl}
+            totalEquity={mode === 'PAPER' ? paperCombinedEquity : activeEquitySummary.totalEquity}
+            realizedPnl={
+              mode === 'PAPER'
+                ? roundDec(paperSpotEquitySummary.realizedPnl + futuresPaperSummary.realizedPnl, 2)
+                : activeEquitySummary.realizedPnl
+            }
             externalPaperSettledCount={
               externalPlatforms.trades.filter(
                 (t) => t.status === 'SETTLED' && (t.mode || 'PAPER') === 'PAPER'
@@ -6349,6 +7847,8 @@ export default function App() {
             marketScopeFilter={historyMarketScope}
             onChangeMarketScope={setHistoryMarketScope}
             onShowToast={showToast}
+            userId={firebaseUser?.uid}
+            externalTrades={externalPlatforms.trades}
           />
         )}
 
@@ -6405,6 +7905,7 @@ export default function App() {
             onNotify={showToast}
             onSaveProfile={handleSaveProfile}
             onSaveExchangeKeys={(keys) => {
+              explicitlyClearedExchangeKeysRef.current = keys.length === 0;
               exchangeKeysRef.current = keys;
               setExchangeKeys(keys);
               storage.saveExchangeKeys(keys);
@@ -6459,6 +7960,7 @@ export default function App() {
             onUpdateEmotionalFilter={handleUpdateEmotionalFilter}
           />
         )}
+        </Suspense>
         </ErrorBoundary>
         </div>
 
@@ -6494,6 +7996,7 @@ export default function App() {
       )}
 
       {/* Modals (mounted cleanly only when active to avoid idle tree reconciliation) */}
+      <Suspense fallback={null}>
       {isQuickTradeOpen && (
         <QuickTradeModal
           isOpen={isQuickTradeOpen}
@@ -6563,7 +8066,10 @@ export default function App() {
           onSavePilotConfig={(cfg) => {
             handleSaveProfile({
               ...profileRef.current,
-              autoSpotPilot: cfg,
+              autoSpotPilot: {
+                ...cfg,
+                updatedAt: Date.now(),
+              },
             });
           }}
           onDeployAutoBots={(deployParams) => {
@@ -6598,13 +8104,17 @@ export default function App() {
           onSavePilotConfig={(cfg) => {
             handleSaveProfile({
               ...profileRef.current,
-              autoFuturesPilot: { ...cfg, marginType: 'ISOLATED' },
+              autoFuturesPilot: {
+                ...cfg,
+                marginType: cfg.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
+                updatedAt: Date.now(),
+              },
             });
           }}
           onDeployAutoFuturesBots={(deployParams) => {
             handleDeployAutoFuturesBatch({
               ...deployParams,
-              marginType: 'ISOLATED',
+              marginType: deployParams.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
               targetMode: mode,
             });
           }}
@@ -6625,26 +8135,30 @@ export default function App() {
         />
       )}
 
-      <GeminiCopilotModal
-        isOpen={isCopilotOpen}
-        onClose={() => setIsCopilotOpen(false)}
-        tickers={tickers}
-        bots={bots}
-        mode={mode}
-        activeBalance={getBalanceForMode(profile, mode)}
-        dailyLossProtection={profile.dailyLossProtection}
-        panicSwitchActive={profile.panicKillSwitchActive}
-        language={profile.language}
-        userId={firebaseUser?.uid}
-        isCloudSyncEnabled={Boolean(firebaseUser?.uid && firebaseUser?.emailVerified)}
-        initialPrompt={aiPrefillRequest}
-        onApplyStrategy={(draft) => {
-          setAiBotDraft(draft);
-          setModalSymbol(draft.symbol);
-          setIsCopilotOpen(false);
-          setIsCreateBotOpen(true);
-        }}
-      />
+      {isCopilotOpen && (
+        <GeminiCopilotModal
+          isOpen={isCopilotOpen}
+          onClose={() => setIsCopilotOpen(false)}
+          tickers={tickers}
+          bots={bots}
+          orders={orders}
+          mode={mode}
+          activeBalance={getBalanceForMode(profile, mode)}
+          futuresBalance={mode === 'PAPER' ? profile.futuresPaperBalance : undefined}
+          dailyLossProtection={profile.dailyLossProtection}
+          panicSwitchActive={profile.panicKillSwitchActive}
+          language={profile.language}
+          userId={firebaseUser?.uid}
+          isCloudSyncEnabled={Boolean(firebaseUser?.uid && firebaseUser?.emailVerified)}
+          initialPrompt={aiPrefillRequest}
+          onApplyStrategy={(draft) => {
+            setAiBotDraft(draft);
+            setModalSymbol(draft.symbol);
+            setIsCopilotOpen(false);
+            setIsCreateBotOpen(true);
+          }}
+        />
+      )}
 
       {isAddPairOpen && (
         <AddPairModal
@@ -6694,11 +8208,12 @@ export default function App() {
         />
       )}
 
-      <OfflineIndicator />
-
       {showProSuiteModal && (
         <ProTradingSuiteModal onClose={() => setShowProSuiteModal(false)} />
       )}
+      </Suspense>
+
+      <OfflineIndicator />
 
     </div>
   );

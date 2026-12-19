@@ -44,28 +44,30 @@ export const POCKET_OPTION_INSTRUMENTS: PlatformInstrumentQuote[] = [
   { symbol: 'ETH/USDT', label: 'Ethereum Binary', category: 'CRYPTO', basePrice: 2450.0, pipSize: 0.1, payoutPercent: 84 },
 ];
 
+const EXTERNAL_DUMMY_CLEANED_FLAG = 'auvyq_ext_demo_live_cleaned_v2';
+
 export function createDefaultExternalPlatformsState(): ExternalPlatformsState {
   return {
     balances: {
-      MT5: { PAPER: 10000, DEMO: 10000, LIVE: 2500 },
-      QUOTEX: { PAPER: 5000, DEMO: 10000, LIVE: 1000 },
-      POCKET_OPTION: { PAPER: 5000, DEMO: 10000, LIVE: 1000 },
+      MT5: { PAPER: 10000, DEMO: 0, LIVE: 0 },
+      QUOTEX: { PAPER: 5000, DEMO: 0, LIVE: 0 },
+      POCKET_OPTION: { PAPER: 5000, DEMO: 0, LIVE: 0 },
     },
     configs: {
       MT5: {
         PAPER: { serverName: 'AUVYQ-MT5-Paper', loginId: 'PAPER-1001', defaultLotSize: 0.1, defaultRiskUsd: 100, autoSignalEnabled: false },
-        DEMO: { serverName: 'MetaQuotes-Demo', loginId: '', defaultLotSize: 0.1, defaultRiskUsd: 100, autoSignalEnabled: false },
-        LIVE: { serverName: '', loginId: '', defaultLotSize: 0.05, defaultRiskUsd: 50, autoSignalEnabled: false },
+        DEMO: { serverName: '', loginId: '', defaultLotSize: 0, defaultRiskUsd: 0, autoSignalEnabled: false },
+        LIVE: { serverName: '', loginId: '', defaultLotSize: 0, defaultRiskUsd: 0, autoSignalEnabled: false },
       },
       QUOTEX: {
         PAPER: { accountLabel: 'Quotex Paper Sandbox', defaultRiskUsd: 25, defaultExpirySeconds: 60, autoSignalEnabled: false },
-        DEMO: { accountLabel: 'Quotex Practice Account', defaultRiskUsd: 25, defaultExpirySeconds: 60, autoSignalEnabled: false },
-        LIVE: { accountLabel: 'Quotex Live Account', defaultRiskUsd: 10, defaultExpirySeconds: 60, autoSignalEnabled: false },
+        DEMO: { accountLabel: '', defaultRiskUsd: 0, defaultExpirySeconds: 60, autoSignalEnabled: false },
+        LIVE: { accountLabel: '', defaultRiskUsd: 0, defaultExpirySeconds: 60, autoSignalEnabled: false },
       },
       POCKET_OPTION: {
         PAPER: { accountLabel: 'Pocket Option Paper', defaultRiskUsd: 20, defaultExpirySeconds: 60, autoSignalEnabled: false },
-        DEMO: { accountLabel: 'Pocket Option Demo', defaultRiskUsd: 20, defaultExpirySeconds: 60, autoSignalEnabled: false },
-        LIVE: { accountLabel: 'Pocket Option Real', defaultRiskUsd: 10, defaultExpirySeconds: 60, autoSignalEnabled: false },
+        DEMO: { accountLabel: '', defaultRiskUsd: 0, defaultExpirySeconds: 60, autoSignalEnabled: false },
+        LIVE: { accountLabel: '', defaultRiskUsd: 0, defaultExpirySeconds: 60, autoSignalEnabled: false },
       },
     },
     trades: [],
@@ -79,7 +81,8 @@ export function loadExternalPlatformsState(): ExternalPlatformsState {
     const raw = window.localStorage.getItem(EXTERNAL_PLATFORMS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<ExternalPlatformsState>;
-    return {
+    const trades = Array.isArray(parsed.trades) ? parsed.trades.slice(0, 300) : [];
+    const hydrated: ExternalPlatformsState = {
       balances: {
         MT5: { ...defaults.balances.MT5, ...(parsed.balances?.MT5 || {}) },
         QUOTEX: { ...defaults.balances.QUOTEX, ...(parsed.balances?.QUOTEX || {}) },
@@ -90,8 +93,50 @@ export function loadExternalPlatformsState(): ExternalPlatformsState {
         QUOTEX: { ...defaults.configs.QUOTEX, ...(parsed.configs?.QUOTEX || {}) },
         POCKET_OPTION: { ...defaults.configs.POCKET_OPTION, ...(parsed.configs?.POCKET_OPTION || {}) },
       },
-      trades: Array.isArray(parsed.trades) ? parsed.trades.slice(0, 300) : [],
+      trades,
     };
+
+    if (!window.localStorage.getItem(EXTERNAL_DUMMY_CLEANED_FLAG)) {
+      const hasTrades = (p: ExternalPlatformId, m: Mode) =>
+        trades.some((t) => t.platform === p && t.mode === m);
+
+      if (!hasTrades('MT5', 'DEMO') && !hydrated.configs.MT5.DEMO?.brokerConnected) {
+        if (hydrated.balances.MT5.DEMO === 10000) hydrated.balances.MT5.DEMO = 0;
+        if (hydrated.configs.MT5.DEMO?.defaultLotSize === 0.1) hydrated.configs.MT5.DEMO.defaultLotSize = 0;
+        if (hydrated.configs.MT5.DEMO?.defaultRiskUsd === 100) hydrated.configs.MT5.DEMO.defaultRiskUsd = 0;
+      }
+      if (!hasTrades('MT5', 'LIVE') && !hydrated.configs.MT5.LIVE?.brokerConnected) {
+        if (hydrated.balances.MT5.LIVE === 2500) hydrated.balances.MT5.LIVE = 0;
+        if (hydrated.configs.MT5.LIVE?.defaultLotSize === 0.05) hydrated.configs.MT5.LIVE.defaultLotSize = 0;
+        if (hydrated.configs.MT5.LIVE?.defaultRiskUsd === 50) hydrated.configs.MT5.LIVE.defaultRiskUsd = 0;
+      }
+      if (hydrated.configs.MT5.DEMO?.serverName === 'MetaQuotes-Demo' && !hydrated.configs.MT5.DEMO?.loginId && !hydrated.configs.MT5.DEMO?.brokerConnected) {
+        hydrated.configs.MT5.DEMO = { ...hydrated.configs.MT5.DEMO, serverName: '' };
+      }
+
+      if (!hasTrades('QUOTEX', 'DEMO') && !hydrated.configs.QUOTEX.DEMO?.loginId) {
+        if (hydrated.balances.QUOTEX.DEMO === 10000) hydrated.balances.QUOTEX.DEMO = 0;
+        if (hydrated.configs.QUOTEX.DEMO?.defaultRiskUsd === 25) hydrated.configs.QUOTEX.DEMO.defaultRiskUsd = 0;
+      }
+      if (!hasTrades('QUOTEX', 'LIVE') && !hydrated.configs.QUOTEX.LIVE?.loginId) {
+        if (hydrated.balances.QUOTEX.LIVE === 1000) hydrated.balances.QUOTEX.LIVE = 0;
+        if (hydrated.configs.QUOTEX.LIVE?.defaultRiskUsd === 10) hydrated.configs.QUOTEX.LIVE.defaultRiskUsd = 0;
+      }
+
+      if (!hasTrades('POCKET_OPTION', 'DEMO') && !hydrated.configs.POCKET_OPTION.DEMO?.loginId) {
+        if (hydrated.balances.POCKET_OPTION.DEMO === 10000) hydrated.balances.POCKET_OPTION.DEMO = 0;
+        if (hydrated.configs.POCKET_OPTION.DEMO?.defaultRiskUsd === 20) hydrated.configs.POCKET_OPTION.DEMO.defaultRiskUsd = 0;
+      }
+      if (!hasTrades('POCKET_OPTION', 'LIVE') && !hydrated.configs.POCKET_OPTION.LIVE?.loginId) {
+        if (hydrated.balances.POCKET_OPTION.LIVE === 1000) hydrated.balances.POCKET_OPTION.LIVE = 0;
+        if (hydrated.configs.POCKET_OPTION.LIVE?.defaultRiskUsd === 10) hydrated.configs.POCKET_OPTION.LIVE.defaultRiskUsd = 0;
+      }
+
+      saveExternalPlatformsState(hydrated);
+      window.localStorage.setItem(EXTERNAL_DUMMY_CLEANED_FLAG, '1');
+    }
+
+    return hydrated;
   } catch {
     return defaults;
   }

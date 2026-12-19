@@ -26,11 +26,12 @@ import {
   Users,
   LayoutGrid,
   Clock,
-  CandlestickChart
+  CandlestickChart,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { BotModel, BotConfig, CryptoTicker, CryptoNewsItem, EmotionalFilterConfig, Mode, DailyLossProtection, Order, OrderBookSnapshot, StrategyType, AiBotDraft, IsolatedTestWalletState, SharedBotStrategy, WalletAccount } from '../../types/trading';
 import { Language, t } from '../../services/languageService';
-import { formatColomboDateTime, getBotLastActivityIso, getBotStartedAtIso, SRI_LANKA_OFFSET_LABEL } from '../../services/dateTimeService';
+import { formatColomboDateTime, getBotLastActivityIso, getBotStartedAtIso, getTimeZoneOffsetLabel, getTimeZoneShortLabel } from '../../services/dateTimeService';
 import { calculateWinRate, isSpotBotNeedsProfitOptimization, summarizeOrderCounts } from '../../services/botExecutionEngine';
 import {
   analyzeFuturesBotsProfitability,
@@ -42,6 +43,7 @@ import { CopyTradingHub } from './CopyTradingHub';
 import { BotDetailDrawer } from './BotDetailDrawer';
 import { BotPerformanceModal } from './BotPerformanceModal';
 import { TodayBotReportModal } from './TodayBotReportModal';
+import { MonthlyReportModal } from '../History/MonthlyReportView';
 import { TradingViewChartModal } from './TradingViewChartModal';
 import { TradingViewBotPreset } from '../Home/TradingViewChart';
 import { BotPerformanceHeatmap } from './BotPerformanceHeatmap';
@@ -65,9 +67,16 @@ interface BotDashboardProps {
   demoBalance?: number;
   liveBalance?: number;
   reservedBalance?: number;
+  spotMarketValue?: number;
   totalEquity?: number;
   onUpdateSimulatedBalance?: (targetMode: 'PAPER' | 'DEMO', amount: number) => void;
+  onReleaseIdleSpotToUsdt?: () => void;
   futuresPaperBalance?: number;
+  futuresLockedMargin?: number;
+  futuresUnrealizedPnl?: number;
+  spotInvestedCapital?: number;
+  futuresInitialBalance?: number;
+  spotUnrealizedPnl?: number;
   onUpdateFuturesPaperBalance?: (amount: number) => void;
   connectedExchangeName?: string | null;
   connectedDemoExchangeName?: string | null;
@@ -96,7 +105,7 @@ interface BotDashboardProps {
   onDeleteBot: (botId: string) => void;
   onBulkPauseBots?: (botIds: string[]) => void;
   onBulkResumeBots?: (botIds: string[]) => void;
-  onBulkDeleteBots?: (botIds: string[]) => void;
+  onBulkDeleteBots?: (botIds: string[], options?: { pauseAutoSpotPilot?: boolean; pauseAutoFuturesPilot?: boolean }) => void;
   onUpdateDailyLossProtection: (updated: Partial<DailyLossProtection>) => void;
   onResetDailyLosses: () => void;
   onSimulateLoss: () => void;
@@ -140,12 +149,19 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
   mode,
   setMode,
   paperBalance,
-  demoBalance = 32450.20,
-  liveBalance = 12500.00,
+  demoBalance = 0,
+  liveBalance = 0,
   reservedBalance = 0,
+  spotMarketValue = 0,
   totalEquity,
   onUpdateSimulatedBalance,
+  onReleaseIdleSpotToUsdt,
   futuresPaperBalance = 5000,
+  futuresLockedMargin = 0,
+  futuresUnrealizedPnl = 0,
+  spotInvestedCapital,
+  futuresInitialBalance,
+  spotUnrealizedPnl = 0,
   onUpdateFuturesPaperBalance,
   connectedExchangeName = null,
   connectedDemoExchangeName = null,
@@ -220,11 +236,13 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
   const [modeScope, setModeScope] = useState<'CURRENT' | 'ALL'>('CURRENT');
   const [selectedBotIds, setSelectedBotIds] = useState<string[]>([]);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState<boolean>(false);
+  const [pausePilotsOnBulkDelete, setPausePilotsOnBulkDelete] = useState<boolean>(true);
   const [isEditingBal, setIsEditingBal] = useState<boolean>(false);
   const [balInput, setBalInput] = useState<string>('');
   const [isEditingFutBal, setIsEditingFutBal] = useState<boolean>(false);
   const [futBalInput, setFutBalInput] = useState<string>('');
   const [isTodayReportOpen, setIsTodayReportOpen] = useState<boolean>(false);
+  const [isMonthlyReportOpen, setIsMonthlyReportOpen] = useState<boolean>(false);
   const [botSearch, setBotSearch] = useState<string>('');
   const [focusedLiquidityBotId, setFocusedLiquidityBotId] = useState<string | null>(null);
   const liquidityMonitorRef = React.useRef<HTMLDivElement | null>(null);
@@ -236,7 +254,25 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
   const safeDemoBalance = Number.isFinite(Number(demoBalance)) ? Number(demoBalance) : 0;
   const safeLiveBalance = Number.isFinite(Number(liveBalance)) ? Number(liveBalance) : 0;
   const safeReservedBalance = Number.isFinite(Number(reservedBalance)) ? Number(reservedBalance) : 0;
+  const safeSpotMarketValue = Number.isFinite(Number(spotMarketValue)) ? Number(spotMarketValue) : 0;
+  const safeSpotInTrade = safeReservedBalance + safeSpotMarketValue;
+  const runningSpotBotsCount = safeBots.filter(
+    (b) => (b.mode || 'PAPER') === mode && b.strategy !== 'FUTURES_GRID' && b.status === 'RUNNING'
+  ).length;
   const safeFuturesPaperBalance = Number.isFinite(Number(futuresPaperBalance)) ? Number(futuresPaperBalance) : 5000;
+  const safeFuturesLockedMargin = Number.isFinite(Number(futuresLockedMargin)) ? Number(futuresLockedMargin) : 0;
+  const safeFuturesUnrealizedPnl = Number.isFinite(Number(futuresUnrealizedPnl)) ? Number(futuresUnrealizedPnl) : 0;
+  const safeFuturesEquity = Number((safeFuturesPaperBalance + safeFuturesLockedMargin + safeFuturesUnrealizedPnl).toFixed(2));
+  const safeSpotEquity = Number((safePaperBalance + safeSpotInTrade).toFixed(2));
+  const safeSpotUnrealizedPnl = Number.isFinite(Number(spotUnrealizedPnl)) ? Number(spotUnrealizedPnl) : 0;
+  const safeSpotInvested =
+    spotInvestedCapital !== undefined && Number.isFinite(Number(spotInvestedCapital))
+      ? Number(spotInvestedCapital)
+      : undefined;
+  const safeFuturesInitial =
+    futuresInitialBalance !== undefined && Number.isFinite(Number(futuresInitialBalance))
+      ? Number(futuresInitialBalance)
+      : undefined;
   const safeTotalEquity = totalEquity !== undefined && Number.isFinite(Number(totalEquity)) ? Number(totalEquity) : undefined;
   const safeProtection: DailyLossProtection = dailyLossProtection
     ? {
@@ -373,7 +409,10 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
     if (selectedBot && idsToDelete.includes(selectedBot.id)) setSelectedBot(null);
     if (performanceBot && idsToDelete.includes(performanceBot.id)) setPerformanceBot(null);
     if (onBulkDeleteBots) {
-      onBulkDeleteBots(idsToDelete);
+      onBulkDeleteBots(idsToDelete, {
+        pauseAutoSpotPilot: Boolean(autoSpotPilotEnabled && pausePilotsOnBulkDelete),
+        pauseAutoFuturesPilot: Boolean(autoFuturesPilotEnabled && pausePilotsOnBulkDelete),
+      });
     } else {
       idsToDelete.forEach((id) => onDeleteBot(id));
     }
@@ -385,7 +424,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
   const totalPnLSum = modeScopedBots.reduce((acc, b) => acc + (Number(b.totalPnL) || 0), 0);
 
   return (
-    <div className="space-y-6 pb-12 min-w-0 max-w-full">
+    <div className="space-y-6 pb-24 sm:pb-14 min-w-0 max-w-full">
       
       {/* Circuit Breaker Alert Banner when Tripped */}
       <CircuitBreakerAlertBanner
@@ -435,6 +474,28 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                 : 'Bot Maintenance'
               : t('botDashboardTitle', language)}
           </h1>
+          {mode === 'PAPER' && !maintenanceOnly && (safeSpotInvested !== undefined || safeFuturesInitial !== undefined) && (
+            <div className="mt-1.5 text-[11px] font-mono text-slate-400 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
+              {safeSpotInvested !== undefined && (
+                <span>
+                  Spot Inv <strong className="text-slate-200">${safeSpotInvested.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  {' → '}Eq <strong className="text-emerald-300">${safeSpotEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  {Math.abs(safeSpotUnrealizedPnl) >= 0.01 && (
+                    <span className={safeSpotUnrealizedPnl >= 0 ? ' text-emerald-400' : ' text-red-400'}>
+                      {' '}({safeSpotUnrealizedPnl >= 0 ? '+' : '-'}${Math.abs(safeSpotUnrealizedPnl).toFixed(2)} uPnL)
+                    </span>
+                  )}
+                </span>
+              )}
+              {safeFuturesInitial !== undefined && (
+                <span>
+                  · Futures Inv <strong className="text-slate-200">${safeFuturesInitial.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  {' → '}Eq <strong className="text-amber-300">${safeFuturesEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  <span className="text-slate-500"> (Avail + Locked{Math.abs(safeFuturesUnrealizedPnl) >= 0.01 ? ' + uPnL' : ''})</span>
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
@@ -480,13 +541,13 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
             </button>
           </div>
 
-          {isEditingBal && mode !== 'LIVE' && onUpdateSimulatedBalance ? (
+          {isEditingBal && mode === 'PAPER' && onUpdateSimulatedBalance ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 const parsed = Number(balInput);
                 if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100000000) {
-                  onUpdateSimulatedBalance(mode, parsed);
+                  onUpdateSimulatedBalance('PAPER', parsed);
                   setIsEditingBal(false);
                 }
               }}
@@ -526,25 +587,39 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
               <span className={`font-bold ${mode === 'LIVE' ? 'text-amber-400' : mode === 'DEMO' ? 'text-purple-300' : 'text-emerald-400'}`}>
                 ${(mode === 'LIVE' ? safeLiveBalance : mode === 'DEMO' ? safeDemoBalance : safePaperBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
-              {safeReservedBalance > 0 && (
-                <span className="text-[10px] text-amber-300/90 hidden sm:inline">
-                  · Res ${safeReservedBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {safeSpotInTrade > 0.01 && (
+                <span className={`text-[10px] sm:inline-flex items-center gap-1.5 ${mode === 'PAPER' && runningSpotBotsCount === 0 ? 'text-amber-300' : 'text-cyan-300/90'}`}>
+                  <span>
+                    · {mode === 'PAPER' && runningSpotBotsCount === 0
+                      ? (language === 'ta' ? 'கையில் உள்ள Coins/Res' : 'Idle Holdings')
+                      : 'In Trade'} ${safeSpotInTrade.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  {mode === 'PAPER' && runningSpotBotsCount === 0 && onReleaseIdleSpotToUsdt && (
+                    <button
+                      type="button"
+                      onClick={onReleaseIdleSpotToUsdt}
+                      className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 font-bold text-[10px] transition-colors cursor-pointer"
+                      title={language === 'ta' ? 'இயங்காத Spot Coins/Reserved பணத்தை Spot Avail USDT-க்கு மாற்றவும்' : 'Convert idle Spot holdings & orphaned reservations back to Available USDT'}
+                    >
+                      {language === 'ta' ? 'USDT-க்கு மாற்று' : 'Release to USDT'}
+                    </button>
+                  )}
                 </span>
               )}
               {safeTotalEquity !== undefined && safeTotalEquity > 0 && (
-                <span className="text-[10px] text-slate-400 hidden md:inline">
-                  · Eq ${safeTotalEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <span className="text-[10px] text-slate-300 hidden sm:inline">
+                  · Paper Eq ${safeTotalEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               )}
-              {mode !== 'LIVE' && onUpdateSimulatedBalance && (
+              {mode === 'PAPER' && onUpdateSimulatedBalance && (
                 <button
                   type="button"
                   onClick={() => {
-                    setBalInput(String(Number((mode === 'DEMO' ? safeDemoBalance : safePaperBalance).toFixed(2))));
+                    setBalInput(String(Number(safePaperBalance.toFixed(2))));
                     setIsEditingBal(true);
                   }}
                   className="p-0.5 text-slate-400 hover:text-emerald-300 transition-colors cursor-pointer"
-                  title="Edit Balance"
+                  title="Edit Paper Balance"
                 >
                   <Pencil className="w-3 h-3" />
                 </button>
@@ -597,6 +672,19 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                 <span className="text-amber-400/80">Futures Margin:</span>
                 <span className="font-bold text-amber-300">
                   ${safeFuturesPaperBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+                {safeFuturesLockedMargin > 0.01 && (
+                  <span className="text-[10px] text-amber-200/80">
+                    · Locked ${safeFuturesLockedMargin.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                )}
+                {Math.abs(safeFuturesUnrealizedPnl) >= 0.01 && (
+                  <span className={`text-[10px] font-bold ${safeFuturesUnrealizedPnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                    ({safeFuturesUnrealizedPnl >= 0 ? '+' : '-'}${Math.abs(safeFuturesUnrealizedPnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                  </span>
+                )}
+                <span className="text-[10px] text-slate-300 hidden md:inline">
+                  · Fut Eq ${safeFuturesEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
                 {onUpdateFuturesPaperBalance && (
                   <button
@@ -683,7 +771,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsTodayReportOpen(true)}
-                className="px-3 py-2 bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-700/70 font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-700/70 font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5 text-emerald-400" />
                 <span>
@@ -693,6 +781,15 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                     ? 'අද වාර්තාව'
                     : 'Today Report'}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsMonthlyReportOpen(true)}
+                className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-cyan-400" />
+                <span>{language === 'ta' ? 'Monthly CSV' : 'Monthly CSV'}</span>
               </button>
 
               {onOpenCopilot && (
@@ -1411,39 +1508,39 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full scrollbar-none min-w-0">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pr-3 max-w-full scrollbar-none min-w-0">
                 {[
-                  'ALL',
-                  'RUNNING_ONLY',
-                  'OPEN_POSITION',
-                  '0 TRADES',
-                  'REAL_SMART_CONFLUENCE',
-                  'GRID',
-                  'DCA',
-                  'RSI_MOMENTUM',
-                  'MACD_CROSS',
-                  'AI_ADAPTIVE',
-                  'SCALP',
-                  'FUTURES_GRID',
+                  { id: 'ALL', label: 'ALL' },
+                  { id: 'RUNNING_ONLY', label: language === 'ta' ? 'இயங்கும் Bots மட்டும்' : 'Running Only ⚡' },
+                  { id: 'OPEN_POSITION', label: 'Open Position' },
+                  { id: '0 TRADES', label: '0 Trades' },
+                  { id: 'REAL_SMART_CONFLUENCE', label: 'Smart Confluence' },
+                  { id: 'GRID', label: 'Grid' },
+                  { id: 'DCA', label: 'DCA' },
+                  { id: 'RSI_MOMENTUM', label: 'RSI' },
+                  { id: 'MACD_CROSS', label: 'MACD' },
+                  { id: 'AI_ADAPTIVE', label: 'AI Adaptive' },
+                  { id: 'SCALP', label: 'Scalp' },
+                  { id: 'FUTURES_GRID', label: 'Futures Grid' },
                 ].map((st) => (
                   <button
-                    key={st}
-                    onClick={() => setFilterStrategy(st)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors whitespace-nowrap cursor-pointer ${
-                      filterStrategy === st
+                    key={st.id}
+                    onClick={() => setFilterStrategy(st.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      filterStrategy === st.id
                         ? 'bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40'
                         : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                     }`}
                   >
-                    {st === 'RUNNING_ONLY' ? (language === 'ta' ? 'இயங்கும் Bots மட்டும்' : 'Running Only ⚡') : st}
+                    {st.label}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
               {/* Coin / Bot Search Input */}
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
@@ -1451,7 +1548,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                   onChange={(e) => setBotSearch(e.target.value)}
                   placeholder={language === 'ta' ? 'நாணயம் / பாட் தேடுக...' : 'Search coin or bot...'}
                   aria-label="Search bots by coin or name"
-                  className="bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white font-mono placeholder-slate-500 focus:outline-none w-44 sm:w-52"
+                  className="bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white font-mono placeholder-slate-500 focus:outline-none w-full sm:w-56"
                 />
                 {botSearch && (
                   <button
@@ -1564,7 +1661,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                   <button
                     type="button"
                     onClick={handleBulkDelete}
-                    className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-red-600 hover:bg-red-500 text-white transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-red-600 hover:bg-red-500 text-white transition-colors flex items-center gap-1.5 cursor-pointer shadow-md ring-2 ring-red-400/75 animate-pulse"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Confirm Delete ({selectedBotIds.length})</span>
@@ -1776,7 +1873,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                           <span>{language === 'ta' ? 'Bot நேரப் பதிவுகள்' : 'Bot Timestamps'}</span>
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[9px] text-slate-400">
-                          SL · {SRI_LANKA_OFFSET_LABEL}
+                          {getTimeZoneShortLabel()} · {getTimeZoneOffsetLabel()}
                         </span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1886,7 +1983,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
 
                       {pos.openedAt && (
                         <div className="pt-1.5 border-t border-emerald-500/15 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                          <span>Entry Date &amp; Time (SL · {SRI_LANKA_OFFSET_LABEL}):</span>
+                          <span>Entry Date &amp; Time ({getTimeZoneShortLabel()} · {getTimeZoneOffsetLabel()}):</span>
                           <span className="text-emerald-200 font-semibold tabular-nums">
                             {formatColomboDateTime(pos.openedAt)}
                           </span>
@@ -1975,7 +2072,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
 
                       {pos.openedAt && (
                         <div className="pt-1.5 border-t border-amber-500/15 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                          <span>Entry Date &amp; Time (SL · {SRI_LANKA_OFFSET_LABEL}):</span>
+                          <span>Entry Date &amp; Time ({getTimeZoneShortLabel()} · {getTimeZoneOffsetLabel()}):</span>
                           <span className="text-amber-200 font-semibold tabular-nums">
                             {formatColomboDateTime(pos.openedAt)}
                           </span>
@@ -2358,6 +2455,18 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
         language={language}
       />
 
+      {/* Monthly Clear Report Modal (Bot · Trade · Signal-to-SL CSV) */}
+      <MonthlyReportModal
+        isOpen={isMonthlyReportOpen}
+        onClose={() => setIsMonthlyReportOpen(false)}
+        bots={safeBots}
+        orders={safeOrders}
+        tickers={safeTickers}
+        userId={currentUserUid}
+        language={language}
+        initialSection="bots"
+      />
+
       {/* Interactive TradingView Chart Modal for Bot Pair */}
       <TradingViewChartModal
         bot={tvChartBot}
@@ -2369,6 +2478,88 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
         onOpenAutoSpotLauncher={onOpenAutoSpotLauncher}
         onOpenAutoFuturesLauncher={onOpenAutoFuturesLauncher}
       />
+
+      {/* Bulk Delete Confirmation Modal (Mobile & Desktop friendly) */}
+      {confirmBulkDelete && selectedBotIds.length > 0 && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bulk-delete-modal-title"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-slate-900 border border-red-500/40 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 id="bulk-delete-modal-title" className="text-base font-bold text-white">
+                    {language === 'ta'
+                      ? `${selectedBotIds.length} பாட்களை நிரந்தரமாக நீக்கவா?`
+                      : `Delete ${selectedBotIds.length} Bot(s) Permanently?`}
+                  </h3>
+                  <p className="text-xs font-mono text-slate-400">
+                    {selectedRunningCount} running · {selectedPausedCount} paused
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmBulkDelete(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white bg-slate-950 border border-slate-800 cursor-pointer"
+                aria-label="Close delete confirmation"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {language === 'ta'
+                ? 'தேர்ந்தெடுக்கப்பட்ட அனைத்து பாட்களும் நிறுத்தப்பட்டு, Server, Firestore மற்றும் அனைத்து சாதனங்களிலிருந்தும் நிரந்தரமாக நீக்கப்படும்.'
+                : 'All selected bots will be stopped, open margin/order reservations released, and removed permanently across all devices (Desktop, Mobile & Cloud Server).'}
+            </p>
+
+            {(autoSpotPilotEnabled || autoFuturesPilotEnabled) && (
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pausePilotsOnBulkDelete}
+                  onChange={(e) => setPausePilotsOnBulkDelete(e.target.checked)}
+                  className="mt-0.5 accent-amber-500"
+                />
+                <span className="text-xs text-amber-200 leading-snug">
+                  {language === 'ta'
+                    ? 'Auto-Spot / Auto-Futures Pilot-ஐயும் Pause செய் (மீண்டும் புதிய பாட்கள் தானாக உருவாகாமல் இருக்க)'
+                    : 'Also pause Auto-Spot / Auto-Futures Pilot so new auto bots are not re-created automatically'}
+                </span>
+              </label>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmBulkDelete(false)}
+                className="px-4 py-2.5 rounded-xl text-xs font-mono font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
+              >
+                {language === 'ta' ? 'ரத்து செய் (Cancel)' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                className="px-4 py-2.5 rounded-xl text-xs font-mono font-bold bg-red-600 hover:bg-red-500 text-white transition-colors flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>
+                  {language === 'ta'
+                    ? `ஆம், ${selectedBotIds.length} பாட்களையும் நீக்கு`
+                    : `Yes, Delete (${selectedBotIds.length}) Permanently`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

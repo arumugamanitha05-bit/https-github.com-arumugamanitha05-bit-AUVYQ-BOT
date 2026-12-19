@@ -383,3 +383,107 @@ test('storage.saveAiChatHistory persists AI conversations per user across refres
   assert.equal(storage.getAiChatHistory(uid).length, 0);
   assert.equal(storage.getAiChatResetAt(uid), resetIso);
 });
+
+test('Demo & Live default balances are 0 and legacy dummy Exchange/Demo keys are filtered out while real keys persist', () => {
+  installMockLocalStorage({
+    auvyq_demo_api_keys_v1: JSON.stringify([
+      {
+        id: 'key_demo_01',
+        name: 'Python Trading Script Key',
+        apiKey: 'auv_demo_7f8a91b2c3d4e5f6g7h8i9j0',
+        apiSecret: 'sec_8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a',
+        permissions: ['READ', 'TRADE'],
+        createdAt: '2026-11-01',
+        lastUsed: 'Just now',
+      },
+      {
+        id: 'key_demo_user_1',
+        name: 'User Real Script Key',
+        apiKey: 'auv_demo_user_custom_1234567890abcdef',
+        apiSecret: 'sec_custom_9876543210fedcba',
+        permissions: ['READ', 'TRADE'],
+        createdAt: '2026-12-01',
+        lastUsed: 'Never',
+      },
+    ]),
+    auvyq_exchange_keys_v1: JSON.stringify([
+      {
+        exchangeId: 'binance',
+        name: 'Binance Production (Add API Key)',
+        apiKey: 'vmPU...9kL2',
+        apiSecret: '••••••••••••••••••••••••••••••••',
+        isConnected: false,
+        isTestnet: false,
+        ipWhitelist: [],
+        lastValidated: 'Not configured',
+      },
+      {
+        exchangeId: 'bybit',
+        name: 'Bybit Testnet (Add API Key)',
+        apiKey: 'by_test_88a91',
+        apiSecret: '••••••••••••••••••••••••••••••••',
+        isConnected: false,
+        isTestnet: true,
+        ipWhitelist: [],
+        lastValidated: 'Not configured',
+      },
+      {
+        exchangeId: 'binance',
+        name: 'User Live Account',
+        apiKey: 'RealBinanceKey1234567890abcdef',
+        apiSecret: 'RealBinanceSecret1234567890abcdef',
+        isConnected: true,
+        isTestnet: false,
+        ipWhitelist: [],
+        lastValidated: 'Verified',
+      },
+    ]),
+  });
+
+  const freshDemoKeys = storage.getDemoApiKeys();
+  assert.equal(freshDemoKeys.length, 1);
+  assert.equal(freshDemoKeys[0].id, 'key_demo_user_1');
+
+  const freshExchangeKeys = storage.getExchangeKeys();
+  assert.equal(freshExchangeKeys.length, 1);
+  assert.equal(freshExchangeKeys[0].name, 'User Live Account');
+
+  installMockLocalStorage();
+  const defaultProf = storage.getProfile();
+  assert.equal(defaultProf.demoBalance, 0);
+  assert.equal(defaultProf.liveBalance, 0);
+  assert.equal(storage.getDemoApiKeys().length, 0);
+  assert.equal(storage.getExchangeKeys().length, 0);
+});
+
+test('storage deletedBotIds tombstones persist across refreshes and support scoped removal', () => {
+  installMockLocalStorage();
+  const uid = 'gVC4JTsv4ATlX6To8pJmQb3SqVR2';
+
+  storage.addDeletedBotIds(['bot_grid_btc_01', 'bot_paper_2'], uid);
+  const loadedGlobal = storage.getDeletedBotIds();
+  const loadedScoped = storage.getDeletedBotIds(uid);
+
+  assert.equal(loadedGlobal.has('bot_grid_btc_01'), true);
+  assert.equal(loadedGlobal.has('bot_paper_2'), true);
+  assert.equal(loadedScoped.has('bot_grid_btc_01'), true);
+  assert.equal(loadedScoped.has('bot_paper_2'), true);
+
+  storage.removeDeletedBotIds(['bot_grid_btc_01'], uid);
+  const afterRemove = storage.getDeletedBotIds(uid);
+  assert.equal(afterRemove.has('bot_grid_btc_01'), false);
+  assert.equal(afterRemove.has('bot_paper_2'), true);
+});
+
+test('storage.hasExplicitBotsState distinguishes fresh new desktop fallback from explicit saveBots([])', () => {
+  installMockLocalStorage();
+  assert.equal(storage.hasExplicitBotsState(), false);
+  const seeded = storage.getBots();
+  assert.ok(seeded.length > 0);
+  assert.equal(storage.hasExplicitBotsState(), false);
+
+  storage.saveBots([]);
+  assert.equal(storage.hasExplicitBotsState(), true);
+  assert.deepEqual(storage.getBots(), []);
+});
+

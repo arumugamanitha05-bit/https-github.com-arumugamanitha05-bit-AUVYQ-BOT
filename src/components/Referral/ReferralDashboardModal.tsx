@@ -19,6 +19,7 @@ import {
 import { UserProfile, ReferralRecord, PlatformProgramConfig } from '../../types/trading';
 import { DEFAULT_PLATFORM_CONFIG } from '../../services/platformConfigService';
 import { Language, t } from '../../services/languageService';
+import { openSafeExternalUrl } from '../../utils/safeUrl';
 
 interface ReferralDashboardModalProps {
   isOpen: boolean;
@@ -89,22 +90,22 @@ export const ReferralDashboardModal: React.FC<ReferralDashboardModalProps> = ({
 
   const handleShareWhatsApp = () => {
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText + '\n\n' + inviteLink)}`;
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleShareTelegram = () => {
     const url = `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(shareText)}`;
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleShareFacebook = () => {
     const url = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteLink)}`;
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleShareTwitter = () => {
     const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(inviteLink)}`;
-    window.open(url, '_blank');
+    openSafeExternalUrl(url);
   };
 
   const handleNativeShare = async () => {

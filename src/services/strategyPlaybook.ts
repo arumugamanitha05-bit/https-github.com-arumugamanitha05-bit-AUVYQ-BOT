@@ -367,45 +367,6 @@ export const STRATEGY_PLAYBOOK_SPECS: Record<StrategyType, StrategyPlaybookSpec>
       timeframeLabel: '30D · 1h',
     },
   },
-  TRADINGVIEW_WEBHOOK: {
-    strategy: 'TRADINGVIEW_WEBHOOK',
-    title: {
-      en: 'TradingView Webhook Automation',
-      ta: 'டிரேடிங்வியூ வெப்ஹுக் (TradingView Webhook)',
-      si: 'TradingView Webhook ස්වයංක්‍රීයකරණය',
-    },
-    bestRegime: {
-      en: 'Custom Pine Script strategies, RSI/MACD custom alerts & external signals',
-      ta: 'தனிப்பயன் Pine Script உத்திகள் மற்றும் பிரத்யேக எச்சரிக்கைகள் (Alerts)',
-      si: 'අභිරුචි Pine Script උපාය මාර්ග සහ බාහිර සංඥා',
-    },
-    avoidWhen: {
-      en: 'Invalid JSON webhook payloads or network disconnects between TradingView and Auvyq server',
-      ta: 'தவறான JSON பேலோட் அல்லது வெப்ஹுக் இணைப்புத் தடையின்போது',
-      si: 'වැරදි JSON දත්ත හෝ ජාල බිඳවැටීම් වලදී',
-    },
-    howItWorks: {
-      en: 'Receives real-time alerts from TradingView via secure webhook URL and executes buys/sells instantly 24/7 on server.',
-      ta: 'TradingView இலிருந்து வரும் சமிக்ஞைகளை (Alerts) வெப்ஹுக் மூலம் பெற்று 24 மணி நேரமும் தானாக வர்த்தகம் செய்யும்.',
-      si: 'TradingView සංඥා ලබාගෙන 24 පැය පුරා ස්වයංක්‍රීයව වෙළඳාම් ක්‍රියාත්මක කරයි.',
-    },
-    riskLevel: 'MEDIUM',
-    riskLabel: {
-      en: 'Medium Risk · Custom Signal',
-      ta: 'நடுத்தர ரிஸ்க் · பிரத்யேக சிக்னல்',
-      si: 'මධ්‍යම අවදානම',
-    },
-    recommended: {
-      takeProfitPercent: 2.0,
-      stopLossPercent: 1.0,
-      trailingStopEnabled: true,
-      trailingStopPercent: 0.8,
-      investmentAmount: 1000,
-      quickBacktestPeriod: '30D',
-      quickBacktestInterval: '1h',
-      timeframeLabel: '30D · 1h',
-    },
-  },
 };
 
 export function pickText(text: LocalizedText, language: Language): string {

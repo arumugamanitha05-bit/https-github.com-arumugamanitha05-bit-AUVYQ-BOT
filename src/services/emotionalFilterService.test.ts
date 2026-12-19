@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   assessMarketPanicState,
   buildPanicGuardedBotForTick,
+  isPanicPausedBot,
+  shouldAutoResumePanicPausedBot,
 } from './emotionalFilterService';
 import { BotModel, CryptoNewsItem, CryptoTicker } from '../types/trading';
 
@@ -182,3 +184,85 @@ test('buildPanicGuardedBotForTick tightens Spot and Futures Stop-Loss only ephem
   assert.ok((tickBot.config.stopLossPercent ?? 99) <= 1.5);
   assert.equal(baseSpotBot.config.stopLossPercent, 3.5);
 });
+
+test('assessMarketPanicState keeps strong green bull rally CALM despite wide intraday range', () => {
+  const bullTickers = [
+    makeTicker('BTC/USDT', 10.4, 98500),
+    makeTicker('ETH/USDT', 8.2, 3650),
+    makeTicker('SOL/USDT', 14.5, 220),
+    makeTicker('BNB/USDT', 6.1, 690),
+  ];
+  const assessment = assessMarketPanicState({
+    tickers: bullTickers,
+    news: [makeNews('BULLISH', 'HIGH'), makeNews('NEUTRAL', 'MEDIUM')],
+    currentDayLosses: 0,
+    maxLossesPerDay: 3,
+    config: { enabled: true, sensitivity: 'BALANCED' },
+  });
+
+  assert.equal(assessment.level, 'CALM');
+  assert.equal(assessment.isProtectionActive, false);
+  assert.equal(assessment.shouldBlockNewEntries, false);
+  const volDriver = assessment.drivers.find((d) => d.id === 'VOLATILITY_SPIKE');
+  assert.ok(volDriver && volDriver.points <= 5, `Green rally volatility points should stay <=5, got ${volDriver?.points}`);
+});
+
+test('shouldAutoResumePanicPausedBot only resumes CIRCUIT_BREAKER panic-paused bots in CALM and preserves manual or SL pauses', () => {
+  const calmAssessment = assessMarketPanicState({
+    tickers: [makeTicker('BTC/USDT', 2.5, 92000), makeTicker('ETH/USDT', 3.0, 3200)],
+    news: [],
+    currentDayLosses: 0,
+    maxLossesPerDay: 3,
+    config: { enabled: true, sensitivity: 'BALANCED' },
+  });
+  const panicAssessment = assessMarketPanicState({
+    tickers: [makeTicker('BTC/USDT', -8.0, 82000), makeTicker('ETH/USDT', -9.5, 2700)],
+    news: [makeNews('BEARISH', 'HIGH'), makeNews('BEARISH', 'HIGH')],
+    currentDayLosses: 2,
+    maxLossesPerDay: 3,
+    config: { enabled: true, sensitivity: 'BALANCED', pauseFuturesInExtremePanic: true },
+  });
+
+  const makeBot = (overrides: Partial<BotModel>): BotModel => ({
+    id: 'fut_b',
+    name: 'Auto ETH 2x',
+    pair: 'ETH/USDT',
+    strategy: 'FUTURES_GRID',
+    mode: 'PAPER',
+    status: 'PAUSED',
+    createdTime: new Date().toISOString(),
+    totalPnL: 0,
+    pnlPercent: 0,
+    winCount: 0,
+    lossCount: 0,
+    tradesExecuted: 0,
+    activeOrdersCount: 0,
+    config: { investmentAmount: 400, leverage: 2, stopLossPercent: 4 },
+    logs: [],
+    ...overrides,
+  });
+
+  const panicPausedBot = makeBot({
+    pausedBy: 'CIRCUIT_BREAKER',
+    pauseReason: 'Emotional Filter: EXTREME PANIC (78/100)',
+  });
+  const manualPausedBot = makeBot({
+    pausedBy: 'USER',
+    pauseReason: 'Manually paused by trader',
+  });
+  const slPausedBot = makeBot({
+    pausedBy: 'CIRCUIT_BREAKER',
+    pauseReason: 'Auto-paused after Loss close ($-12.50)',
+  });
+
+  assert.equal(isPanicPausedBot(panicPausedBot), true);
+  assert.equal(isPanicPausedBot(manualPausedBot), false);
+  assert.equal(isPanicPausedBot(slPausedBot), false);
+
+  assert.equal(shouldAutoResumePanicPausedBot(panicPausedBot, calmAssessment, false), true);
+  assert.equal(shouldAutoResumePanicPausedBot(panicPausedBot, calmAssessment, true), false);
+  assert.equal(shouldAutoResumePanicPausedBot(panicPausedBot, panicAssessment, false), false);
+  assert.equal(shouldAutoResumePanicPausedBot(manualPausedBot, calmAssessment, false), false);
+  assert.equal(shouldAutoResumePanicPausedBot(slPausedBot, calmAssessment, false), false);
+});
+

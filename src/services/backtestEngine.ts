@@ -11,6 +11,7 @@ import {
   TimeframeOption,
 } from '../types/trading';
 import { fetchRealCandles } from './marketData';
+import { formatChartTimestamp } from './dateTimeService';
 import {
   analyzeRealMarket,
   computeEMA,
@@ -95,15 +96,10 @@ function buildGridLevels(
 }
 
 function formatCandleTime(timestamp: number, interval: BacktestInterval): string {
-  const d = new Date(timestamp);
-  if (interval === '1d') {
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
-  }
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
+  return formatChartTimestamp(timestamp, {
+    includeDate: true,
+    includeYear: interval === '1d',
+    compact: false,
   });
 }
 

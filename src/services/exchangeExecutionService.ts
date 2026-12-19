@@ -1,4 +1,5 @@
 import { ExchangeKeyConfig, ExchangeLiveAccountSummary, OrderSide, OrderType } from '../types/trading';
+import { getOptionalFirebaseAuthHeaders } from './firebase';
 
 export interface RealOrderExecutionResponse {
   exchangeOrderId: string;
@@ -36,9 +37,10 @@ export function maskApiKeyForDisplay(apiKey: string): string {
 export async function fetchRealExchangeAccount(
   keyConfig: ExchangeKeyConfig
 ): Promise<ExchangeLiveAccountSummary> {
+  const authHeaders = await getOptionalFirebaseAuthHeaders();
   const res = await fetch('/api/exchange/account', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify({
       exchangeId: keyConfig.exchangeId,
       apiKey: keyConfig.apiKey.trim(),
@@ -53,6 +55,21 @@ export async function fetchRealExchangeAccount(
     throw new Error(json?.error || `Failed to verify ${keyConfig.exchangeId.toUpperCase()} API credentials.`);
   }
   return json.data as ExchangeLiveAccountSummary;
+}
+
+export async function fetchServerOutboundIp(): Promise<string | null> {
+  try {
+    const authHeaders = await getOptionalFirebaseAuthHeaders();
+    const res = await fetch('/api/exchange/outbound-ip', {
+      headers: { ...authHeaders },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => ({}));
+    return typeof json?.ip === 'string' && json.ip.trim() ? json.ip.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function submitRealExchangeOrder(
@@ -71,9 +88,10 @@ export async function submitRealExchangeOrder(
     positionSide?: 'LONG' | 'SHORT';
   }
 ): Promise<RealOrderExecutionResponse> {
+  const authHeaders = await getOptionalFirebaseAuthHeaders();
   const res = await fetch('/api/exchange/order', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify({
       exchangeId: keyConfig.exchangeId,
       apiKey: keyConfig.apiKey.trim(),
@@ -108,9 +126,10 @@ export async function cancelRealExchangeOrder(
   orderId: string,
   marketType: 'SPOT' | 'FUTURES' = 'SPOT'
 ): Promise<void> {
+  const authHeaders = await getOptionalFirebaseAuthHeaders();
   const res = await fetch('/api/exchange/cancel', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify({
       exchangeId: keyConfig.exchangeId,
       apiKey: keyConfig.apiKey.trim(),

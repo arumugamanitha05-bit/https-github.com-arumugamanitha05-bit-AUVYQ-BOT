@@ -25,6 +25,7 @@ interface AiAssistantLaunchViewProps {
   tickers?: CryptoTicker[];
   mode: Mode;
   activeBalance: number;
+  futuresBalance?: number;
   language?: Language;
   onOpenCopilotModal: () => void;
   onOpenCopilotWithPrompt?: (promptText: string, focusPair?: string) => void;
@@ -36,6 +37,7 @@ export const AiAssistantLaunchView: React.FC<AiAssistantLaunchViewProps> = ({
   tickers = [],
   mode,
   activeBalance,
+  futuresBalance,
   language = 'en',
   onOpenCopilotModal,
   onOpenCopilotWithPrompt,
@@ -49,7 +51,7 @@ export const AiAssistantLaunchView: React.FC<AiAssistantLaunchViewProps> = ({
   const [sideFilter, setSideFilter] = useState<'ALL' | 'AUTO' | 'LONG' | 'SHORT'>('ALL');
 
   const runningCount = bots.filter((b) => b.status === 'RUNNING').length;
-  const zeroTradeCount = bots.filter((b) => b.tradesExecuted === 0).length;
+  const zeroTradeCount = bots.filter((b) => Number(b.tradesExecuted || 0) === 0).length;
 
   const selectedTicker = useMemo(
     () => tickers.find((t) => t.symbol === selectedPair) || tickers[0],
@@ -105,7 +107,7 @@ export const AiAssistantLaunchView: React.FC<AiAssistantLaunchViewProps> = ({
             <Sparkles className="w-6 h-6 text-cyan-400 shrink-0" />
             <span>
               {isTa
-                ? 'AUVYQ AI Support Bot & 100 Futures Algorithms'
+                ? 'AUVYQ AI Support Bot & 100 Futures அல்காரிதம்கள்'
                 : 'AUVYQ AI Support Bot & 100 Futures Algorithms'}
             </span>
           </h1>
@@ -132,10 +134,10 @@ export const AiAssistantLaunchView: React.FC<AiAssistantLaunchViewProps> = ({
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
             <Bot className="w-4 h-4 text-emerald-400" />
-            <span>Active Fleet ({mode})</span>
+            <span>{isTa ? `செயலில் உள்ள பாட்கள் (${mode})` : `Active Fleet (${mode})`}</span>
           </div>
           <div className="text-xl font-extrabold font-mono text-white tabular-nums">
-            {runningCount} Running / {zeroTradeCount} Idle
+            {runningCount} {isTa ? 'இயங்கும்' : 'Running'} / {zeroTradeCount} {isTa ? '0-டிரேட்' : 'Idle'}
           </div>
           <p className="text-[11px] font-mono text-slate-500">
             {isTa ? 'AI Support மூலம் Idle பாட்களை உடனே சரிபார்க்கலாம்.' : 'Ask AI Support to diagnose 0-trade bots anytime.'}
@@ -145,10 +147,10 @@ export const AiAssistantLaunchView: React.FC<AiAssistantLaunchViewProps> = ({
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
             <Cpu className="w-4 h-4 text-cyan-400" />
-            <span>Futures Profit Library</span>
+            <span>{isTa ? 'Futures உத்தி தொகுப்பு' : 'Futures Profit Library'}</span>
           </div>
           <div className="text-xl font-extrabold font-mono text-cyan-300 tabular-nums">
-            {FUTURES_PROFIT_ALGORITHMS.length} Algorithms
+            {FUTURES_PROFIT_ALGORITHMS.length} {isTa ? 'அல்காரிதம்கள்' : 'Algorithms'}
           </div>
           <p className="text-[11px] font-mono text-slate-500">
             {isTa ? '10 பிரிவுகளில் 100 தானியங்கி Futures உத்திகள்.' : '10 quantitative strategy families · 1-click deployment.'}
@@ -158,13 +160,17 @@ export const AiAssistantLaunchView: React.FC<AiAssistantLaunchViewProps> = ({
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-xs font-mono text-slate-400">
             <ShieldAlert className="w-4 h-4 text-amber-400" />
-            <span>Available Mode Capital</span>
+            <span>{isTa ? 'கிடைக்கும் முதலீடு' : 'Available Mode Capital'}</span>
           </div>
           <div className="text-xl font-extrabold font-mono text-amber-300 tabular-nums">
-            ${activeBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            ${(typeof futuresBalance === 'number' ? futuresBalance : activeBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <p className="text-[11px] font-mono text-slate-500">
-            Isolated margin · Multi-TP 1/2/3 &amp; early breakeven shield.
+            {typeof futuresBalance === 'number'
+              ? isTa
+                ? `Futures இருப்பு · Spot: $${activeBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                : `Futures Paper Margin · Spot: $${activeBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+              : 'Isolated margin · Multi-TP 1/2/3 & early breakeven shield.'}
           </p>
         </div>
       </div>

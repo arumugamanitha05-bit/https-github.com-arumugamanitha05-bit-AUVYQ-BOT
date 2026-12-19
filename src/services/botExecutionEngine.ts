@@ -16,6 +16,7 @@ import {
   SpotAssetBalance,
   SpotPosition,
   TradeOutcome,
+  UserProfile,
   WalletAccount,
 } from '../types/trading';
 import {
@@ -42,7 +43,7 @@ import {
   roundDec,
   subDec,
 } from './walletAccountingEngine';
-import { toUtcIso } from './dateTimeService';
+import { getDateKeyInTimeZone, isValidTimeZone, parseUtcDate, toUtcIso } from './dateTimeService';
 
 export const DEFAULT_MAX_OPEN_POSITIONS = 1;
 const SPOT_EPSILON = 1e-9;
@@ -332,41 +333,50 @@ export function applySpotSellFillToHoldings(
 }
 
 /**
- * Consistent UTC trading day key (YYYY-MM-DD)
+ * Consistent trading day key (YYYY-MM-DD) in configured timezone (defaults to UTC)
  */
-export function getTradingDateKey(date: Date = new Date()): string {
+export function getTradingDateKey(date: Date = new Date(), timeZone?: string): string {
+  if (timeZone && timeZone !== 'UTC' && isValidTimeZone(timeZone)) {
+    return getDateKeyInTimeZone(date, timeZone);
+  }
   return date.toISOString().split('T')[0];
 }
 
 /**
- * Resets daily loss counter when UTC calendar day changes while strictly preserving maxLossesPerDay.
+ * Resets daily loss counter and previous-day circuit breaker lock when calendar day changes while strictly preserving maxLossesPerDay.
  */
 export function normalizeDailyLossProtection(
   protection: DailyLossProtection,
-  now: Date = new Date()
+  now: Date = new Date(),
+  timeZone?: string
 ): DailyLossProtection {
-  const todayUtc = getTradingDateKey(now);
-  if (protection.lastLossDate === todayUtc) {
+  const todayKey = getTradingDateKey(now, timeZone);
+  if (protection.lastLossDate === todayKey) {
     return protection;
   }
   return {
     ...protection,
     currentDayLosses: 0,
     consecutiveLosses: 0,
-    lastLossDate: todayUtc,
+    lastLossDate: todayKey,
+    isCircuitBreakerTripped: false,
+    trippedAt: undefined,
+    trippedReason: undefined,
+    trippedMode: undefined,
   };
 }
 
 /**
- * Increments daily & consecutive loss counters independently using UTC day boundary.
+ * Increments daily & consecutive loss counters independently using calendar day boundary.
  * Triggers pause if either maxLossesPerDay OR consecutiveLossLimit (default 3) is reached.
  */
 export function recordLossOnProtection(
   protection: DailyLossProtection,
   lossIncrement: number = 1,
-  now: Date = new Date()
+  now: Date = new Date(),
+  timeZone?: string
 ): { protection: DailyLossProtection; shouldTrip: boolean; tripReason?: string } {
-  const normalized = normalizeDailyLossProtection(protection, now);
+  const normalized = normalizeDailyLossProtection(protection, now, timeZone);
   if (lossIncrement <= 0) {
     return { protection: normalized, shouldTrip: false };
   }
@@ -390,7 +400,7 @@ export function recordLossOnProtection(
       ...normalized,
       currentDayLosses: nextLossCount,
       consecutiveLosses: nextConsecutive,
-      lastLossDate: getTradingDateKey(now),
+      lastLossDate: getTradingDateKey(now, timeZone),
     },
   };
 }
@@ -400,9 +410,10 @@ export function recordLossOnProtection(
  */
 export function recordWinOnProtection(
   protection: DailyLossProtection,
-  now: Date = new Date()
+  now: Date = new Date(),
+  timeZone?: string
 ): DailyLossProtection {
-  const normalized = normalizeDailyLossProtection(protection, now);
+  const normalized = normalizeDailyLossProtection(protection, now, timeZone);
   if ((normalized.consecutiveLosses || 0) === 0) {
     return normalized;
   }
@@ -487,15 +498,16 @@ export function resumeCircuitBreakerBots(bots: BotModel[], targetMode: Mode | 'A
 }
 
 /**
- * Counts unique losing bot orders executed on today's UTC calendar day after optional lastResetAtMs.
+ * Counts unique losing bot orders executed on today's calendar day after optional lastResetAtMs.
  */
 export function countTodayLosingBotOrders(
   orders: Order[],
   lastResetAtMs?: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  timeZone?: string
 ): number {
   if (!Array.isArray(orders) || orders.length === 0) return 0;
-  const todayUtc = getTradingDateKey(now);
+  const todayKey = getTradingDateKey(now, timeZone);
   const resetCutoff = typeof lastResetAtMs === 'number' && Number.isFinite(lastResetAtMs) ? lastResetAtMs : 0;
   const seenIds = new Set<string>();
   let count = 0;
@@ -510,14 +522,285 @@ export function countTodayLosingBotOrders(
 
     const rawTs = ord.exitTimestamp || ord.timestamp;
     if (!rawTs) continue;
-    const parsedMs = Date.parse(rawTs);
-    if (!Number.isFinite(parsedMs)) continue;
+    const parsed = parseUtcDate(rawTs);
+    if (!parsed) continue;
+    const parsedMs = parsed.getTime();
     if (resetCutoff > 0 && parsedMs <= resetCutoff) continue;
-    if (new Date(parsedMs).toISOString().split('T')[0] !== todayUtc) continue;
+    if (getTradingDateKey(parsed, timeZone) !== todayKey) continue;
     count += 1;
   }
 
   return count;
+}
+
+export interface ModePortfolioLossMetric {
+  mode: Mode;
+  netRealizedPnl: number;
+  realizedLossUsd: number;
+  currentEquity: number;
+  startOfDayEquity: number;
+  lossPercent: number;
+}
+
+export interface TodayPortfolioLossMetrics {
+  byMode: Record<Mode, ModePortfolioLossMetric>;
+  worstMode: Mode;
+  worstLossPct: number;
+  worstLossUsd: number;
+}
+
+export function computePortfolioEquityByMode(
+  profile: Pick<
+    UserProfile,
+    'paperBalance' | 'futuresPaperBalance' | 'demoBalance' | 'liveBalance' | 'wallets'
+  >,
+  bots: BotModel[] = []
+): Record<Mode, number> {
+  const result: Record<Mode, number> = { PAPER: 0, DEMO: 0, LIVE: 0 };
+
+  for (const mode of ['PAPER', 'DEMO', 'LIVE'] as Mode[]) {
+    const wallet = profile.wallets?.[mode];
+    const walletAvailable =
+      typeof wallet?.availableUsdt === 'number' && Number.isFinite(wallet.availableUsdt)
+        ? Math.max(0, wallet.availableUsdt)
+        : mode === 'PAPER'
+        ? Math.max(0, profile.paperBalance || 0)
+        : mode === 'DEMO'
+        ? Math.max(0, profile.demoBalance || 0)
+        : Math.max(0, profile.liveBalance || 0);
+    const walletReserved =
+      typeof wallet?.reservedUsdt === 'number' && Number.isFinite(wallet.reservedUsdt)
+        ? Math.max(0, wallet.reservedUsdt)
+        : 0;
+
+    let holdingsCost = 0;
+    if (wallet?.holdings) {
+      for (const h of Object.values(wallet.holdings)) {
+        if (!h) continue;
+        const qty = Math.max(0, h.totalQuantity ?? (h.freeQuantity ?? h.available ?? 0) + (h.lockedQuantity ?? h.reserved ?? 0));
+        const basis = h.averageCostBasis ?? h.averageCost ?? 0;
+        if (qty > 0 && basis > 0) {
+          holdingsCost = addDec(holdingsCost, mulDec(qty, basis, 8), 8);
+        }
+      }
+    }
+
+    let openBotsEquity = 0;
+    for (const b of bots) {
+      if (!b || (b.mode || 'PAPER') !== mode) continue;
+      if (b.strategy === 'FUTURES_GRID' && b.futuresPosition && b.futuresPosition.quantity > 0) {
+        const margin = b.futuresPosition.marginUsed ?? b.config?.investmentAmount ?? 0;
+        if (margin > 0) openBotsEquity = addDec(openBotsEquity, margin, 8);
+      } else if (holdingsCost <= 0 && b.openPosition && b.openPosition.quantity > 0 && b.openPosition.entryPrice > 0) {
+        openBotsEquity = addDec(
+          openBotsEquity,
+          mulDec(b.openPosition.quantity, b.openPosition.entryPrice, 8),
+          8
+        );
+      }
+    }
+
+    const futuresFree =
+      mode === 'PAPER' && typeof profile.futuresPaperBalance === 'number' && Number.isFinite(profile.futuresPaperBalance)
+        ? Math.max(0, profile.futuresPaperBalance)
+        : 0;
+
+    result[mode] = roundDec(
+      walletAvailable + walletReserved + holdingsCost + openBotsEquity + futuresFree,
+      2
+    );
+  }
+
+  return result;
+}
+
+export function computeTodayPortfolioLossMetrics(params: {
+  orders: Order[];
+  equityByMode: Partial<Record<Mode, number>>;
+  lastResetAtMs?: number;
+  now?: Date;
+  timeZone?: string;
+}): TodayPortfolioLossMetrics {
+  const now = params.now ?? new Date();
+  const todayKey = getTradingDateKey(now, params.timeZone);
+  const resetCutoff =
+    typeof params.lastResetAtMs === 'number' && Number.isFinite(params.lastResetAtMs)
+      ? params.lastResetAtMs
+      : 0;
+
+  const netPnlByMode: Record<Mode, number> = { PAPER: 0, DEMO: 0, LIVE: 0 };
+  const seenIds = new Set<string>();
+
+  for (const ord of params.orders || []) {
+    if (!ord || !ord.id || seenIds.has(ord.id)) continue;
+    seenIds.add(ord.id);
+    if (!ord.botId && ord.type !== 'STOP_LOSS') continue;
+    if (ord.status !== 'FILLED' && ord.status !== 'PARTIALLY_FILLED') continue;
+    if (typeof ord.pnl !== 'number' || !Number.isFinite(ord.pnl)) continue;
+
+    const rawTs = ord.exitTimestamp || ord.timestamp;
+    if (!rawTs) continue;
+    const parsed = parseUtcDate(rawTs);
+    if (!parsed) continue;
+    const parsedMs = parsed.getTime();
+    if (resetCutoff > 0 && parsedMs <= resetCutoff) continue;
+    if (getTradingDateKey(parsed, params.timeZone) !== todayKey) continue;
+
+    const ordMode: Mode = ord.mode || (ord.isDemo === false ? 'LIVE' : 'PAPER');
+    netPnlByMode[ordMode] = addDec(netPnlByMode[ordMode], ord.pnl, 8);
+  }
+
+  const byMode = {} as Record<Mode, ModePortfolioLossMetric>;
+  let worstMode: Mode = 'PAPER';
+  let worstLossPct = 0;
+  let worstLossUsd = 0;
+
+  for (const mode of ['PAPER', 'DEMO', 'LIVE'] as Mode[]) {
+    const netRealizedPnl = roundDec(netPnlByMode[mode], 2);
+    const realizedLossUsd = netRealizedPnl < 0 ? roundDec(Math.abs(netRealizedPnl), 2) : 0;
+    const currentEquity = Math.max(0, Number(params.equityByMode?.[mode] ?? 0) || 0);
+    const startOfDayEquity =
+      currentEquity > 0 ? roundDec(currentEquity + realizedLossUsd, 2) : 0;
+    const lossPercent =
+      realizedLossUsd > 0 && startOfDayEquity > 0
+        ? roundDec((realizedLossUsd / startOfDayEquity) * 100, 2)
+        : 0;
+
+    byMode[mode] = {
+      mode,
+      netRealizedPnl,
+      realizedLossUsd,
+      currentEquity: roundDec(currentEquity, 2),
+      startOfDayEquity,
+      lossPercent,
+    };
+
+    if (lossPercent > worstLossPct) {
+      worstLossPct = lossPercent;
+      worstLossUsd = realizedLossUsd;
+      worstMode = mode;
+    }
+  }
+
+  return {
+    byMode,
+    worstMode,
+    worstLossPct,
+    worstLossUsd,
+  };
+}
+
+export function resolveBotLossPauseDateKey(bot: BotModel, timeZone?: string): string | null {
+  if (Array.isArray(bot.logs)) {
+    for (const log of bot.logs) {
+      if (!log?.message) continue;
+      const msg = log.message;
+      const looksLikeLossPauseLog =
+        msg.includes('[CIRCUIT BREAKER') ||
+        msg.includes('[BOT PAUSED]') ||
+        /consecutive losing|Daily limit reached|Bot daily loss limit|Daily portfolio loss/i.test(msg);
+      if (looksLikeLossPauseLog && log.timestamp) {
+        const parsed = parseUtcDate(log.timestamp);
+        if (parsed) return getTradingDateKey(parsed, timeZone);
+      }
+    }
+  }
+  if (bot.lastLossDate && /^\d{4}-\d{2}-\d{2}$/.test(bot.lastLossDate)) {
+    return bot.lastLossDate;
+  }
+  const actParsed = parseUtcDate(bot.lastActivityAt);
+  if (actParsed) return getTradingDateKey(actParsed, timeZone);
+  return null;
+}
+
+export function resumePreviousDayLossPausedBots(params: {
+  bots: BotModel[];
+  protection: DailyLossProtection;
+  todayOrderLosses?: number;
+  now?: Date;
+  timeZone?: string;
+}): { bots: BotModel[]; resumedCount: number; botsChanged: boolean } {
+  const now = params.now ?? new Date();
+  const todayKey = getTradingDateKey(now, params.timeZone);
+  const nowIso = now.toISOString();
+  let resumedCount = 0;
+
+  const nextBots = params.bots.map((bot) => {
+    if (!bot || bot.status !== 'PAUSED') return bot;
+    const reason = String(bot.pauseReason || '');
+    const topLog = String(bot.logs?.[0]?.message || '');
+
+    if (
+      bot.pausedBy === 'USER' ||
+      bot.pausedBy === 'PANIC' ||
+      bot.pausedBy === 'TRADE_COMPLETE'
+    ) {
+      return bot;
+    }
+    if (
+      /PANIC GUARD/i.test(reason) ||
+      /PANIC GUARD/i.test(topLog) ||
+      /Emotional Filter/i.test(reason) ||
+      /Emotional Filter/i.test(topLog) ||
+      /EXTREME PANIC/i.test(reason) ||
+      /EXTREME PANIC/i.test(topLog) ||
+      /Max Drawdown/i.test(reason) ||
+      /MAX DRAWDOWN/i.test(topLog)
+    ) {
+      return bot;
+    }
+
+    const isLossPauseSource =
+      bot.pausedBy === 'CIRCUIT_BREAKER' ||
+      bot.pausedBy === 'BOT_LOSS_LIMIT' ||
+      /Daily limit reached|consecutive losing|Bot daily loss limit|3-loss|safety pause|Daily portfolio loss/i.test(
+        reason
+      );
+    if (!isLossPauseSource) {
+      return bot;
+    }
+
+    const pausedDateKey = resolveBotLossPauseDateKey(bot, params.timeZone);
+    const isFromPreviousDay = pausedDateKey
+      ? pausedDateKey < todayKey
+      : !params.protection.isCircuitBreakerTripped &&
+        (params.protection.currentDayLosses || 0) === 0 &&
+        (params.protection.consecutiveLosses || 0) === 0 &&
+        (params.todayOrderLosses ?? 0) === 0;
+
+    if (!isFromPreviousDay) {
+      return bot;
+    }
+
+    resumedCount += 1;
+    const prevLabel = pausedDateKey || 'previous day';
+    return {
+      ...bot,
+      status: 'RUNNING' as BotStatus,
+      pausedBy: undefined,
+      pauseReason: undefined,
+      pausedMode: undefined,
+      dailyLosses: 0,
+      lastLossDate: todayKey,
+      startedAt: nowIso,
+      lastActivityAt: nowIso,
+      logs: [
+        {
+          id: createUniqueId('l_newday'),
+          timestamp: nowIso,
+          level: 'SUCCESS' as const,
+          message: `☀️ [NEW DAY AUTO-RESUME] Yesterday's (${prevLabel}) safety loss pause cleared for ${todayKey} — bot resumed automatically.`,
+        },
+        ...(bot.logs || []),
+      ].slice(0, 50),
+    };
+  });
+
+  return {
+    bots: resumedCount > 0 ? nextBots : params.bots,
+    resumedCount,
+    botsChanged: resumedCount > 0,
+  };
 }
 
 export interface ReconcileDailyLossCircuitBreakerResult {
@@ -527,14 +810,16 @@ export interface ReconcileDailyLossCircuitBreakerResult {
   botsChanged: boolean;
   protectionChanged: boolean;
   pausedCount: number;
+  resumedCount?: number;
   pausedModes: Mode[];
   tripReason?: string;
 }
 
 /**
  * Authoritatively enforces Daily Loss & Consecutive Loss Circuit Breaker across all bots:
+ * - Resets & unlocks previous-day circuit breaker locks and auto-resumes yesterday's loss-paused bots on a new day
  * - Syncs today's losing bot order count (if provided and >= counter since lastResetAtMs)
- * - Whenever daily limit, consecutive loss limit, or tripped state is active, ensures NO eligible running bot remains RUNNING
+ * - Whenever today's daily limit or consecutive loss limit is active, ensures NO eligible running bot remains RUNNING
  */
 export function reconcileDailyLossCircuitBreaker(params: {
   bots: BotModel[];
@@ -542,11 +827,18 @@ export function reconcileDailyLossCircuitBreaker(params: {
   orders?: Order[];
   fallbackMode?: Mode;
   now?: Date;
+  timeZone?: string;
+  maxDailyLossLimitPercent?: number;
+  portfolioEquityByMode?: Partial<Record<Mode, number>>;
+  profile?: Pick<
+    UserProfile,
+    'paperBalance' | 'futuresPaperBalance' | 'demoBalance' | 'liveBalance' | 'wallets' | 'maxDailyLossLimit'
+  >;
 }): ReconcileDailyLossCircuitBreakerResult {
   const now = params.now ?? new Date();
-  const baseNormalized = normalizeDailyLossProtection(params.protection, now);
+  const baseNormalized = normalizeDailyLossProtection(params.protection, now, params.timeZone);
   const todayOrderLosses = params.orders
-    ? countTodayLosingBotOrders(params.orders, baseNormalized.lastResetAtMs, now)
+    ? countTodayLosingBotOrders(params.orders, baseNormalized.lastResetAtMs, now, params.timeZone)
     : 0;
   const effectiveDayLosses = Math.max(baseNormalized.currentDayLosses || 0, todayOrderLosses);
 
@@ -556,35 +848,89 @@ export function reconcileDailyLossCircuitBreaker(params: {
   const hitConsec = Boolean(
     baseNormalized.autoPauseBots !== false && (baseNormalized.consecutiveLosses || 0) >= maxConsec
   );
-  const alreadyTripped = Boolean(baseNormalized.isCircuitBreakerTripped);
-  const shouldEnforce = hitDaily || hitConsec || alreadyTripped;
+
+  const maxDailyLossPct =
+    typeof params.maxDailyLossLimitPercent === 'number' && Number.isFinite(params.maxDailyLossLimitPercent)
+      ? params.maxDailyLossLimitPercent
+      : typeof params.profile?.maxDailyLossLimit === 'number' && Number.isFinite(params.profile.maxDailyLossLimit)
+      ? params.profile.maxDailyLossLimit
+      : 0;
+  const equityByMode =
+    params.portfolioEquityByMode ??
+    (params.profile ? computePortfolioEquityByMode(params.profile, params.bots) : undefined);
+  const portfolioLoss =
+    baseNormalized.enabled && maxDailyLossPct > 0 && equityByMode && params.orders
+      ? computeTodayPortfolioLossMetrics({
+          orders: params.orders,
+          equityByMode,
+          lastResetAtMs: baseNormalized.lastResetAtMs,
+          now,
+          timeZone: params.timeZone,
+        })
+      : null;
+  const hitPortfolioLossPct = Boolean(
+    portfolioLoss && portfolioLoss.worstLossPct > 0 && portfolioLoss.worstLossPct >= maxDailyLossPct
+  );
+
+  const hasTodayLossEvidence =
+    (baseNormalized.currentDayLosses || 0) > 0 ||
+    (baseNormalized.consecutiveLosses || 0) > 0 ||
+    todayOrderLosses > 0 ||
+    hitPortfolioLossPct;
+  const alreadyTripped = Boolean(baseNormalized.isCircuitBreakerTripped && hasTodayLossEvidence);
+  const staleTripHealed = Boolean(baseNormalized.isCircuitBreakerTripped && !hasTodayLossEvidence);
+  const shouldEnforce = hitDaily || hitConsec || hitPortfolioLossPct || alreadyTripped;
 
   if (!shouldEnforce) {
     const daySynced = effectiveDayLosses !== (params.protection.currentDayLosses || 0);
-    const dateChanged = baseNormalized !== params.protection;
-    const nextProt = daySynced
+    const clearedLockProt: DailyLossProtection = staleTripHealed
+      ? {
+          ...baseNormalized,
+          currentDayLosses: effectiveDayLosses,
+          isCircuitBreakerTripped: false,
+          trippedAt: undefined,
+          trippedReason: undefined,
+          trippedMode: undefined,
+        }
+      : daySynced
       ? { ...baseNormalized, currentDayLosses: effectiveDayLosses }
       : baseNormalized;
-    return {
+    const dateChanged =
+      clearedLockProt !== params.protection ||
+      clearedLockProt.lastLossDate !== params.protection.lastLossDate ||
+      Boolean(params.protection.isCircuitBreakerTripped) !== Boolean(clearedLockProt.isCircuitBreakerTripped);
+
+    const newDayResume = resumePreviousDayLossPausedBots({
       bots: params.bots,
-      protection: nextProt,
+      protection: clearedLockProt,
+      todayOrderLosses,
+      now,
+      timeZone: params.timeZone,
+    });
+
+    return {
+      bots: newDayResume.bots,
+      protection: clearedLockProt,
       trippedNow: false,
-      botsChanged: false,
-      protectionChanged: daySynced || dateChanged,
+      botsChanged: newDayResume.botsChanged,
+      protectionChanged: daySynced || dateChanged || staleTripHealed,
       pausedCount: 0,
+      resumedCount: newDayResume.resumedCount,
       pausedModes: [],
     };
   }
 
   const tripReason =
     baseNormalized.trippedReason ||
-    (hitConsec && !hitDaily
+    (hitPortfolioLossPct && portfolioLoss
+      ? `Daily portfolio loss limit reached (${portfolioLoss.worstMode}: -${portfolioLoss.worstLossPct.toFixed(2)}% / ${maxDailyLossPct}% max)`
+      : hitConsec && !hitDaily
       ? `${maxConsec} consecutive losing trades safety pause (${baseNormalized.consecutiveLosses}/${maxConsec})`
       : `Daily limit reached (${effectiveDayLosses}/${maxDaily} losses)`);
 
-  // When daily/consecutive loss threshold is reached (a global account guard) or no single trippedMode is set,
+  // When daily/consecutive/portfolio % loss threshold is reached (a global account guard) or no single trippedMode is set,
   // pause ALL running bots across modes so no running bot can keep trading past the limit.
-  const pauseAllModes = hitDaily || hitConsec || !baseNormalized.trippedMode;
+  const pauseAllModes = hitDaily || hitConsec || hitPortfolioLossPct || !baseNormalized.trippedMode;
   const pausedModesSet = new Set<Mode>();
   let pausedCount = 0;
   const ts = now.toISOString();
@@ -1014,6 +1360,7 @@ export interface BotEvaluationContext {
   panicBlockReason?: string;
   skipLock?: boolean;
   now?: Date;
+  timeZone?: string;
 }
 
 export function formatChartAnalysisSummary(analysis: RealMarketAnalysisResult): string {
@@ -1369,7 +1716,7 @@ export function evaluateBotMarketTick(
     const nowDate = context?.now || new Date();
     const nowMs = nowDate.getTime();
     const nowIso = nowDate.toISOString();
-    const todayUtc = getTradingDateKey(nowDate);
+    const todayUtc = getTradingDateKey(nowDate, context?.timeZone);
     const currentPrice = ticker.price;
 
     // 1. Enforce Crypto Spot-only scope (block FUTURES_GRID, leverage > 1, margin, short-selling)
@@ -3332,7 +3679,7 @@ export function evaluateBotMarketTick(
               macroTrendAllowsEntry &&
               (ind.rsi14 <= effectiveRsiBuy ||
                 (ind.bollingerPercentB <= 0.28 && entryMomentumAllowed) ||
-                (ind.score >= 18 && emaBullish && ind.rsi14 <= 56))
+                (ind.score >= 18 && emaBullish && ind.rsi14 <= 64))
             ) {
               signalSide = 'BUY';
               signalReason = `[STRATEGY SIGNAL] ${tf} Chart RSI(14) ${ind.rsi14.toFixed(1)} · BB ${(ind.bollingerPercentB * 100).toFixed(0)}% · Score ${overallScore >= 0 ? '+' : ''}${overallScore} triggered BUY`;
@@ -3407,7 +3754,7 @@ export function evaluateBotMarketTick(
             }
           } else if (bot.strategy === 'REAL_SMART_CONFLUENCE') {
             const hasSpotSl = (bot.config.stopLossPercent ?? 0) > 0;
-            const notOverboughtForSl = !hasSpotSl || (ind.rsi14 <= 65 && ind.bollingerPercentB <= 0.88);
+            const notOverboughtForSl = !hasSpotSl || (ind.rsi14 <= 68 && ind.bollingerPercentB <= 0.90);
             if (
               !nextOpenPosition &&
               !isSyntheticTicker &&
@@ -3969,7 +4316,17 @@ export function evaluateBotMarketTick(
       activeTrailingStopPrice: nextActiveTrailingStop,
       averageCostBasis: workingHoldings[baseAsset]?.averageCostBasis ?? workingHoldings[baseAsset]?.averageCost ?? bot.averageCostBasis,
       lastExecutionTimestamp: nextLastExecutionTimestamp,
-      processedSignalKeys: processedSignalKeys.slice(-50),
+      processedSignalKeys: (() => {
+        const recent = processedSignalKeys.slice(-200);
+        const activeOpenPos = nextOpenPosition;
+        if (!activeOpenPos) return recent;
+        const pinned = processedSignalKeys.filter(
+          (k) =>
+            k.includes(activeOpenPos.id) ||
+            (activeOpenPos.entryOrderId && k.includes(activeOpenPos.entryOrderId))
+        );
+        return pinned.length > 0 ? Array.from(new Set([...pinned, ...recent])) : recent;
+      })(),
       lastProcessedTickSignature: tickSig,
       bearishConfirmationCount: nextBearishConfirmCount,
       dailyLosses: nextDailyLosses,
@@ -4005,6 +4362,11 @@ export function evaluateBotMarketTick(
  * Manually cancel an active order on a bot
  */
 export function manuallyCancelBotOrder(bot: BotModel, orderId: string): BotModel {
+  const targetOrder = (bot.activeGridOrders || []).find((o) => o.id === orderId);
+  if (!targetOrder || (targetOrder.status !== 'OPEN' && targetOrder.status !== 'PARTIALLY_FILLED')) {
+    return bot;
+  }
+
   const nowIso = new Date().toISOString();
   const updatedOrders = (bot.activeGridOrders || []).map((o) => {
     if (o.id === orderId) {
@@ -4012,25 +4374,24 @@ export function manuallyCancelBotOrder(bot: BotModel, orderId: string): BotModel
         ...o,
         status: 'CANCELED' as const,
         outcome: 'CANCELED' as const,
+        remainingQuantity: 0,
         reason: 'Manually canceled by trader',
       };
     }
     return o;
   });
 
-  const targetOrder = (bot.activeGridOrders || []).find((o) => o.id === orderId);
-
   const cancelLog: BotLog = {
     id: createUniqueId('l_mcan'),
     timestamp: nowIso,
     level: 'WARN',
-    message: `⚪ [MANUAL CANCEL] Canceled ${targetOrder?.side || 'LIMIT'} Order #${orderId.slice(-4)} by user request`,
+    message: `⚪ [MANUAL CANCEL] Canceled ${targetOrder.side || 'LIMIT'} Order #${orderId.slice(-4)} by user request`,
   };
 
   return {
     ...bot,
     lastActivityAt: nowIso,
-    activeOrdersCount: updatedOrders.filter((o) => o.status === 'OPEN').length,
+    activeOrdersCount: updatedOrders.filter((o) => o.status === 'OPEN' || o.status === 'PARTIALLY_FILLED').length,
     activeGridOrders: updatedOrders,
     logs: [cancelLog, ...bot.logs].slice(0, 50),
   };
@@ -4059,12 +4420,13 @@ export function executeQuickSellForSpotBot(
     wallet: WalletAccount;
     orderBook?: OrderBookSnapshot | null;
     now?: Date;
+    timeZone?: string;
   }
 ): QuickSellSpotResult {
   const nowDate = context.now || new Date();
   const nowMs = nowDate.getTime();
   const nowIso = nowDate.toISOString();
-  const todayUtc = nowIso.split('T')[0];
+  const todayUtc = getTradingDateKey(nowDate, context.timeZone);
   const tradingMode: Mode = bot.mode || 'PAPER';
   const isPaperMode = tradingMode !== 'LIVE';
   let workingWallet = cloneWalletAccount(context.wallet);

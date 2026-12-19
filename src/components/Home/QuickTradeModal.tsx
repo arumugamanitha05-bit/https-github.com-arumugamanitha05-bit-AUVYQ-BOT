@@ -46,7 +46,7 @@ export const QuickTradeModal: React.FC<QuickTradeModalProps> = ({
   const [symbol, setSymbol] = useState(selectedSymbol);
   const [side, setSide] = useState<OrderSide>(initialSide || 'BUY');
   const [orderType, setOrderType] = useState<OrderType>('MARKET');
-  const [amount, setAmount] = useState<string>('0.05');
+  const [amount, setAmount] = useState<string>(mode === 'PAPER' ? '0.05' : '');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [catalogPairs, setCatalogPairs] = useState<CryptoTicker[]>([]);
 
@@ -56,9 +56,10 @@ export const QuickTradeModal: React.FC<QuickTradeModalProps> = ({
       if (initialSide) {
         setSide(initialSide);
       }
+      setAmount(mode === 'PAPER' ? '0.05' : '');
       setErrorMsg(null);
     }
-  }, [selectedSymbol, initialSide, isOpen]);
+  }, [selectedSymbol, initialSide, isOpen, mode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -91,7 +92,7 @@ export const QuickTradeModal: React.FC<QuickTradeModalProps> = ({
   if (!isOpen) return null;
 
   const ticker = allAvailableTickers.find((t) => t.symbol === symbol) || allAvailableTickers[0] || tickers[0];
-  const currentPrice = ticker ? ticker.price : 73785.12;
+  const currentPrice = ticker && Number.isFinite(ticker.price) && ticker.price > 0 ? ticker.price : 0;
   const activeBaseAsset = (ticker?.baseAsset || symbol.split('/')[0] || 'ASSET').toUpperCase();
   const resolvedAssetBalance =
     spotHoldings !== undefined
@@ -114,7 +115,11 @@ export const QuickTradeModal: React.FC<QuickTradeModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (calculatedTotal <= 0) {
+    if (currentPrice <= 0) {
+      setErrorMsg('Live market price unavailable. Wait for real feed before placing an order.');
+      return;
+    }
+    if (numericAmount <= 0 || calculatedTotal <= 0) {
       setErrorMsg('Enter a valid order quantity.');
       return;
     }
@@ -254,7 +259,7 @@ export const QuickTradeModal: React.FC<QuickTradeModalProps> = ({
                 Execution Price
               </label>
               <div className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-white text-right">
-                ${currentPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                {currentPrice > 0 ? `$${currentPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Syncing...'}
               </div>
             </div>
           </div>
@@ -272,7 +277,7 @@ export const QuickTradeModal: React.FC<QuickTradeModalProps> = ({
             <input
               type="number"
               step="any"
-              min="0.0001"
+              min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-emerald-500"

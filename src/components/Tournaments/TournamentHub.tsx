@@ -248,8 +248,8 @@ export const TournamentHub: React.FC<TournamentHubProps> = ({
   };
 
   const getBalanceForMode = (targetMode: Mode): number => {
-    if (targetMode === 'LIVE') return Number(profile.liveBalance ?? 1000);
-    if (targetMode === 'DEMO') return Number(profile.demoBalance ?? 1000);
+    if (targetMode === 'LIVE') return Number(profile.liveBalance ?? 0);
+    if (targetMode === 'DEMO') return Number(profile.demoBalance ?? 0);
     return Number(profile.paperBalance ?? 10000);
   };
 
