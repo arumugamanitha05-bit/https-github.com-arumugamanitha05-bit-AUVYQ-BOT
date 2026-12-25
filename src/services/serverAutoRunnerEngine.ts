@@ -50,7 +50,10 @@ import {
   normalizeEmotionalFilterConfig,
   shouldAutoResumePanicPausedBot,
 } from './emotionalFilterService';
-import { hasRealExchangeCredentials } from './exchangeExecutionService';
+import {
+  hasRealExchangeCredentials,
+  resolveRealExchangeFuturesMargin,
+} from './exchangeExecutionService';
 import {
   formatBotStoppedTelegramMessage,
   formatTradeTelegramMessage,
@@ -835,6 +838,24 @@ export function evaluateServerUserTick(params: {
         ? findRunnerExchangeKey(exchangeKeys, botMode, 'FUTURES')
         : null;
       if (isRealExchange && !futKey) {
+        const warnMsg = `🔒 [${botMode} FUTURES] Connect a ${botMode === 'DEMO' ? 'Demo/Testnet' : 'Live Mainnet'} Futures API Key & Secret in Settings to execute orders.`;
+        if (bot.logs?.[0]?.message !== warnMsg) {
+          hasChanges = true;
+          const noKeyTs = new Date(nowMs).toISOString();
+          return {
+            ...bot,
+            lastActivityAt: noKeyTs,
+            logs: [
+              {
+                id: `l_srv_nokey_fut_${nowMs}_${bot.id}`,
+                timestamp: noKeyTs,
+                level: 'WARN' as const,
+                message: warnMsg,
+              },
+              ...(bot.logs || []),
+            ].slice(0, 50),
+          };
+        }
         return bot;
       }
 
@@ -844,7 +865,10 @@ export function evaluateServerUserTick(params: {
       if (!futEligibility.allowed) return bot;
 
       const futAvailMargin = isRealExchange
-        ? (walletsByMode[botMode]?.availableUsdt ?? getBalanceForMode(currentProfile, botMode))
+        ? resolveRealExchangeFuturesMargin(
+            futKey,
+            walletsByMode[botMode]?.availableUsdt ?? getBalanceForMode(currentProfile, botMode)
+          )
         : workingFuturesMargin;
 
       const liveFundingPct = lookupByPair(fundingRateBySymbol, guardedBot.pair);
@@ -981,6 +1005,24 @@ export function evaluateServerUserTick(params: {
       ? findRunnerExchangeKey(exchangeKeys, botMode, 'SPOT')
       : null;
     if (isRealExchange && !spotKey) {
+      const warnMsg = `🔒 [${botMode} SPOT] Connect a ${botMode === 'DEMO' ? 'Demo/Testnet' : 'Live Mainnet'} Spot API Key & Secret in Settings to execute orders.`;
+      if (bot.logs?.[0]?.message !== warnMsg) {
+        hasChanges = true;
+        const noKeySpotTs = new Date(nowMs).toISOString();
+        return {
+          ...bot,
+          lastActivityAt: noKeySpotTs,
+          logs: [
+            {
+              id: `l_srv_nokey_spot_${nowMs}_${bot.id}`,
+              timestamp: noKeySpotTs,
+              level: 'WARN' as const,
+              message: warnMsg,
+            },
+            ...(bot.logs || []),
+          ].slice(0, 50),
+        };
+      }
       return bot;
     }
 
@@ -1389,10 +1431,12 @@ export function maybeLaunchAutoPilotBotsOnServer(params: {
       allowRealExchangeModes: true,
       autoFuturesPilot: futPilot,
     });
-    const hasFutKey =
-      !isRealExchange || Boolean(findRunnerExchangeKey(session.exchangeKeys || [], activeMode, 'FUTURES'));
+    const futPilotKey = isRealExchange
+      ? findRunnerExchangeKey(session.exchangeKeys || [], activeMode, 'FUTURES')
+      : null;
+    const hasFutKey = !isRealExchange || Boolean(futPilotKey);
     const availFutures = isRealExchange
-      ? getBalanceForMode(workingProfile, activeMode)
+      ? resolveRealExchangeFuturesMargin(futPilotKey, getBalanceForMode(workingProfile, activeMode))
       : (workingProfile.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE);
     const runningAutoFutCount = workingBots.filter(
       (b) =>

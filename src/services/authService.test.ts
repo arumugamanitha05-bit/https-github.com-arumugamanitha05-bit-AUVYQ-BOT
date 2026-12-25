@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import {
   computeEmailLockKey,
   evaluateEmailApprovalEligibility,
+  isFirebasePopupAssertionError,
   normalizeEmailAddress,
+  parseAuthError,
   selectPrimaryUserForEmail,
 } from './authService';
 import { EmailRegistrationLockRecord, FirebaseUserAccount } from '../types/trading';
@@ -129,3 +131,36 @@ test('evaluateEmailApprovalEligibility allows only one approval per email and lo
   assert.equal(decisions.uid_g2.allowedToApprove, false);
   assert.equal(decisions.uid_d1.allowedToApprove, true);
 });
+
+test('isFirebasePopupAssertionError matches only the Firebase Auth pending-promise popup assertion', () => {
+  assert.equal(
+    isFirebasePopupAssertionError(new Error('INTERNAL ASSERTION FAILED: Pending promise was never set')),
+    true
+  );
+  assert.equal(
+    isFirebasePopupAssertionError('@firebase/auth: Auth (13.3.0): INTERNAL ASSERTION FAILED: Pending promise was never set'),
+    true
+  );
+  assert.equal(isFirebasePopupAssertionError(new Error('Network request failed')), false);
+  assert.equal(isFirebasePopupAssertionError({ code: 'auth/popup-closed-by-user', message: 'Closed' }), false);
+  assert.equal(isFirebasePopupAssertionError(null), false);
+});
+
+test('parseAuthError maps popup cancellation, blocked popup, storage errors, and assertion race to clean messages', () => {
+  const assertion = parseAuthError(new Error('INTERNAL ASSERTION FAILED: Pending promise was never set'));
+  assert.equal(assertion.code, 'auth/cancelled-popup-request');
+  assert.doesNotMatch(assertion.message, /INTERNAL ASSERTION/i);
+
+  const cancelled = parseAuthError({ code: 'auth/cancelled-popup-request', message: 'raw' });
+  assert.equal(cancelled.code, 'auth/cancelled-popup-request');
+  assert.match(cancelled.message, /Continue with Google/i);
+
+  const blocked = parseAuthError({ code: 'auth/popup-blocked', message: 'raw' });
+  assert.equal(blocked.code, 'auth/popup-blocked');
+  assert.match(blocked.message, /Allow popups/i);
+
+  const storage = parseAuthError({ code: 'auth/web-storage-unsupported', message: 'raw' });
+  assert.equal(storage.code, 'auth/web-storage-unsupported');
+  assert.match(storage.message, /storage/i);
+});
+

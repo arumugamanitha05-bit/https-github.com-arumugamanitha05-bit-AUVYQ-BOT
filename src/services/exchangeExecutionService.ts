@@ -28,9 +28,34 @@ export function hasRealExchangeCredentials(keyConfig?: ExchangeKeyConfig | null)
   return true;
 }
 
+/**
+ * Resolves available USDT margin for real DEMO/LIVE Futures execution.
+ * Prefers the live wallet balance when positive (so post-entry deductions apply immediately),
+ * and falls back to the key's last synced Futures USDT balance when the merged wallet is empty/0.
+ */
+export function resolveRealExchangeFuturesMargin(
+  keyConfig: ExchangeKeyConfig | null | undefined,
+  walletAvailableUsdt: number | undefined
+): number {
+  const walletAmt =
+    typeof walletAvailableUsdt === 'number' && Number.isFinite(walletAvailableUsdt)
+      ? walletAvailableUsdt
+      : 0;
+  if (walletAmt > 0) return walletAmt;
+  const syncedFut =
+    keyConfig &&
+    typeof keyConfig.lastSyncedFuturesUsdt === 'number' &&
+    Number.isFinite(keyConfig.lastSyncedFuturesUsdt)
+      ? keyConfig.lastSyncedFuturesUsdt
+      : 0;
+  if (syncedFut > 0) return syncedFut;
+  return 0;
+}
+
 export function maskApiKeyForDisplay(apiKey: string): string {
   const k = (apiKey || '').trim();
-  if (k.length <= 10) return k;
+  if (!k) return '';
+  if (k.length <= 10) return '••••••';
   return `${k.substring(0, 6)}...${k.substring(k.length - 4)}`;
 }
 

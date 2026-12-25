@@ -42,7 +42,7 @@ interface WalletTransferPanelProps {
   onNotify: (msg: string) => void;
 }
 
-type WalletBucket = 'PAPER' | 'DEMO' | 'LIVE';
+type WalletBucket = 'DEMO' | 'LIVE';
 
 const NETWORK_FEES: Record<string, number> = {
   TRC20: 1.0,
@@ -76,7 +76,7 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
   // Exchange Transfer Form State
   const [direction, setDirection] = useState<TransferDirection>('DEPOSIT_TO_BOT');
   const [targetBucket, setTargetBucket] = useState<WalletBucket>('LIVE');
-  const [fromBucket, setFromBucket] = useState<WalletBucket>('PAPER');
+  const [fromBucket, setFromBucket] = useState<WalletBucket>('DEMO');
   const [toBucket, setToBucket] = useState<WalletBucket>('LIVE');
   const [selectedWalletId, setSelectedWalletId] = useState<string>('');
   const [transferAsset, setTransferAsset] = useState<'USDT' | 'BTC' | 'ETH' | 'USDC'>('USDT');
@@ -155,13 +155,11 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
   };
 
   const getBucketLabel = (bucket: WalletBucket): string => {
-    if (bucket === 'PAPER') return 'Paper Trade Balance';
     if (bucket === 'DEMO') return 'Demo API Balance';
     return connectedExchange ? `Live Exchange (${connectedExchange.name})` : 'Live Real Balance';
   };
 
   const getBucketBalance = (bucket: WalletBucket): number => {
-    if (bucket === 'PAPER') return paperBal;
     if (bucket === 'DEMO') return demoBal;
     return liveBal;
   };
@@ -213,14 +211,12 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
         fromAccount = `${selectedWallet.label} (${selectedWallet.networkOrProvider})`;
         toAccount = getBucketLabel(targetBucket);
         const nextVal = Number((getBucketBalance(targetBucket) + parsedAmount).toFixed(2));
-        if (targetBucket === 'PAPER') balancePatch.paperBalance = nextVal;
         if (targetBucket === 'DEMO') balancePatch.demoBalance = nextVal;
         if (targetBucket === 'LIVE') balancePatch.liveBalance = nextVal;
       } else if (direction === 'WITHDRAW_TO_WALLET' && selectedWallet) {
         fromAccount = getBucketLabel(targetBucket);
         toAccount = `${selectedWallet.label} (${selectedWallet.networkOrProvider})`;
         const nextVal = Number(Math.max(0, getBucketBalance(targetBucket) - totalDebit).toFixed(2));
-        if (targetBucket === 'PAPER') balancePatch.paperBalance = nextVal;
         if (targetBucket === 'DEMO') balancePatch.demoBalance = nextVal;
         if (targetBucket === 'LIVE') balancePatch.liveBalance = nextVal;
       } else {
@@ -228,10 +224,8 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
         toAccount = getBucketLabel(toBucket);
         const nextFrom = Number(Math.max(0, getBucketBalance(fromBucket) - parsedAmount).toFixed(2));
         const nextTo = Number((getBucketBalance(toBucket) + parsedAmount).toFixed(2));
-        if (fromBucket === 'PAPER') balancePatch.paperBalance = nextFrom;
         if (fromBucket === 'DEMO') balancePatch.demoBalance = nextFrom;
         if (fromBucket === 'LIVE') balancePatch.liveBalance = nextFrom;
-        if (toBucket === 'PAPER') balancePatch.paperBalance = nextTo;
         if (toBucket === 'DEMO') balancePatch.demoBalance = nextTo;
         if (toBucket === 'LIVE') balancePatch.liveBalance = nextTo;
       }
@@ -287,14 +281,7 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
   return (
     <div className="space-y-6">
       {/* Wallet Portfolio Balances Overview */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1">
-          <span className="text-[10px] font-mono uppercase text-slate-400 block">Paper Trading Wallet</span>
-          <div className="text-xl font-black text-emerald-400 font-mono tabular-nums">
-            ${paperBal.toLocaleString('en-US', { minimumFractionDigits: 2 })} USDT
-          </div>
-          <span className="text-[11px] text-slate-500">Simulated Strategy Capital</span>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-1">
           <span className="text-[10px] font-mono uppercase text-slate-400 block">Demo API Wallet</span>
@@ -622,7 +609,6 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
                     onChange={(e) => setFromBucket(e.target.value as WalletBucket)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-amber-500"
                   >
-                    <option value="PAPER">Paper Trade (${paperBal.toLocaleString()})</option>
                     <option value="DEMO">Demo API (${demoBal.toLocaleString()})</option>
                     <option value="LIVE">Live Exchange (${liveBal.toLocaleString()})</option>
                   </select>
@@ -637,7 +623,6 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
                   >
                     <option value="LIVE">Live Exchange (${liveBal.toLocaleString()})</option>
                     <option value="DEMO">Demo API (${demoBal.toLocaleString()})</option>
-                    <option value="PAPER">Paper Trade (${paperBal.toLocaleString()})</option>
                   </select>
                 </div>
               </div>
@@ -675,7 +660,6 @@ export const WalletTransferPanel: React.FC<WalletTransferPanelProps> = ({
                   >
                     <option value="LIVE">Live Exchange (${liveBal.toLocaleString()})</option>
                     <option value="DEMO">Demo API (${demoBal.toLocaleString()})</option>
-                    <option value="PAPER">Paper Trade (${paperBal.toLocaleString()})</option>
                   </select>
                 </div>
               </div>

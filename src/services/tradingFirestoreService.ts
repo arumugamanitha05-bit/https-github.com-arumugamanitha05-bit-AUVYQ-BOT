@@ -414,11 +414,14 @@ export function toTradingBotDoc(
     ? (toUtcIso(bot.lastActivityAt) ?? (bot.lastActivityAt.trim() ? clampStr(bot.lastActivityAt, 64) : null))
     : (toUtcIso(normalizedCreatedTime) ?? null);
 
+  const rawPair = clampStr(bot.pair, 32, 'BTC/USDT').trim();
+  const safePair = rawPair.length >= 3 ? rawPair : 'BTC/USDT';
+
   return {
     botId: cleanBotId,
     uid: cleanUid,
     name: clampStr(bot.name, 120, 'Spot Strategy Bot') || 'Spot Strategy Bot',
-    pair: clampStr(bot.pair, 32, 'BTC/USDT') || 'BTC/USDT',
+    pair: safePair,
     strategy,
     mode,
     status,

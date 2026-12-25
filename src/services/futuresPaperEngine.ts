@@ -1264,6 +1264,7 @@ export function evaluateFuturesPaperBotTick(
       const chart = context.chartAnalysis && context.chartAnalysis.candleCount >= 20 ? context.chartAnalysis : null;
       let chosenSide: 'LONG' | 'SHORT' | null = null;
       let signalReason = '';
+      let waitReason = '';
 
       if (chart) {
         const ind = chart.indicators;
@@ -1351,6 +1352,19 @@ export function evaluateFuturesPaperBotTick(
               signalReason = `Auto-Bias SHORT (${chart.timeframe} RSI ${ind.rsi14.toFixed(1)}, ADX ${adxVal.toFixed(0)}, Score ${score})`;
             }
           }
+          if (!chosenSide) {
+            const sideLabel = configuredSide || 'AUTO';
+            const blockers: string[] = [];
+            if ((configuredSide === undefined || configuredSide === 'LONG') && obBlocksLong) blockers.push('orderbook sell wall');
+            if ((configuredSide === undefined || configuredSide === 'SHORT') && obBlocksShort) blockers.push('orderbook buy wall');
+            if ((configuredSide === undefined || configuredSide === 'LONG') && atOverextendedTop) blockers.push('overextended near 24h high');
+            if ((configuredSide === undefined || configuredSide === 'LONG') && blockedByResistance) blockers.push('near resistance');
+            if ((configuredSide === undefined || configuredSide === 'SHORT') && atExtremeBottom) blockers.push('near 24h low');
+            const blockerSuffix = blockers.length > 0 ? ` · blocked: ${blockers.join(', ')}` : '';
+            waitReason = `${sideLabel} · Score ${score >= 0 ? '+' : ''}${score} (need ≥+22 / ≤-22), RSI ${ind.rsi14.toFixed(1)}, ADX ${adxVal.toFixed(0)}${blockerSuffix}`;
+          }
+        } else if (isChoppySideways) {
+          waitReason = `Sideways/choppy market (ADX ${adxVal.toFixed(0)} < 18, Score ${score >= 0 ? '+' : ''}${score})`;
         } else if (atrTooWideForSl && !(bot.logs[0]?.message || '').includes('[ATR NOISE GUARD]')) {
           newLogs.push({
             id: createFutId('l_fut_atr'),
@@ -1393,7 +1407,11 @@ export function evaluateFuturesPaperBotTick(
         } else if (bearSpark) {
           chosenSide = 'SHORT';
           signalReason = `Confirmed Impulse SHORT (RSI ${rsi.toFixed(1)}, ${impulsePct.toFixed(2)}%)`;
+        } else {
+          waitReason = `Warming 15m candles (impulse ${impulsePct >= 0 ? '+' : ''}${impulsePct.toFixed(2)}%, 24h ${(ticker.change24h || 0).toFixed(1)}%)`;
         }
+      } else {
+        waitReason = 'Warming live Futures candle & ticker history';
       }
 
       if (
@@ -1411,6 +1429,35 @@ export function evaluateFuturesPaperBotTick(
           level: 'INFO',
           message: `🔍 [SCANNING] Guard cleared — actively scanning ${bot.pair} for next high-confluence setup (${statusDetail}).`,
         });
+      } else if (!chosenSide && newLogs.length === 0) {
+        const WAIT_LOG_INTERVAL_MS = 15 * 60 * 1000;
+        const marginLabel =
+          botMode === 'PAPER' ? 'Virtual Futures USDT' : `${botMode} Futures USDT`;
+        const prevDiag = (bot.logs || []).find(
+          (l) =>
+            l.message.includes('[WAITING FOR SETUP]') ||
+            l.message.includes('[INSUFFICIENT FUTURES MARGIN]') ||
+            l.message.includes('[PANIC CLEARED]')
+        );
+        const prevDiagMs = prevDiag ? Date.parse(prevDiag.timestamp || '') : 0;
+        const dueForDiag = !Number.isFinite(prevDiagMs) || prevDiagMs <= 0 || nowMs - prevDiagMs >= WAIT_LOG_INTERVAL_MS;
+        if (dueForDiag) {
+          if (workingMargin < MIN_FUTURES_MARGIN_USDT) {
+            newLogs.push({
+              id: createFutId('l_fut_nomarg'),
+              timestamp: nowIso,
+              level: 'WARN',
+              message: `⚠️ [INSUFFICIENT FUTURES MARGIN] Need >= $${MIN_FUTURES_MARGIN_USDT} ${marginLabel} (Avail: $${workingMargin.toFixed(2)}).`,
+            });
+          } else if (waitReason) {
+            newLogs.push({
+              id: createFutId('l_fut_wait'),
+              timestamp: nowIso,
+              level: 'INFO',
+              message: `🔍 [WAITING FOR SETUP] ${bot.pair}: ${waitReason}.`,
+            });
+          }
+        }
       }
 
       if (chosenSide) {
@@ -1527,11 +1574,13 @@ export function evaluateFuturesPaperBotTick(
             nextLastExecTs = nowMs;
           }
         } else if (workingMargin < MIN_FUTURES_MARGIN_USDT) {
+          const marginLabel =
+            botMode === 'PAPER' ? 'Virtual Futures USDT' : `${botMode} Futures USDT`;
           newLogs.push({
             id: createFutId('l_fut_nomarg'),
             timestamp: nowIso,
             level: 'WARN',
-            message: `⚠️ [INSUFFICIENT FUTURES MARGIN] Need >= $${MIN_FUTURES_MARGIN_USDT} Virtual Futures USDT (Avail: $${workingMargin.toFixed(2)}).`,
+            message: `⚠️ [INSUFFICIENT FUTURES MARGIN] Need >= $${MIN_FUTURES_MARGIN_USDT} ${marginLabel} (Avail: $${workingMargin.toFixed(2)}).`,
           });
         }
       }

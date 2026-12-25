@@ -13,7 +13,6 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { BotModel, CryptoTicker, Order } from '../../types/trading';
-import { ExternalTradeRecord } from '../../types/navigation';
 import { Language } from '../../services/languageService';
 import {
   loadScannerSingleBotState,
@@ -38,7 +37,6 @@ interface MonthlyReportPanelProps {
   bots: BotModel[];
   orders: Order[];
   tickers?: CryptoTicker[];
-  externalTrades?: ExternalTradeRecord[];
   scannerState?: ScannerSingleBotState | null;
   userId?: string | null;
   language?: Language;
@@ -68,7 +66,6 @@ export const MonthlyReportPanel: React.FC<MonthlyReportPanelProps> = ({
   bots,
   orders,
   tickers = [],
-  externalTrades = [],
   scannerState,
   userId,
   language = 'en',
@@ -88,9 +85,8 @@ export const MonthlyReportPanel: React.FC<MonthlyReportPanelProps> = ({
         orders,
         bots,
         scannerTrades: resolvedScanner?.trades,
-        externalTrades,
       }),
-    [orders, bots, resolvedScanner, externalTrades]
+    [orders, bots, resolvedScanner]
   );
 
   const [selectedMonth, setSelectedMonth] = useState<string>(
@@ -113,9 +109,8 @@ export const MonthlyReportPanel: React.FC<MonthlyReportPanelProps> = ({
         orders,
         tickers,
         scannerState: resolvedScanner,
-        externalTrades,
       }),
-    [effectiveMonth, modeFilter, bots, orders, tickers, resolvedScanner, externalTrades]
+    [effectiveMonth, modeFilter, bots, orders, tickers, resolvedScanner]
   );
 
   const q = searchQuery.trim().toLowerCase();
@@ -227,7 +222,7 @@ export const MonthlyReportPanel: React.FC<MonthlyReportPanelProps> = ({
           </div>
 
           <div className="flex items-center p-1 bg-slate-950 border border-slate-800 rounded-lg text-[11px] font-mono">
-            {(['ALL', 'PAPER', 'DEMO', 'LIVE', 'SIGNAL_ONLY'] as const).map((m) => (
+            {(['ALL', 'DEMO', 'LIVE', 'SIGNAL_ONLY'] as const).map((m) => (
               <button
                 key={m}
                 type="button"

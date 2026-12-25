@@ -11,7 +11,6 @@ import {
 } from './monthlyReportService';
 import { BotModel, Order } from '../types/trading';
 import { createDefaultScannerSingleBotState } from './scannerSingleBotEngine';
-import { ExternalTradeRecord } from '../types/navigation';
 
 test('getColomboMonthKey converts UTC timestamps accurately to Asia/Colombo month keys', () => {
   // 2026-11-30T19:00:00Z = 2026-12-01 00:30:00 IST (Sri Lanka UTC+5:30)
@@ -180,31 +179,10 @@ test('buildMonthlyClearReport aggregates Bot, Trade, and Signal-to-SL lifecycles
     },
   ];
 
-  const externalTrades: ExternalTradeRecord[] = [
-    {
-      id: 'ext_q_1',
-      platform: 'QUOTEX',
-      mode: 'PAPER',
-      pair: 'EUR/USD',
-      direction: 'CALL',
-      amount: 25,
-      payoutPercent: 88,
-      entryPrice: 1.085,
-      exitPrice: 1.086,
-      status: 'SETTLED',
-      outcome: 'WIN',
-      pnl: 22,
-      openedAt: '2026-12-03T07:00:00.000Z',
-      closedAt: '2026-12-03T07:02:00.000Z',
-      strategyTag: 'EMA_RSI_BINARY',
-    },
-  ];
-
   const months = listAvailableReportMonths({
     orders,
     bots,
     scannerTrades: scannerState.trades,
-    externalTrades,
     now: new Date('2026-12-05T12:00:00.000Z'),
   });
   assert.deepEqual(months, ['2026-12', '2026-11']);
@@ -215,16 +193,15 @@ test('buildMonthlyClearReport aggregates Bot, Trade, and Signal-to-SL lifecycles
     bots,
     orders,
     scannerState,
-    externalTrades,
     now: new Date('2026-12-05T12:00:00.000Z'),
   });
 
   assert.equal(report.monthKey, '2026-12');
   assert.equal(report.botSummaries.length, 2); // 1 Futures Bot + 1 Coin Scanner
-  assert.equal(report.winsCount, 3); // 2 from futures + 1 from Quotex
+  assert.equal(report.winsCount, 2); // 2 from futures
   assert.equal(report.lossesCount, 1); // 1 from ETH scanner SL
-  assert.equal(report.realizedPnlUsd, 26.1); // 3.0 + 1.1 + 22
-  assert.equal(report.tpHitsCount, 2); // ord_tp1_1 + ext_q_1
+  assert.equal(report.realizedPnlUsd, 4.1); // 3.0 + 1.1
+  assert.equal(report.tpHitsCount, 1); // ord_tp1_1
   assert.equal(report.slHitsCount, 2); // ord_besl_1 + sc_exit_sl
 
   // Verify Signal-to-SL lifecycle rows paired properly

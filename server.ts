@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import crypto from 'crypto';
@@ -78,16 +79,6 @@ import {
   verifyWebhookSecretTimingSafe,
 } from './src/services/serverSecurityGuards';
 import {
-  buildEaWebhookOrderPayload,
-  buildMetaApiClientBaseUrl,
-  buildMetaApiTradePayload,
-  isValidMetaApiAccountId,
-  maskSecretPreview,
-  normalizeMt5BrokerSymbol,
-  resolveMetaApiRegion,
-  validateMt5OrderInput,
-} from './src/services/mt5BrokerService';
-import {
   normalizeDailyLossProtection,
   reconcileDailyLossCircuitBreaker,
   recordLossOnProtection,
@@ -142,6 +133,20 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   next();
 });
+
+app.use(
+  compression({
+    threshold: 1024,
+    filter(req, res) {
+      if (req.headers['x-no-compression']) return false;
+      const contentType = String(res.getHeader('Content-Type') || '');
+      if (contentType.includes('text/event-stream')) return false;
+      if (req.path.includes('/stream')) return false;
+      if (req.path.startsWith('/@') || req.path.startsWith('/node_modules/')) return false;
+      return compression.filter(req, res);
+    },
+  })
+);
 
 app.use(express.json({ limit: '4mb' }));
 
@@ -300,7 +305,7 @@ const normalizeSuggestedBotPayload = (rawBot: any) => {
       rawBot.stopLossPercent !== undefined ? Number(rawBot.stopLossPercent) : (isFutures ? 3.6 : 2.0),
     leverage,
     futuresSide,
-    marginType: isFutures ? (String(rawBot.marginType || '').toUpperCase() === 'CROSS' ? 'CROSS' : 'ISOLATED') : undefined,
+    marginType: isFutures ? 'ISOLATED' : undefined,
     multiTpEnabled: isFutures ? true : undefined,
     tp1Percent: isFutures ? Number(rawBot.tp1Percent) || Number((tp3 * 0.28).toFixed(1)) : undefined,
     tp2Percent: isFutures ? Number(rawBot.tp2Percent) || Number((tp3 * 0.6).toFixed(1)) : undefined,
@@ -1770,281 +1775,6 @@ app.get('/api/market/klines', async (req, res) => {
   } catch (err: any) {
     console.warn('Binance klines fetch warning:', err.message);
     res.status(502).json({ success: false, error: err.message, candles: [] });
-  }
-});
-
-// 1.65 Real-Time Binary & FX/Commodity 1m/5m Candlesticks (Binance + Yahoo Finance FX + Kraken FX)
-const binaryKlineCache = new Map<string, { expiresAt: number; payload: any }>();
-
-const BINARY_SYMBOL_PROVIDERS: Record<
-  string,
-  { binance?: string; yahoo?: string; kraken?: string; decimals: number }
-> = {
-  EURUSD: { yahoo: 'EURUSD=X', kraken: 'EURUSD', binance: 'EURUSDT', decimals: 5 },
-  GBPUSD: { yahoo: 'GBPUSD=X', kraken: 'GBPUSD', decimals: 5 },
-  USDJPY: { yahoo: 'JPY=X', kraken: 'USDJPY', decimals: 3 },
-  AUDUSD: { yahoo: 'AUDUSD=X', kraken: 'AUDUSD', decimals: 5 },
-  AUDCAD: { yahoo: 'AUDCAD=X', decimals: 5 },
-  EURGBP: { yahoo: 'EURGBP=X', kraken: 'EURGBP', decimals: 5 },
-  EURJPY: { yahoo: 'EURJPY=X', kraken: 'EURJPY', decimals: 3 },
-  CHFJPY: { yahoo: 'CHFJPY=X', decimals: 3 },
-  GBPJPY: { yahoo: 'GBPJPY=X', decimals: 3 },
-  XAUUSD: { yahoo: 'GC=F', kraken: 'PAXGUSD', binance: 'PAXGUSDT', decimals: 2 },
-  GOLD: { yahoo: 'GC=F', kraken: 'PAXGUSD', binance: 'PAXGUSDT', decimals: 2 },
-  US30: { yahoo: '^DJI', decimals: 2 },
-  NAS100: { yahoo: 'NQ=F', decimals: 2 },
-  BTCUSDT: { binance: 'BTCUSDT', kraken: 'XBTUSD', yahoo: 'BTC-USD', decimals: 2 },
-  BTCUSD: { binance: 'BTCUSDT', kraken: 'XBTUSD', yahoo: 'BTC-USD', decimals: 2 },
-  ETHUSDT: { binance: 'ETHUSDT', kraken: 'ETHUSD', yahoo: 'ETH-USD', decimals: 2 },
-};
-
-function resolveBinaryCanonicalKey(rawSymbol: string): string {
-  const upper = (rawSymbol || 'EUR/USD')
-    .replace(/\(OTC\)/gi, '')
-    .replace(/\bOTC\b/gi, '')
-    .replace(/[^A-Za-z0-9]/g, '')
-    .toUpperCase();
-  if (upper.startsWith('GOLD')) return 'GOLD';
-  return upper || 'EURUSD';
-}
-
-async function fetchRealBinaryCandles(
-  rawSymbol: string,
-  interval: '1m' | '5m' | '15m' = '1m',
-  limit: number = 80
-): Promise<{
-  success: boolean;
-  source: 'BINANCE_LIVE' | 'YAHOO_FX_LIVE' | 'KRAKEN_FX_LIVE' | 'UNAVAILABLE';
-  symbol: string;
-  interval: string;
-  livePrice: number;
-  candles: Array<{ timestamp: number; open: number; high: number; low: number; close: number; volume: number }>;
-}> {
-  const key = resolveBinaryCanonicalKey(rawSymbol);
-  const cacheKey = `${key}:${interval}:${limit}`;
-  const cached = binaryKlineCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.payload;
-  }
-
-  const mapping = BINARY_SYMBOL_PROVIDERS[key] || {
-    binance: key.endsWith('USDT') ? key : `${key}USDT`,
-    decimals: 4,
-  };
-
-  const isCryptoPrimary = key === 'BTCUSDT' || key === 'BTCUSD' || key === 'ETHUSDT';
-
-  // Helper: Binance
-  const tryBinance = async () => {
-    if (!mapping.binance) return null;
-    const urls = [
-      `https://data-api.binance.vision/api/v3/klines?symbol=${mapping.binance}&interval=${interval}&limit=${limit}`,
-      `https://api.binance.com/api/v3/klines?symbol=${mapping.binance}&interval=${interval}&limit=${limit}`,
-    ];
-    for (const url of urls) {
-      try {
-        const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (!r.ok) continue;
-        const rows: any[] = await r.json();
-        if (!Array.isArray(rows) || rows.length === 0) continue;
-        const candles = rows.map((row) => ({
-          timestamp: Number(row[0]),
-          open: parseFloat(row[1]),
-          high: parseFloat(row[2]),
-          low: parseFloat(row[3]),
-          close: parseFloat(row[4]),
-          volume: parseFloat(row[5]),
-        }));
-        const livePrice = candles[candles.length - 1]?.close || 0;
-        if (livePrice > 0) {
-          return {
-            success: true,
-            source: 'BINANCE_LIVE' as const,
-            symbol: key,
-            interval,
-            livePrice,
-            candles,
-          };
-        }
-      } catch {
-        // try next
-      }
-    }
-    return null;
-  };
-
-  // Helper: Yahoo Finance FX / Commodities
-  const tryYahoo = async () => {
-    if (!mapping.yahoo) return null;
-    try {
-      const range = interval === '1m' ? '1d' : '5d';
-      const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(mapping.yahoo)}?interval=${interval}&range=${range}`;
-      const r = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AUVYQ/1.0)' },
-        signal: AbortSignal.timeout(4500),
-      });
-      if (!r.ok) return null;
-      const json: any = await r.json();
-      const result = json?.chart?.result?.[0];
-      const timestamps: number[] = result?.timestamp || [];
-      const quote = result?.indicators?.quote?.[0];
-      if (!timestamps.length || !quote) return null;
-      const candles: Array<{ timestamp: number; open: number; high: number; low: number; close: number; volume: number }> = [];
-      for (let i = 0; i < timestamps.length; i++) {
-        const o = quote.open?.[i];
-        const h = quote.high?.[i];
-        const l = quote.low?.[i];
-        const c = quote.close?.[i];
-        const v = quote.volume?.[i] ?? 0;
-        if (
-          Number.isFinite(o) &&
-          Number.isFinite(h) &&
-          Number.isFinite(l) &&
-          Number.isFinite(c) &&
-          o > 0 &&
-          c > 0
-        ) {
-          candles.push({
-            timestamp: timestamps[i] * 1000,
-            open: Number(o),
-            high: Number(h),
-            low: Number(l),
-            close: Number(c),
-            volume: Number.isFinite(v) ? Number(v) : 1,
-          });
-        }
-      }
-      if (candles.length === 0) return null;
-      const sliced = candles.slice(-limit);
-      const metaPx = Number(result?.meta?.regularMarketPrice);
-      const livePrice = Number.isFinite(metaPx) && metaPx > 0 ? metaPx : sliced[sliced.length - 1].close;
-      // Ensure latest candle reflects real-time regularMarketPrice
-      const lastCandle = sliced[sliced.length - 1];
-      if (lastCandle && livePrice > 0) {
-        lastCandle.close = livePrice;
-        lastCandle.high = Math.max(lastCandle.high, livePrice);
-        lastCandle.low = Math.min(lastCandle.low, livePrice);
-      }
-      return {
-        success: true,
-        source: 'YAHOO_FX_LIVE' as const,
-        symbol: key,
-        interval,
-        livePrice,
-        candles: sliced,
-      };
-    } catch {
-      return null;
-    }
-  };
-
-  // Helper: Kraken FX OHLC
-  const tryKraken = async () => {
-    if (!mapping.kraken) return null;
-    try {
-      const kInterval = interval === '5m' ? 5 : interval === '15m' ? 15 : 1;
-      const url = `https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(mapping.kraken)}&interval=${kInterval}`;
-      const r = await fetch(url, { signal: AbortSignal.timeout(4500) });
-      if (!r.ok) return null;
-      const json: any = await r.json();
-      const resultObj = json?.result;
-      if (!resultObj) return null;
-      const pairKey = Object.keys(resultObj).find((k) => k !== 'last');
-      if (!pairKey || !Array.isArray(resultObj[pairKey])) return null;
-      const rows = resultObj[pairKey].slice(-limit);
-      const candles = rows
-        .map((row: any[]) => ({
-          timestamp: Number(row[0]) * 1000,
-          open: parseFloat(row[1]),
-          high: parseFloat(row[2]),
-          low: parseFloat(row[3]),
-          close: parseFloat(row[4]),
-          volume: parseFloat(row[6] ?? '1'),
-        }))
-        .filter((c: any) => Number.isFinite(c.open) && Number.isFinite(c.close) && c.close > 0);
-      if (candles.length === 0) return null;
-      return {
-        success: true,
-        source: 'KRAKEN_FX_LIVE' as const,
-        symbol: key,
-        interval,
-        livePrice: candles[candles.length - 1].close,
-        candles,
-      };
-    } catch {
-      return null;
-    }
-  };
-
-  const payload = isCryptoPrimary
-    ? (await tryBinance()) || (await tryKraken()) || (await tryYahoo())
-    : (await tryKraken()) || (await tryBinance()) || (await tryYahoo());
-
-  if (payload) {
-    binaryKlineCache.set(cacheKey, { expiresAt: Date.now() + 2500, payload });
-    return payload;
-  }
-
-  return {
-    success: false,
-    source: 'UNAVAILABLE',
-    symbol: key,
-    interval,
-    livePrice: 0,
-    candles: [],
-  };
-}
-
-app.get('/api/market/binary-klines', async (req, res) => {
-  try {
-    const symbolParam = String(req.query.symbol || 'EUR/USD (OTC)');
-    const rawInterval = String(req.query.interval || '1m');
-    const interval: '1m' | '5m' | '15m' =
-      rawInterval === '5m' ? '5m' : rawInterval === '15m' ? '15m' : '1m';
-    const rawLimit = parseInt(String(req.query.limit || '80'), 10);
-    const limit = Number.isFinite(rawLimit) ? Math.min(180, Math.max(20, rawLimit)) : 80;
-
-    const result = await fetchRealBinaryCandles(symbolParam, interval, limit);
-    if (result.success) {
-      return res.json(result);
-    }
-    return res.status(503).json({
-      success: false,
-      source: 'UNAVAILABLE',
-      error: `Real live feed unavailable for ${symbolParam}`,
-      candles: [],
-      livePrice: 0,
-    });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, source: 'UNAVAILABLE', error: err.message, candles: [], livePrice: 0 });
-  }
-});
-
-app.get('/api/market/binary-prices', async (req, res) => {
-  try {
-    const rawSymbols = String(req.query.symbols || 'EUR/USD,GBP/USD,USD/JPY,AUD/CAD,XAU/USD,BTC/USDT');
-    const list = rawSymbols
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 12);
-
-    const results = await Promise.all(
-      list.map(async (sym) => {
-        const data = await fetchRealBinaryCandles(sym, '1m', 2);
-        return [sym, { price: data.livePrice, source: data.source, timestamp: Date.now() }] as const;
-      })
-    );
-
-    const prices: Record<string, { price: number; source: string; timestamp: number }> = {};
-    for (const [sym, info] of results) {
-      if (info.price > 0) {
-        prices[sym] = info;
-      }
-    }
-    return res.json({ success: true, prices });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, prices: {}, error: err.message });
   }
 });
 
@@ -4018,7 +3748,7 @@ app.post('/api/exchange/account', async (req, res) => {
       if (errObj?.code === -2015 || /Invalid API-key, IP, or permissions/i.test(errMsg)) {
         const liveOutboundIp = await getServerOutboundIp();
         const envHint = isTestnet
-          ? 'Demo/Testnet is selected — if this key is from binance.com, switch Environment to Live Mainnet.'
+          ? 'Demo/Testnet is selected — verify this key was created on testnet.binance.vision (Spot), testnet.binancefuture.com (Futures), or demo.binance.com (Demo Trading), check API Key/Secret & trading permissions, and if IP restriction is enabled whitelist this server IP. If this key is from binance.com Live, switch Environment to Live Mainnet.'
           : 'Live Mainnet is selected — verify this key is from binance.com (not Testnet), click Save + 2FA on Binance, and whitelist this server IP.';
         errMsg = `${errMsg} (${envHint}${liveOutboundIp ? ` Current Server IP: ${liveOutboundIp}` : ''})`;
       }
@@ -4090,8 +3820,10 @@ const OFFICIAL_EXCHANGE_HOSTS = new Set([
   'api.binance.com',
   'data-api.binance.vision',
   'testnet.binance.vision',
+  'demo-api.binance.com',
   'fapi.binance.com',
   'testnet.binancefuture.com',
+  'demo-fapi.binance.com',
   'api.bybit.com',
   'api-testnet.bybit.com',
 ]);
@@ -4346,14 +4078,17 @@ async function executeServerExchangeOrder(input: ServerExchangeOrderInput): Prom
     } catch (e: any) {
       return { ok: false, status: 400, error: e?.message || 'Unsupported exchange endpoint host.' };
     }
-    const filters = await getBinanceSymbolFilters(baseUrl, cleanSymbol, true);
+    const sendFuturesOrderAtHost = async (targetBaseUrl: string) => {
+      const targetFilters =
+        targetBaseUrl === baseUrl
+          ? filters
+          : await getBinanceSymbolFilters(targetBaseUrl, cleanSymbol, true);
 
-    if (marginType === 'ISOLATED' || marginType === 'CROSS') {
       const mParams = new URLSearchParams();
       mParams.set('symbol', cleanSymbol);
-      mParams.set('marginType', marginType === 'CROSS' ? 'CROSSED' : 'ISOLATED');
+      mParams.set('marginType', 'ISOLATED');
       await signedBinanceRequest({
-        baseUrl,
+        baseUrl: targetBaseUrl,
         path: '/fapi/v1/marginType',
         timePath: '/fapi/v1/time',
         method: 'POST',
@@ -4361,77 +4096,97 @@ async function executeServerExchangeOrder(input: ServerExchangeOrderInput): Prom
         apiSecret,
         queryParams: mParams,
       }).catch(() => {});
-    }
 
-    if (typeof leverage === 'number' && leverage >= 1 && leverage <= 50) {
-      const lParams = new URLSearchParams();
-      lParams.set('symbol', cleanSymbol);
-      lParams.set('leverage', String(Math.round(leverage)));
-      await signedBinanceRequest({
-        baseUrl,
-        path: '/fapi/v1/leverage',
-        timePath: '/fapi/v1/time',
-        method: 'POST',
-        apiKey,
-        apiSecret,
-        queryParams: lParams,
-      }).catch(() => {});
-    }
+      if (typeof leverage === 'number' && leverage >= 1 && leverage <= 50) {
+        const lParams = new URLSearchParams();
+        lParams.set('symbol', cleanSymbol);
+        lParams.set('leverage', String(Math.round(leverage)));
+        await signedBinanceRequest({
+          baseUrl: targetBaseUrl,
+          path: '/fapi/v1/leverage',
+          timePath: '/fapi/v1/time',
+          method: 'POST',
+          apiKey,
+          apiSecret,
+          queryParams: lParams,
+        }).catch(() => {});
+      }
 
-    const rawQty =
-      Number(quantity) > 0
-        ? Number(quantity)
-        : quoteOrderQty && Number(price) > 0
-        ? Number(quoteOrderQty) / Number(price)
-        : 0;
-    const roundedQtyStr = roundToStepSize(rawQty, filters.stepSize);
-    if (parseFloat(roundedQtyStr) <= 0) {
-      return {
-        ok: false,
-        status: 400,
-        error: `Futures order quantity too small for ${cleanSymbol} stepSize ${filters.stepSize}. Increase investment amount.`,
-      };
-    }
+      const rawQty =
+        Number(quantity) > 0
+          ? Number(quantity)
+          : quoteOrderQty && Number(price) > 0
+          ? Number(quoteOrderQty) / Number(price)
+          : 0;
+      const roundedQtyStr = roundToStepSize(rawQty, targetFilters.stepSize);
+      if (parseFloat(roundedQtyStr) <= 0) {
+        return {
+          ok: false as const,
+          status: 400,
+          data: {
+            msg: `Futures order quantity too small for ${cleanSymbol} stepSize ${targetFilters.stepSize}. Increase investment amount.`,
+          },
+          roundedQtyStr,
+        };
+      }
 
-    const orderParams = new URLSearchParams();
-    orderParams.set('symbol', cleanSymbol);
-    orderParams.set('side', cleanSide);
-    orderParams.set('type', cleanType);
-    orderParams.set('quantity', roundedQtyStr);
-    if (reduceOnly) {
-      orderParams.set('reduceOnly', 'true');
-    }
-    if (cleanType === 'LIMIT' && price) {
-      orderParams.set('timeInForce', 'GTC');
-      orderParams.set('price', roundToStepSize(Number(price), filters.tickSize));
-    }
+      const orderParams = new URLSearchParams();
+      orderParams.set('symbol', cleanSymbol);
+      orderParams.set('side', cleanSide);
+      orderParams.set('type', cleanType);
+      orderParams.set('quantity', roundedQtyStr);
+      if (reduceOnly) {
+        orderParams.set('reduceOnly', 'true');
+      }
+      if (cleanType === 'LIMIT' && price) {
+        orderParams.set('timeInForce', 'GTC');
+        orderParams.set('price', roundToStepSize(Number(price), targetFilters.tickSize));
+      }
 
-    let futResp = await signedBinanceRequest({
-      baseUrl,
-      path: '/fapi/v1/order',
-      timePath: '/fapi/v1/time',
-      method: 'POST',
-      apiKey,
-      apiSecret,
-      queryParams: orderParams,
-      timeoutMs: 8000,
-    });
-
-    if (!futResp.ok && futResp.data?.code === -4061) {
-      const hedgeParams = new URLSearchParams(orderParams.toString());
-      hedgeParams.delete('reduceOnly');
-      hedgeParams.set('positionSide', positionSide === 'SHORT' ? 'SHORT' : 'LONG');
-      futResp = await signedBinanceRequest({
-        baseUrl,
+      let resp = await signedBinanceRequest({
+        baseUrl: targetBaseUrl,
         path: '/fapi/v1/order',
         timePath: '/fapi/v1/time',
         method: 'POST',
         apiKey,
         apiSecret,
-        queryParams: hedgeParams,
+        queryParams: orderParams,
         timeoutMs: 8000,
       });
+
+      if (!resp.ok && resp.data?.code === -4061) {
+        const hedgeParams = new URLSearchParams(orderParams.toString());
+        hedgeParams.delete('reduceOnly');
+        hedgeParams.set('positionSide', positionSide === 'SHORT' ? 'SHORT' : 'LONG');
+        resp = await signedBinanceRequest({
+          baseUrl: targetBaseUrl,
+          path: '/fapi/v1/order',
+          timePath: '/fapi/v1/time',
+          method: 'POST',
+          apiKey,
+          apiSecret,
+          queryParams: hedgeParams,
+          timeoutMs: 8000,
+        });
+      }
+
+      return { ...resp, roundedQtyStr };
+    };
+
+    const filters = await getBinanceSymbolFilters(baseUrl, cleanSymbol, true);
+    let futAttempt = await sendFuturesOrderAtHost(baseUrl);
+    if (!futAttempt.ok && isTestnet && futAttempt.data?.code === -2015) {
+      const altFuturesHost =
+        baseUrl === 'https://demo-fapi.binance.com'
+          ? 'https://testnet.binancefuture.com'
+          : 'https://demo-fapi.binance.com';
+      const altAttempt = await sendFuturesOrderAtHost(altFuturesHost);
+      if (altAttempt.ok) {
+        futAttempt = altAttempt;
+      }
     }
+    const futResp = futAttempt;
+    const roundedQtyStr = futAttempt.roundedQtyStr;
 
     if (!futResp.ok) {
       return {
@@ -4509,7 +4264,7 @@ async function executeServerExchangeOrder(input: ServerExchangeOrderInput): Prom
     params.set('quantity', roundedQtyStr);
   }
 
-  const spotResp = await signedBinanceRequest({
+  let spotResp = await signedBinanceRequest({
     baseUrl,
     path: '/api/v3/order',
     timePath: '/api/v3/time',
@@ -4519,6 +4274,26 @@ async function executeServerExchangeOrder(input: ServerExchangeOrderInput): Prom
     queryParams: params,
     timeoutMs: 8000,
   });
+
+  if (!spotResp.ok && isTestnet && spotResp.data?.code === -2015) {
+    const altSpotHost =
+      baseUrl === 'https://demo-api.binance.com'
+        ? 'https://testnet.binance.vision'
+        : 'https://demo-api.binance.com';
+    const altSpotResp = await signedBinanceRequest({
+      baseUrl: altSpotHost,
+      path: '/api/v3/order',
+      timePath: '/api/v3/time',
+      method: 'POST',
+      apiKey,
+      apiSecret,
+      queryParams: params,
+      timeoutMs: 8000,
+    });
+    if (altSpotResp.ok) {
+      spotResp = altSpotResp;
+    }
+  }
 
   if (!spotResp.ok) {
     return {
@@ -4603,15 +4378,22 @@ app.post('/api/exchange/cancel', async (req, res) => {
 
     const {
       exchangeId = 'binance',
-      apiKey,
-      apiSecret,
+      apiKey: rawApiKey,
+      apiSecret: rawApiSecret,
       isTestnet = false,
       marketType = 'SPOT',
       spotBaseUrl,
       futuresBaseUrl,
-      symbol,
-      orderId,
+      symbol: rawSymbol,
+      orderId: rawOrderId,
     } = req.body || {};
+    const apiKey = typeof rawApiKey === 'string' ? rawApiKey.trim() : '';
+    const apiSecret = typeof rawApiSecret === 'string' ? rawApiSecret.trim() : '';
+    const symbol = typeof rawSymbol === 'string' ? rawSymbol.trim() : '';
+    const orderId =
+      typeof rawOrderId === 'string' || typeof rawOrderId === 'number'
+        ? String(rawOrderId).trim()
+        : '';
     if (!apiKey || !apiSecret || !symbol || !orderId) {
       return res.status(400).json({ success: false, error: 'Missing required fields to cancel order.' });
     }
@@ -4651,620 +4433,6 @@ app.post('/api/exchange/cancel', async (req, res) => {
       return res.json({ success: true, data: cancelResp.data });
     }
     return res.status(400).json({ success: false, error: 'Cancel endpoint currently supports Binance orders.' });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// 1.95 MetaTrader 5 (MetaApi Cloud & EA Bridge Webhook) Encrypted Vault + Execution Proxy
-interface Mt5VaultModeEntry {
-  connected: boolean;
-  bridgeType: 'METAAPI' | 'EA_WEBHOOK';
-  region: string;
-  accountId?: string;
-  metaApiToken?: string;
-  webhookUrl?: string;
-  webhookSecret?: string;
-  serverName?: string;
-  loginId?: string;
-  symbolSuffix?: string;
-  balance?: number;
-  equity?: number;
-  freeMargin?: number;
-  leverage?: number;
-  currency?: string;
-  lastSyncedAt?: number;
-  lastError?: string;
-}
-
-type Mt5UserVault = Partial<Record<'DEMO' | 'LIVE', Mt5VaultModeEntry>>;
-
-function getMt5VaultFilePath(uid: string): string {
-  if (!isValidRunnerUid(uid)) throw new Error('Invalid MT5 vault UID');
-  const resolved = path.resolve(RUNNER_VAULT_DIR, `${uid}.mt5.enc`);
-  if (!resolved.startsWith(RUNNER_VAULT_DIR + path.sep)) {
-    throw new Error('Invalid MT5 vault path');
-  }
-  return resolved;
-}
-
-function readMt5UserVault(uid: string): Mt5UserVault {
-  try {
-    const filePath = getMt5VaultFilePath(uid);
-    if (!fs.existsSync(filePath)) return {};
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    const decrypted = decryptVaultPayload(raw, getOrCreateRunnerVaultKey());
-    if (!decrypted) return {};
-    const parsed = JSON.parse(decrypted);
-    return parsed && typeof parsed === 'object' ? (parsed as Mt5UserVault) : {};
-  } catch {
-    return {};
-  }
-}
-
-async function writeMt5UserVault(uid: string, vault: Mt5UserVault): Promise<void> {
-  const filePath = getMt5VaultFilePath(uid);
-  const hasEntries = Boolean(vault.DEMO || vault.LIVE);
-  if (!hasEntries) {
-    if (fs.existsSync(filePath)) {
-      await fs.promises.unlink(filePath).catch(() => {});
-    }
-    return;
-  }
-  await fs.promises.mkdir(RUNNER_VAULT_DIR, { recursive: true, mode: 0o700 });
-  const encrypted = encryptVaultPayload(JSON.stringify(vault), getOrCreateRunnerVaultKey());
-  await fs.promises.writeFile(filePath, encrypted, { encoding: 'utf-8', mode: 0o600 });
-}
-
-function maskWebhookUrlPreview(rawUrl?: string): string | undefined {
-  if (!rawUrl) return undefined;
-  try {
-    const parsed = new URL(rawUrl);
-    return `${parsed.protocol}//${parsed.hostname}${parsed.pathname.slice(0, 24)}${parsed.pathname.length > 24 ? '...' : ''}`;
-  } catch {
-    return undefined;
-  }
-}
-
-function sanitizeMt5Status(entry: Mt5VaultModeEntry | undefined, mode: 'DEMO' | 'LIVE') {
-  if (!entry) {
-    return {
-      mode,
-      connected: false,
-      bridgeType: 'METAAPI' as const,
-      region: 'singapore',
-    };
-  }
-  return {
-    mode,
-    connected: Boolean(entry.connected),
-    bridgeType: entry.bridgeType,
-    region: entry.region,
-    accountId: entry.accountId,
-    serverName: entry.serverName,
-    loginId: entry.loginId,
-    symbolSuffix: entry.symbolSuffix,
-    hasMetaApiToken: Boolean(entry.metaApiToken || process.env.METAAPI_TOKEN?.trim()),
-    metaApiTokenPreview: entry.metaApiToken ? maskSecretPreview(entry.metaApiToken) : undefined,
-    webhookUrlPreview: maskWebhookUrlPreview(entry.webhookUrl),
-    hasWebhookSecret: Boolean(entry.webhookSecret),
-    balance: entry.balance,
-    equity: entry.equity,
-    freeMargin: entry.freeMargin,
-    leverage: entry.leverage,
-    currency: entry.currency,
-    lastSyncedAt: entry.lastSyncedAt,
-    lastError: entry.lastError,
-  };
-}
-
-async function fetchMetaApiAccountInfo(params: {
-  region: string;
-  accountId: string;
-  token: string;
-}): Promise<{ ok: true; info: any } | { ok: false; status: number; error: string }> {
-  const baseUrl = buildMetaApiClientBaseUrl(params.region);
-  if (!isValidMetaApiAccountId(params.accountId)) {
-    return { ok: false, status: 400, error: 'Invalid MetaApi Account ID format.' };
-  }
-  const url = `${baseUrl}/users/current/accounts/${encodeURIComponent(params.accountId.trim())}/account-information?refreshTerminalState=true`;
-  try {
-    const resp = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'auth-token': params.token,
-      },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(8000),
-    });
-    const json: any = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      return {
-        ok: false,
-        status: resp.status === 401 || resp.status === 403 ? 401 : 400,
-        error: json?.message || json?.error || `MetaApi returned HTTP ${resp.status}`,
-      };
-    }
-    return { ok: true, info: json };
-  } catch (err: any) {
-    return { ok: false, status: 502, error: err?.message || 'Unable to reach MetaApi endpoint.' };
-  }
-}
-
-app.get('/api/mt5/status', async (req, res) => {
-  try {
-    const verified = await verifyFirebaseIdTokenFromRequest(req);
-    if (!verified) {
-      return res.status(401).json({ success: false, error: 'Verified sign-in required for MT5 bridge status.' });
-    }
-    if (!enforceRateLimit(req, res, 'mt5_status', 30, 60_000, verified.uid)) return;
-    const vault = readMt5UserVault(verified.uid);
-    return res.json({
-      success: true,
-      serverDefaultTokenConfigured: Boolean(process.env.METAAPI_TOKEN?.trim()),
-      demo: sanitizeMt5Status(vault.DEMO, 'DEMO'),
-      live: sanitizeMt5Status(vault.LIVE, 'LIVE'),
-    });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/mt5/connect', async (req, res) => {
-  try {
-    const verified = await verifyFirebaseIdTokenFromRequest(req);
-    if (!verified) {
-      return res.status(401).json({ success: false, error: 'Verified sign-in required to configure MT5 broker bridge.' });
-    }
-    if (!enforceRateLimit(req, res, 'mt5_connect', 15, 60_000, verified.uid)) return;
-
-    const body = req.body || {};
-    const modeUpper = String(body.mode || '').trim().toUpperCase();
-    if (modeUpper !== 'DEMO' && modeUpper !== 'LIVE') {
-      return res.status(400).json({ success: false, error: 'Mode must be DEMO or LIVE.' });
-    }
-    const modeKey = modeUpper as 'DEMO' | 'LIVE';
-    const bridgeType: 'METAAPI' | 'EA_WEBHOOK' =
-      String(body.bridgeType || 'METAAPI').toUpperCase() === 'EA_WEBHOOK' ? 'EA_WEBHOOK' : 'METAAPI';
-
-    const cleanServerName = String(body.serverName || '').trim().slice(0, 80);
-    const cleanLoginId = String(body.loginId || '').trim().slice(0, 40);
-    const cleanSuffix = String(body.symbolSuffix || '').trim().replace(/[^A-Za-z0-9._-]/g, '').slice(0, 12);
-
-    const vault = readMt5UserVault(verified.uid);
-    const existing = vault[modeKey];
-
-    if (bridgeType === 'METAAPI') {
-      const cleanAccountId = String(body.accountId || existing?.accountId || '').trim();
-      const region = resolveMetaApiRegion(body.region || existing?.region || 'singapore');
-      const token =
-        String(body.metaApiToken || '').trim() ||
-        existing?.metaApiToken ||
-        String(process.env.METAAPI_TOKEN || '').trim();
-
-      if (!isValidMetaApiAccountId(cleanAccountId)) {
-        return res.status(400).json({ success: false, error: 'Valid MetaApi Account ID is required.' });
-      }
-      if (!token) {
-        return res.status(400).json({ success: false, error: 'MetaApi Auth Token is required (or set METAAPI_TOKEN in server Secrets).' });
-      }
-
-      const infoRes = await fetchMetaApiAccountInfo({ region, accountId: cleanAccountId, token });
-      if (!infoRes.ok) {
-        return res.status(infoRes.status).json({ success: false, error: infoRes.error });
-      }
-
-      const info = infoRes.info || {};
-      const entry: Mt5VaultModeEntry = {
-        connected: true,
-        bridgeType: 'METAAPI',
-        region,
-        accountId: cleanAccountId,
-        metaApiToken: token,
-        serverName: cleanServerName || String(info.server || ''),
-        loginId: cleanLoginId || (info.login ? String(info.login) : ''),
-        symbolSuffix: cleanSuffix,
-        balance: Number.isFinite(Number(info.balance)) ? Number(info.balance) : undefined,
-        equity: Number.isFinite(Number(info.equity)) ? Number(info.equity) : undefined,
-        freeMargin: Number.isFinite(Number(info.freeMargin)) ? Number(info.freeMargin) : undefined,
-        leverage: Number.isFinite(Number(info.leverage)) ? Number(info.leverage) : undefined,
-        currency: info.currency ? String(info.currency).slice(0, 8) : 'USD',
-        lastSyncedAt: Date.now(),
-      };
-      vault[modeKey] = entry;
-      await writeMt5UserVault(verified.uid, vault);
-      return res.json({ success: true, status: sanitizeMt5Status(entry, modeKey) });
-    }
-
-    // Custom MT5 EA Bridge Webhook mode
-    const rawWebhookUrl = String(body.webhookUrl || existing?.webhookUrl || '').trim();
-    if (!rawWebhookUrl) {
-      return res.status(400).json({ success: false, error: 'EA Bridge Webhook URL is required.' });
-    }
-    const isUrlSafe = await isSafePublicHttpUrlWithDns(rawWebhookUrl);
-    if (!isUrlSafe) {
-      return res.status(400).json({
-        success: false,
-        error: 'EA Bridge URL must be a valid public HTTP(S) address (private/local network URLs are blocked).',
-      });
-    }
-    if (modeKey === 'LIVE' && !rawWebhookUrl.toLowerCase().startsWith('https://')) {
-      return res.status(400).json({
-        success: false,
-        error: 'LIVE MT5 EA Bridge Webhook URL must use HTTPS.',
-      });
-    }
-
-    const webhookSecret = String(body.webhookSecret || existing?.webhookSecret || '').trim().slice(0, 128);
-    const pingPayload = buildEaWebhookOrderPayload({
-      action: 'PING',
-      mode: modeKey,
-      serverName: cleanServerName,
-      loginId: cleanLoginId,
-    });
-    const pingResp = await fetch(rawWebhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(webhookSecret ? { 'X-Bridge-Secret': webhookSecret } : {}),
-      },
-      body: JSON.stringify(pingPayload),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(7000),
-    }).catch((e) => ({ ok: false, status: 502, statusText: e?.message || 'Unreachable' }) as any);
-
-    if (!pingResp.ok) {
-      return res.status(400).json({
-        success: false,
-        error: `EA Bridge Webhook ping failed (HTTP ${pingResp.status || 502}). Ensure your MT5 EA listener is online and returns 200 OK.`,
-      });
-    }
-
-    const entry: Mt5VaultModeEntry = {
-      connected: true,
-      bridgeType: 'EA_WEBHOOK',
-      region: 'singapore',
-      webhookUrl: rawWebhookUrl,
-      webhookSecret: webhookSecret || undefined,
-      serverName: cleanServerName,
-      loginId: cleanLoginId,
-      symbolSuffix: cleanSuffix,
-      lastSyncedAt: Date.now(),
-    };
-    vault[modeKey] = entry;
-    await writeMt5UserVault(verified.uid, vault);
-    return res.json({ success: true, status: sanitizeMt5Status(entry, modeKey) });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/mt5/disconnect', async (req, res) => {
-  try {
-    const verified = await verifyFirebaseIdTokenFromRequest(req);
-    if (!verified) {
-      return res.status(401).json({ success: false, error: 'Verified sign-in required.' });
-    }
-    if (!enforceRateLimit(req, res, 'mt5_disconnect', 15, 60_000, verified.uid)) return;
-    const modeUpper = String(req.body?.mode || '').trim().toUpperCase();
-    if (modeUpper !== 'DEMO' && modeUpper !== 'LIVE') {
-      return res.status(400).json({ success: false, error: 'Mode must be DEMO or LIVE.' });
-    }
-    const vault = readMt5UserVault(verified.uid);
-    delete vault[modeUpper as 'DEMO' | 'LIVE'];
-    await writeMt5UserVault(verified.uid, vault);
-    return res.json({ success: true });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.get('/api/mt5/sync', async (req, res) => {
-  try {
-    const verified = await verifyFirebaseIdTokenFromRequest(req);
-    if (!verified) {
-      return res.status(401).json({ success: false, error: 'Verified sign-in required to sync MT5 account.' });
-    }
-    if (!enforceRateLimit(req, res, 'mt5_sync', 30, 60_000, verified.uid)) return;
-
-    const modeUpper = String(req.query.mode || 'DEMO').trim().toUpperCase();
-    if (modeUpper !== 'DEMO' && modeUpper !== 'LIVE') {
-      return res.status(400).json({ success: false, error: 'Mode must be DEMO or LIVE.' });
-    }
-    const modeKey = modeUpper as 'DEMO' | 'LIVE';
-    const vault = readMt5UserVault(verified.uid);
-    const entry = vault[modeKey];
-    if (!entry || !entry.connected) {
-      return res.status(400).json({ success: false, error: `MT5 ${modeKey} broker bridge is not connected.` });
-    }
-
-    if (entry.bridgeType === 'EA_WEBHOOK') {
-      return res.json({
-        success: true,
-        status: sanitizeMt5Status(entry, modeKey),
-        positions: [],
-      });
-    }
-
-    const token = entry.metaApiToken || String(process.env.METAAPI_TOKEN || '').trim();
-    if (!entry.accountId || !token) {
-      return res.status(400).json({ success: false, error: 'Missing MetaApi credentials.' });
-    }
-
-    const baseUrl = buildMetaApiClientBaseUrl(entry.region);
-    const [infoRes, posResp] = await Promise.all([
-      fetchMetaApiAccountInfo({ region: entry.region, accountId: entry.accountId, token }),
-      fetch(`${baseUrl}/users/current/accounts/${encodeURIComponent(entry.accountId)}/positions`, {
-        headers: { Accept: 'application/json', 'auth-token': token },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(7000),
-      }).catch(() => null),
-    ]);
-
-    if (!infoRes.ok) {
-      return res.status(infoRes.status).json({ success: false, error: infoRes.error });
-    }
-
-    const info = infoRes.info || {};
-    entry.balance = Number.isFinite(Number(info.balance)) ? Number(info.balance) : entry.balance;
-    entry.equity = Number.isFinite(Number(info.equity)) ? Number(info.equity) : entry.equity;
-    entry.freeMargin = Number.isFinite(Number(info.freeMargin)) ? Number(info.freeMargin) : entry.freeMargin;
-    entry.leverage = Number.isFinite(Number(info.leverage)) ? Number(info.leverage) : entry.leverage;
-    entry.currency = info.currency ? String(info.currency).slice(0, 8) : entry.currency;
-    entry.lastSyncedAt = Date.now();
-    vault[modeKey] = entry;
-    await writeMt5UserVault(verified.uid, vault);
-
-    let positions: any[] = [];
-    if (posResp && posResp.ok) {
-      const posJson = await posResp.json().catch(() => []);
-      if (Array.isArray(posJson)) {
-        positions = posJson.slice(0, 100).map((p: any) => ({
-          id: String(p.id || ''),
-          symbol: String(p.symbol || ''),
-          type: String(p.type || ''),
-          volume: Number(p.volume || 0),
-          openPrice: Number(p.openPrice || 0),
-          currentPrice: Number(p.currentPrice || 0),
-          profit: Number(p.profit || 0),
-          stopLoss: p.stopLoss !== undefined ? Number(p.stopLoss) : undefined,
-          takeProfit: p.takeProfit !== undefined ? Number(p.takeProfit) : undefined,
-        }));
-      }
-    }
-
-    return res.json({
-      success: true,
-      status: sanitizeMt5Status(entry, modeKey),
-      positions,
-    });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/mt5/order', async (req, res) => {
-  try {
-    const verified = await verifyFirebaseIdTokenFromRequest(req);
-    if (!verified) {
-      return res.status(401).json({ success: false, error: 'Verified sign-in required for MT5 broker execution.' });
-    }
-    if (!enforceRateLimit(req, res, 'mt5_order', 30, 60_000, verified.uid)) return;
-
-    const existingSession = serverRunnerSessions.get(verified.uid);
-    if (existingSession?.profile?.panicKillSwitchActive) {
-      return res.status(403).json({ success: false, error: 'Panic Kill-Switch is active. Disable Panic Switch before placing MT5 orders.' });
-    }
-
-    const vault = readMt5UserVault(verified.uid);
-    const requestedMode = String(req.body?.mode || '').trim().toUpperCase();
-    const entry = requestedMode === 'DEMO' || requestedMode === 'LIVE' ? vault[requestedMode] : undefined;
-    if (!entry || !entry.connected) {
-      return res.status(400).json({
-        success: false,
-        error: `MT5 ${requestedMode || ''} broker bridge is not connected. Connect MetaApi or EA Webhook first.`,
-      });
-    }
-
-    const validated = validateMt5OrderInput({
-      mode: requestedMode,
-      symbol: req.body?.symbol,
-      direction: req.body?.direction,
-      lotSize: Number(req.body?.lotSize),
-      stopLoss: req.body?.stopLoss !== undefined ? Number(req.body.stopLoss) : undefined,
-      takeProfit: req.body?.takeProfit !== undefined ? Number(req.body.takeProfit) : undefined,
-      symbolSuffix: entry.symbolSuffix,
-    });
-    if (!validated.ok) {
-      return res.status(400).json({ success: false, error: validated.error });
-    }
-
-    if (entry.bridgeType === 'METAAPI') {
-      const token = entry.metaApiToken || String(process.env.METAAPI_TOKEN || '').trim();
-      if (!entry.accountId || !isValidMetaApiAccountId(entry.accountId) || !token) {
-        return res.status(400).json({ success: false, error: 'MetaApi credentials incomplete.' });
-      }
-      const baseUrl = buildMetaApiClientBaseUrl(entry.region);
-      const tradePayload = buildMetaApiTradePayload(validated);
-      const tradeResp = await fetch(
-        `${baseUrl}/users/current/accounts/${encodeURIComponent(entry.accountId)}/trade`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'auth-token': token,
-          },
-          body: JSON.stringify(tradePayload),
-          redirect: 'manual',
-          signal: AbortSignal.timeout(10_000),
-        }
-      );
-      const tradeJson: any = await tradeResp.json().catch(() => ({}));
-      if (!tradeResp.ok || (tradeJson.numericCode && tradeJson.numericCode !== 10009 && tradeJson.stringCode !== 'TRADE_RETCODE_DONE')) {
-        return res.status(400).json({
-          success: false,
-          error: tradeJson?.message || tradeJson?.stringCode || `MetaApi rejected order (HTTP ${tradeResp.status})`,
-        });
-      }
-
-      const infoRes = await fetchMetaApiAccountInfo({ region: entry.region, accountId: entry.accountId, token });
-      if (infoRes.ok && Number.isFinite(Number(infoRes.info?.balance))) {
-        entry.balance = Number(infoRes.info.balance);
-        entry.equity = Number(infoRes.info.equity ?? entry.balance);
-        entry.lastSyncedAt = Date.now();
-        vault[validated.mode] = entry;
-        await writeMt5UserVault(verified.uid, vault);
-      }
-
-      return res.json({
-        success: true,
-        executionVenue: 'METAAPI_MT5',
-        brokerSymbol: validated.symbol,
-        remotePositionId: String(tradeJson.positionId || tradeJson.orderId || ''),
-        balance: entry.balance,
-      });
-    }
-
-    // EA Webhook execution
-    if (!entry.webhookUrl || !(await isSafePublicHttpUrlWithDns(entry.webhookUrl))) {
-      return res.status(400).json({ success: false, error: 'EA Webhook URL failed safety validation.' });
-    }
-    const webhookPayload = buildEaWebhookOrderPayload({
-      action: 'OPEN',
-      mode: validated.mode,
-      symbol: validated.symbol,
-      direction: validated.direction,
-      lotSize: validated.volume,
-      stopLoss: validated.stopLoss,
-      takeProfit: validated.takeProfit,
-      serverName: entry.serverName,
-      loginId: entry.loginId,
-    });
-    const whResp = await fetch(entry.webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(entry.webhookSecret ? { 'X-Bridge-Secret': entry.webhookSecret } : {}),
-      },
-      body: JSON.stringify(webhookPayload),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(8000),
-    });
-    const whJson: any = await whResp.json().catch(() => ({}));
-    if (!whResp.ok) {
-      return res.status(400).json({
-        success: false,
-        error: whJson?.error || whJson?.message || `EA Webhook returned HTTP ${whResp.status}`,
-      });
-    }
-    return res.json({
-      success: true,
-      executionVenue: 'EA_WEBHOOK',
-      brokerSymbol: validated.symbol,
-      remotePositionId: String(whJson?.positionId || whJson?.ticket || ''),
-    });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/mt5/close', async (req, res) => {
-  try {
-    const verified = await verifyFirebaseIdTokenFromRequest(req);
-    if (!verified) {
-      return res.status(401).json({ success: false, error: 'Verified sign-in required.' });
-    }
-    if (!enforceRateLimit(req, res, 'mt5_close', 30, 60_000, verified.uid)) return;
-
-    const modeUpper = String(req.body?.mode || '').trim().toUpperCase();
-    if (modeUpper !== 'DEMO' && modeUpper !== 'LIVE') {
-      return res.status(400).json({ success: false, error: 'Mode must be DEMO or LIVE.' });
-    }
-    const modeKey = modeUpper as 'DEMO' | 'LIVE';
-    const vault = readMt5UserVault(verified.uid);
-    const entry = vault[modeKey];
-    if (!entry || !entry.connected) {
-      return res.status(400).json({ success: false, error: `MT5 ${modeKey} broker bridge is not connected.` });
-    }
-
-    const positionId = String(req.body?.positionId || '').trim();
-    const symbol = normalizeMt5BrokerSymbol(String(req.body?.symbol || ''), entry.symbolSuffix);
-    const direction = String(req.body?.direction || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
-    const lotSize = Number(req.body?.lotSize) || 0.1;
-
-    if (entry.bridgeType === 'METAAPI') {
-      const token = entry.metaApiToken || String(process.env.METAAPI_TOKEN || '').trim();
-      if (!entry.accountId || !token) {
-        return res.status(400).json({ success: false, error: 'MetaApi credentials incomplete.' });
-      }
-      if (!positionId) {
-        return res.json({ success: true, note: 'Local-only record closed (no remote MetaApi positionId).' });
-      }
-      const baseUrl = buildMetaApiClientBaseUrl(entry.region);
-      const closeResp = await fetch(
-        `${baseUrl}/users/current/accounts/${encodeURIComponent(entry.accountId)}/trade`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'auth-token': token,
-          },
-          body: JSON.stringify({
-            actionType: 'POSITION_CLOSE_ID',
-            positionId,
-          }),
-          redirect: 'manual',
-          signal: AbortSignal.timeout(10_000),
-        }
-      );
-      const closeJson: any = await closeResp.json().catch(() => ({}));
-      if (!closeResp.ok) {
-        return res.status(400).json({
-          success: false,
-          error: closeJson?.message || `MetaApi close failed (HTTP ${closeResp.status})`,
-        });
-      }
-      const infoRes = await fetchMetaApiAccountInfo({ region: entry.region, accountId: entry.accountId, token });
-      if (infoRes.ok && Number.isFinite(Number(infoRes.info?.balance))) {
-        entry.balance = Number(infoRes.info.balance);
-        entry.equity = Number(infoRes.info.equity ?? entry.balance);
-        entry.lastSyncedAt = Date.now();
-        vault[modeKey] = entry;
-        await writeMt5UserVault(verified.uid, vault);
-      }
-      return res.json({ success: true, balance: entry.balance });
-    }
-
-    if (!entry.webhookUrl || !(await isSafePublicHttpUrlWithDns(entry.webhookUrl))) {
-      return res.status(400).json({ success: false, error: 'EA Webhook URL failed safety validation.' });
-    }
-    const closePayload = buildEaWebhookOrderPayload({
-      action: 'CLOSE',
-      mode: modeKey,
-      symbol,
-      direction,
-      lotSize,
-      positionId: positionId || undefined,
-      serverName: entry.serverName,
-      loginId: entry.loginId,
-    });
-    const whResp = await fetch(entry.webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(entry.webhookSecret ? { 'X-Bridge-Secret': entry.webhookSecret } : {}),
-      },
-      body: JSON.stringify(closePayload),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!whResp.ok) {
-      return res.status(400).json({ success: false, error: `EA Webhook close failed (HTTP ${whResp.status})` });
-    }
-    return res.json({ success: true });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -5324,7 +4492,7 @@ app.get('/api/v1/demo/balance', (req, res) => {
   }
   res.json({
     status: 'success',
-    apiKeyUsed: `${authHeader.trim().slice(0, 12)}...`,
+    apiKeyUsed: `${authHeader.trim().slice(0, 6)}...`,
     balances: {
       USDT: { free: 0, locked: 0 },
     },
@@ -6739,6 +5907,8 @@ async function dispatchServerPendingRealOrder(
         apiSecret: item.exchangeKey.apiSecret,
         isTestnet: item.exchangeKey.isTestnet,
         marketType: item.marketType,
+        spotBaseUrl: item.exchangeKey.spotBaseUrl,
+        futuresBaseUrl: item.exchangeKey.futuresBaseUrl,
         symbol: ord.symbol,
         side: ord.side,
         type: 'MARKET',
@@ -7201,7 +6371,7 @@ async function dispatchServerScannerRealOrders(
       quantity: ord.quantity,
       quoteOrderQty: ord.quoteOrderQty,
       leverage: ord.leverage,
-      marginType: scannerState.config?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
+      marginType: 'ISOLATED',
       reduceOnly: ord.reduceOnly,
       positionSide: ord.positionSide,
     });
@@ -8147,8 +7317,7 @@ app.post('/api/webhook/tradingview', async (req, res) => {
     const quoteOrderQty = body.quoteOrderQty !== undefined ? Number(body.quoteOrderQty) : 100;
     const price = body.price !== undefined ? Number(body.price) : 0;
     const leverage = marketType === 'FUTURES' ? Math.max(1, Math.min(20, Math.round(Number(body.leverage) || 3))) : 1;
-    const marginType: 'ISOLATED' | 'CROSS' =
-      String(body.marginType || '').trim().toUpperCase() === 'CROSS' ? 'CROSS' : 'ISOLATED';
+    const marginType: 'ISOLATED' = 'ISOLATED';
     const reduceOnly = Boolean(body.reduceOnly);
 
     if (!Number.isFinite(quantity) || quantity < 0 || !Number.isFinite(quoteOrderQty) || quoteOrderQty <= 0 || quoteOrderQty > 50_000) {
@@ -8205,6 +7374,8 @@ app.post('/api/webhook/tradingview', async (req, res) => {
         apiSecret: exchangeKey.apiSecret,
         isTestnet: exchangeKey.isTestnet,
         marketType,
+        spotBaseUrl: exchangeKey.spotBaseUrl,
+        futuresBaseUrl: exchangeKey.futuresBaseUrl,
         symbol,
         side,
         type: orderType,

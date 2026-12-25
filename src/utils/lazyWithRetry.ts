@@ -15,6 +15,18 @@ export function isDynamicImportError(error: unknown): boolean {
   );
 }
 
+export function isReactInstanceMismatchError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? `${error.name} ${error.message}`
+      : typeof error === 'string'
+      ? error
+      : '';
+  return /Invalid hook call|Cannot read properties of null \(reading '(?:useState|useEffect|useMemo|useCallback|useRef|useContext|useReducer|useLayoutEffect|useId|useSyncExternalStore)'\)/i.test(
+    message
+  );
+}
+
 export async function clearCachesAndReloadGuarded(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   try {

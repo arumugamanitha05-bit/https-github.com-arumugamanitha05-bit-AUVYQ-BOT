@@ -140,7 +140,7 @@ if (typeof window !== 'undefined') {
   });
   setTimeout(() => {
     void testConnection();
-  }, 600);
+  }, 5000);
 }
 
 export enum OperationType {

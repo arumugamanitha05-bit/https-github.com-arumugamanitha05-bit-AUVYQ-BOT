@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { User } from 'firebase/auth';
 import {
   Zap,
@@ -72,12 +72,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [referralCode, setReferralCode] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return (new URLSearchParams(window.location.search).get('ref') || '').toUpperCase();
-    }
-    return '';
-  });
   const [showPassword, setShowPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -88,6 +82,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [autoPaidTxId, setAutoPaidTxId] = useState('');
   const [pendingAutoPayTxId, setPendingAutoPayTxId] = useState('');
   const [activatingAutoPay, setActivatingAutoPay] = useState(false);
+  const googleSignInInFlightRef = useRef(false);
 
   useEffect(() => {
     setErrorMsg(firebaseUser ? null : accountError || null);
@@ -147,7 +142,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         displayName,
         email,
         password,
-        referredByCode: referralCode.trim() || undefined,
         autoPaidTxId: autoPaidTxId.trim() || undefined,
       });
       setInfoMsg(
@@ -183,16 +177,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   const handleGoogleSignIn = async () => {
+    if (googleSignInInFlightRef.current || submitting) return;
+    googleSignInInFlightRef.current = true;
     setErrorMsg(null);
     setInfoMsg(null);
     setIsProviderDisabled(false);
     setSubmitting(true);
     try {
-      await loginWithGoogle(referralCode.trim() || undefined);
+      await loginWithGoogle();
     } catch (err) {
       const parsed = parseAuthError(err);
       setErrorMsg(parsed.message);
     } finally {
+      googleSignInInFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -257,13 +254,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
       <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 via-teal-500 to-cyan-400 p-0.5 flex items-center justify-center shadow-lg shadow-emerald-500/15">
-            <div className="w-full h-full bg-slate-950 rounded-[9px] flex items-center justify-center">
-              <Zap className="w-4 h-4 text-emerald-400 fill-emerald-400/20" />
-            </div>
-          </div>
+          <img
+            src="/assets/aistudio/file_00000000d8fc8211b33dfe108fe53792_79ab6d15.png"
+            alt="AUVYQ Official Logo"
+            className="w-9 h-9 rounded-xl object-cover object-center border border-cyan-500/40 bg-slate-950 shadow-lg shadow-cyan-500/15 shrink-0"
+          />
           <span className="text-lg font-extrabold tracking-tight text-white">
-            AUVYQ <span className="text-emerald-400 font-mono text-sm font-semibold">BOT</span>
+            AUVYQ <span className="text-cyan-400 font-mono text-sm font-semibold">AI</span>
           </span>
         </div>
 
@@ -539,10 +536,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <span>Email:</span>
                 <span className="text-slate-200">{userAccount.email}</span>
               </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Referral Code:</span>
-                <span className="text-amber-400">{userAccount.referralCode}</span>
-              </div>
               {userAccount.statusReason && (
                 <div className="pt-2 border-t border-slate-800 text-slate-300 font-sans">
                   <span className="text-[10px] font-mono text-slate-500 block uppercase">Admin Note / Reason</span>
@@ -664,6 +657,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {/* Left Context Column */}
           <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between space-y-6">
             <div className="space-y-4">
+              <div className="rounded-xl overflow-hidden border border-cyan-500/30 bg-slate-950 shadow-lg shadow-cyan-950/40">
+                <img
+                  src="/assets/aistudio/file_00000000d8fc8211b33dfe108fe53792_79ab6d15.png"
+                  alt="AUVYQ AI Trading Hub Official Logo"
+                  className="w-full h-auto object-cover"
+                />
+              </div>
+
               <div className="inline-flex items-center gap-2 text-[11px] font-mono font-bold text-emerald-400 uppercase tracking-wider">
                 <ShieldCheck className="w-4 h-4" />
                 <span>Verified Quant Access</span>
@@ -677,8 +678,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
               <p className="text-xs text-slate-400 leading-relaxed">
                 {language === 'ta'
-                  ? 'பாதுகாப்பான பதிவு, மின்னஞ்சல் சரிபார்ப்பு மற்றும் Super Admin அனுமதியுடன் Paper, Demo API மற்றும் Live வர்த்தக பாட்களை இயக்குங்கள்.'
-                  : 'Register with referral attribution, verify your email identity, and trade across Paper, Demo API, and Live exchange modes once approved by Super Admin.'}
+                  ? 'பாதுகாப்பான பதிவு, மின்னஞ்சல் சரிபார்ப்பு மற்றும் Super Admin அனுமதியுடன் Demo API மற்றும் Live வர்த்தக பாட்களை இயக்குங்கள்.'
+                  : 'Register, verify your email identity, and trade across Demo API and Live exchange modes once approved by Super Admin.'}
               </p>
 
               <div className="space-y-2.5 pt-2">
@@ -698,18 +699,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <div className="text-xs font-bold text-white">2. Super Admin Governance</div>
                     <div className="text-[11px] text-slate-400">
                       Real-time Approve, Suspend, Deactivate & Block lifecycle protection.
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-start gap-2.5">
-                  <Gift className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="text-xs font-bold text-white">3. Verified Referral Bonus</div>
-                    <div className="text-[11px] text-slate-400">
-                      {cfg.referralEnabled
-                        ? `Points (+${cfg.pointsPerReferral} PTS & +$${cfg.bonusUsdtPerReferral} USDT) trigger strictly upon verified registration.`
-                        : 'Referral registration rewards are currently paused by Admin.'}
                     </div>
                   </div>
                 </div>
@@ -757,7 +746,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
 
             <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-500">
-              <span>Paper · Demo API · Live</span>
+              <span>Demo API · Live</span>
               <span className="text-emerald-400">TLS + Firestore Rules</span>
             </div>
           </div>
@@ -979,25 +968,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
                     />
                   </div>
-                </div>
-
-                <div>
-                  <label className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1">
-                    <span>Referral Code (Optional)</span>
-                    <span className="text-[10px] font-mono text-amber-400">
-                      {cfg.referralEnabled
-                        ? `+${cfg.pointsPerReferral} PTS & +$${cfg.bonusUsdtPerReferral} Bonus on Verified Signup`
-                        : 'Referrals Paused'}
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={24}
-                    value={referralCode}
-                    onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                    placeholder="e.g. AUV-78921"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-amber-300 focus:outline-none focus:border-amber-500 font-mono uppercase"
-                  />
                 </div>
 
                 <div>

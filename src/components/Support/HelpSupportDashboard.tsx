@@ -5,9 +5,7 @@ import {
   Key,
   ShieldCheck,
   Flame,
-  Zap,
-  LineChart,
-  Target,
+  Coins,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -52,7 +50,7 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     id: 'telegram',
     title: {
-      en: 'How to connect Telegram Bot alerts for Crypto, MT5 & Quotex signals?',
+      en: 'How to connect Telegram Bot alerts for Crypto Spot & Futures signals?',
       ta: 'Telegram Bot Alert-களை எப்படி இணைப்பது?',
       si: 'Telegram Bot ඇඟවීම් සම්බන්ධ කරන්නේ කෙසේද?',
     },
@@ -73,19 +71,6 @@ const FAQ_ITEMS: FaqItem[] = [
       en: 'Paper mode simulates trades locally without keys. Demo (Testnet) and Live (Mainnet) send signed orders to your real Binance/Bybit account, so API Key & Secret are required in Setting -> Exchange API Keys.',
       ta: 'Paper mode பயிற்சிக்கு API Key தேவையில்லை. ஆனால் Demo (Testnet) மற்றும் Live (Real Money) உங்கள் Binance/Bybit கணக்கில் நேரடியாக ஆர்டர் அனுப்புவதால் Setting-ல் API Key இணைக்க வேண்டும்.',
       si: 'Paper mode සඳහා API යතුරු අවශ්‍ය නොවේ. Demo සහ Live සඳහා Setting හි API යතුරු එක් කරන්න.',
-    },
-  },
-  {
-    id: 'mt5-binary',
-    title: {
-      en: 'How do MT5 Bot, Quotex Binary Bot & Pocket Option Bot modes work?',
-      ta: 'MT5, Quotex & Pocket Option Bot எப்படி பயன்படுத்துவது?',
-      si: 'MT5, Quotex සහ Pocket Option Bot භාවිතා කරන්නේ කෙසේද?',
-    },
-    body: {
-      en: 'Each platform has isolated Paper, Demo, Live, and History tabs in the left sidebar. You can test Forex/Gold lots on MT5 or 1m-5m CALL/PUT expiries on Quotex & Pocket Option in Paper mode first, dispatch signals to Telegram, and review aggregated results in the Profit tab.',
-      ta: 'இடது Sidebar-ல் உள்ள MT5, Quotex, Pocket Option பகுதிகளில் தனித்தனி Paper, Demo, Live மற்றும் History பக்கங்கள் உள்ளன. முதலில் Paper-ல் சோதனை செய்து, Telegram சிக்னல் அனுப்பி, Profit பக்கத்தில் மொத்த லாபத்தை பார்க்கலாம்.',
-      si: 'වම් Sidebar හි ඇති MT5, Quotex සහ Pocket Option තුළ Paper, Demo, Live සහ History ටැබ් වෙන වෙනම ඇත.',
     },
   },
 ];
@@ -158,7 +143,7 @@ export const HelpSupportDashboard: React.FC<HelpSupportDashboardProps> = ({
             </span>
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Receive instant notifications when Spot, Futures TP1/TP2/TP3, MT5, or Quotex signals trigger.
+            Receive instant notifications when Spot or Futures TP1/TP2/TP3 signals trigger.
           </p>
           <button
             type="button"
@@ -224,24 +209,10 @@ export const HelpSupportDashboard: React.FC<HelpSupportDashboardProps> = ({
         </button>
         <button
           type="button"
-          onClick={() => onNavigateToSection('mt5')}
-          className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-mono text-sky-300 flex items-center gap-1.5 cursor-pointer"
+          onClick={() => onNavigateToSection('crypto-spot')}
+          className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-mono text-emerald-300 flex items-center gap-1.5 cursor-pointer"
         >
-          <LineChart className="w-3.5 h-3.5" /> MT5 Bot
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigateToSection('quotex')}
-          className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-mono text-cyan-300 flex items-center gap-1.5 cursor-pointer"
-        >
-          <Zap className="w-3.5 h-3.5" /> Quotex Bot
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigateToSection('pocket-option')}
-          className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-mono text-violet-300 flex items-center gap-1.5 cursor-pointer"
-        >
-          <Target className="w-3.5 h-3.5" /> Pocket Option Bot
+          <Coins className="w-3.5 h-3.5" /> Crypto Spot Bot
         </button>
       </div>
 

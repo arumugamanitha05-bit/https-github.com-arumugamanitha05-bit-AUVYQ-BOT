@@ -1,6 +1,10 @@
 import React from 'react';
 import { AlertTriangle, Home, RefreshCw } from 'lucide-react';
-import { clearCachesAndReloadGuarded, isDynamicImportError } from '../utils/lazyWithRetry';
+import {
+  clearCachesAndReloadGuarded,
+  isDynamicImportError,
+  isReactInstanceMismatchError,
+} from '../utils/lazyWithRetry';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -44,13 +48,16 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   componentDidCatch(error: unknown): void {
     console.error('UI ErrorBoundary caught error:', error);
-    if (isDynamicImportError(error)) {
+    if (isDynamicImportError(error) || isReactInstanceMismatchError(error)) {
       void clearCachesAndReloadGuarded();
     }
   }
 
   private handleRetry = () => {
-    if (isDynamicImportError(this.state.errorMessage)) {
+    if (
+      isDynamicImportError(this.state.errorMessage) ||
+      isReactInstanceMismatchError(this.state.errorMessage)
+    ) {
       void this.handleHardReload();
       return;
     }
@@ -58,7 +65,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   };
 
   private handleRecoverHome = () => {
-    if (isDynamicImportError(this.state.errorMessage)) {
+    if (
+      isDynamicImportError(this.state.errorMessage) ||
+      isReactInstanceMismatchError(this.state.errorMessage)
+    ) {
       void this.handleHardReload();
       return;
     }

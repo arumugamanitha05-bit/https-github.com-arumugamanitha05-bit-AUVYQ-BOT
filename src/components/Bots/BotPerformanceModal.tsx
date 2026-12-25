@@ -471,7 +471,7 @@ export const BotPerformanceModal: React.FC<BotPerformanceModalProps> = ({
         {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-800 bg-slate-900 flex items-center justify-between gap-4">
           <span className="text-[11px] font-mono text-slate-500">
-            Historical Paper Trading data only · Actual fills may experience spread & slippage · Profit is never guaranteed
+            Historical Demo / Live trading data · Actual fills may experience spread & slippage · Profit is never guaranteed
           </span>
           <button
             type="button"

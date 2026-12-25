@@ -273,7 +273,7 @@ export const ValidationPerformancePanel: React.FC<ValidationPerformancePanelProp
                   : 'text-slate-400 hover:text-white border border-transparent'
               }`}
             >
-              Main Paper Wallet
+              Main Trading Wallet
             </button>
           </div>
 
@@ -310,7 +310,7 @@ export const ValidationPerformancePanel: React.FC<ValidationPerformancePanelProp
                 : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
             }`}
           >
-            Paper Trading (Live Validation)
+            Demo / Live Validation
           </button>
           <button
             type="button"
@@ -338,7 +338,7 @@ export const ValidationPerformancePanel: React.FC<ValidationPerformancePanelProp
 
         <span className="text-[11px] font-mono text-slate-400">
           {dataCategory === 'PAPER_TRADING'
-            ? 'Validating Paper Trading orders only (Backtest & Demo/Live excluded)'
+            ? 'Validating Demo / Live execution orders (Backtest excluded)'
             : dataCategory === 'BACKTEST'
             ? 'Backtest simulation runs are isolated in the Backtest tab and never count as live Paper validation'
             : 'Historical imported / legacy non-Paper audit records kept separate from active Paper validation'}

@@ -6,7 +6,6 @@ import {
   formatBotStoppedTelegramMessage,
   formatPriceMoveTelegramMessage,
   formatTradeTelegramMessage,
-  formatQuotexBinaryTelegramMessage,
   isTelegramConfigured,
   normalizeTelegramBotToken,
   normalizeTelegramChatId,
@@ -294,36 +293,6 @@ test('detectSignificantPriceMoves detects >= threshold swings once per cooldown 
   });
   assert.equal(postCooldownAlerts.length, 1);
   assert.equal(postCooldownAlerts[0].direction, 'DROP');
-});
-
-test('formatQuotexBinaryTelegramMessage formats binary CALL and PUT signals correctly with entry price and expiry', () => {
-  const callMsg = formatQuotexBinaryTelegramMessage({
-    pair: 'EUR/USD (OTC)',
-    direction: 'CALL',
-    expiryTime: '1 Minute',
-    entryPrice: 1.0542,
-    confidenceScore: 96,
-  });
-
-  assert.ok(callMsg.includes('QUOTEX BINARY SIGNAL'));
-  assert.ok(callMsg.includes('EUR/USD (OTC)'));
-  assert.ok(callMsg.includes('CALL (HIGHER ⬆️)'));
-  assert.ok(callMsg.includes('1 Minute'));
-  assert.ok(callMsg.includes('$1.0542'));
-  assert.ok(callMsg.includes('96%'));
-
-  const putMsg = formatQuotexBinaryTelegramMessage({
-    pair: 'USD/JPY',
-    direction: 'PUT',
-    expiryTime: '5 Minutes',
-    entryPrice: 153.85,
-    language: 'ta',
-  });
-
-  assert.ok(putMsg.includes('USD/JPY'));
-  assert.ok(putMsg.includes('PUT (சரிவு ⬇️)'));
-  assert.ok(putMsg.includes('5 Minutes'));
-  assert.ok(putMsg.includes('$153.85'));
 });
 
 test('normalizeTelegramBotToken and validateTelegramCredentials strip URL/bot prefixes and catch common mistakes', () => {

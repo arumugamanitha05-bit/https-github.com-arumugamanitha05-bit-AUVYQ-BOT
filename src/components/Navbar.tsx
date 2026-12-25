@@ -12,8 +12,8 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { ProfitTicker } from './Profit/ProfitTicker';
 
 interface NavbarProps {
-  activeTab?: 'home' | 'bots' | 'education' | 'demo-api' | 'history' | 'settings';
-  setActiveTab?: (tab: 'home' | 'bots' | 'education' | 'demo-api' | 'history' | 'settings') => void;
+  activeTab?: 'home' | 'bots' | 'demo-api' | 'history' | 'settings';
+  setActiveTab?: (tab: 'home' | 'bots' | 'demo-api' | 'history' | 'settings') => void;
   mode?: Mode;
   setMode?: (mode: Mode) => void;
   bots?: BotModel[];
@@ -23,7 +23,6 @@ interface NavbarProps {
   onOpenProfitHub?: () => void;
   onOpenCopilot?: () => void;
   onOpenQuickTrade?: () => void;
-  onOpenReferrals?: () => void;
   onToggleTheme?: () => void;
   onToggleLanguage: () => void;
   onChangeTimezone?: (timezone: string) => void;
@@ -38,7 +37,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
-  mode = 'PAPER',
+  mode = 'DEMO',
   bots = [],
   profile,
   language,
@@ -76,14 +75,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setActiveTab && setActiveTab('home')}
               className="flex items-center gap-1.5 sm:gap-2.5 text-left group focus:outline-none shrink-0"
             >
-              <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-gradient-to-tr from-emerald-600 via-teal-500 to-cyan-400 p-0.5 flex items-center justify-center shadow-lg shadow-emerald-500/10 group-hover:shadow-emerald-500/25 transition-all shrink-0">
-                <div className="w-full h-full bg-slate-950 rounded-[7px] sm:rounded-[9px] flex items-center justify-center">
-                  <Zap className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-emerald-400 fill-emerald-400/20" />
-                </div>
-              </div>
+              <img
+                src="/assets/aistudio/file_00000000d8fc8211b33dfe108fe53792_79ab6d15.png"
+                alt="AUVYQ Official Logo"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl object-cover object-center border border-cyan-500/40 bg-slate-950 shadow-lg shadow-cyan-500/15 group-hover:shadow-cyan-500/30 transition-all shrink-0"
+              />
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="text-[13px] sm:text-xl font-extrabold tracking-tight text-white font-sans whitespace-nowrap">
-                  AUVYQ <span className="hidden sm:inline text-emerald-400 font-mono text-xs sm:text-sm font-semibold">BOT</span>
+                  AUVYQ <span className="hidden sm:inline text-cyan-400 font-mono text-xs sm:text-sm font-semibold">AI</span>
                 </span>
                 <span className="hidden sm:flex h-2 w-2 relative ml-1 shrink-0">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>

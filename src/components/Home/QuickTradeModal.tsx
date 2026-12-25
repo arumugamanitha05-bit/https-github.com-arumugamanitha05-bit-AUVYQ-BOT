@@ -169,7 +169,7 @@ export const QuickTradeModal: React.FC<QuickTradeModalProps> = ({
                   : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
               }`}
             >
-              {mode === 'LIVE' ? 'REAL LIVE TRADE' : mode === 'DEMO' ? 'DEMO API TRADE' : 'PAPER TRADE'}
+              {mode === 'LIVE' ? 'REAL LIVE TRADE' : 'DEMO API TRADE'}
             </span>
           </div>
           <button

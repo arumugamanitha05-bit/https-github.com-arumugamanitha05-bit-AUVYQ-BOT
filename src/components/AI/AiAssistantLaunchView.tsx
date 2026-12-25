@@ -169,7 +169,7 @@ export const AiAssistantLaunchView: React.FC<AiAssistantLaunchViewProps> = ({
             {typeof futuresBalance === 'number'
               ? isTa
                 ? `Futures இருப்பு · Spot: $${activeBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
-                : `Futures Paper Margin · Spot: $${activeBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                : `Futures Margin · Spot: $${activeBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
               : 'Isolated margin · Multi-TP 1/2/3 & early breakeven shield.'}
           </p>
         </div>

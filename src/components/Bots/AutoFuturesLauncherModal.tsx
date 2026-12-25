@@ -137,9 +137,7 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
     return mode === 'PAPER' ? 300 : Math.min(300, Math.floor(availableBalance / 2));
   });
   const [leverage, setLeverage] = useState<number>(Math.max(1, Math.min(10, pilotConfig?.leverage || 3)));
-  const [marginType, setMarginType] = useState<'ISOLATED' | 'CROSS'>(
-    pilotConfig?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED'
-  );
+  const [marginType, setMarginType] = useState<'ISOLATED'>('ISOLATED');
   const [sidePreference, setSidePreference] = useState<AutoFuturesPilotConfig['sidePreference']>(
     pilotConfig?.sidePreference || 'AUTO'
   );
@@ -209,7 +207,7 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
       }
       if (pilotConfig?.maxConcurrentBots) setDesiredCount(pilotConfig.maxConcurrentBots);
       if (pilotConfig?.leverage) setLeverage(Math.max(1, Math.min(10, pilotConfig.leverage)));
-      setMarginType(pilotConfig?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED');
+      setMarginType('ISOLATED');
       if (pilotConfig?.sidePreference) setSidePreference(pilotConfig.sidePreference);
       void runScan(
         pilotConfig?.sidePreference || sidePreference,
@@ -424,34 +422,8 @@ export const AutoFuturesLauncherModal: React.FC<AutoFuturesLauncherModalProps> =
               </div>
               <div>
                 <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Margin Mode</label>
-                <div className="grid grid-cols-2 gap-1">
-                  {(['ISOLATED', 'CROSS'] as const).map((mType) => (
-                    <button
-                      key={mType}
-                      type="button"
-                      onClick={() => {
-                        setMarginType(mType);
-                        onSavePilotConfig({
-                          enabled: pilotEnabled,
-                          maxConcurrentBots: desiredCount,
-                          capitalPerBot: safeCapital,
-                          leverage: safeLeverage,
-                          marginType: mType,
-                          sidePreference,
-                          userSetLeverage: true,
-                        });
-                      }}
-                      className={`py-1.5 rounded-lg text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
-                        marginType === mType
-                          ? mType === 'CROSS'
-                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
-                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
-                      }`}
-                    >
-                      {mType}
-                    </button>
-                  ))}
+                <div className="py-1.5 px-2.5 rounded-lg text-[10px] font-mono font-bold border bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-center">
+                  ISOLATED ONLY
                 </div>
               </div>
             </div>

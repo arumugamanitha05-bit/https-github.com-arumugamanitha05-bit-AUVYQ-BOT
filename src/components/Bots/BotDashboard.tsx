@@ -247,7 +247,9 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
   const [focusedLiquidityBotId, setFocusedLiquidityBotId] = useState<string | null>(null);
   const liquidityMonitorRef = React.useRef<HTMLDivElement | null>(null);
 
-  const safeBots = Array.isArray(bots) ? bots.filter(Boolean) : [];
+  const safeBots = Array.isArray(bots)
+    ? bots.filter((b) => Boolean(b) && (b.mode || 'DEMO') !== 'PAPER')
+    : [];
   const safeOrders = Array.isArray(orders) ? orders.filter(Boolean) : [];
   const safeTickers = Array.isArray(tickers) ? tickers.filter(Boolean) : [];
   const safePaperBalance = Number.isFinite(Number(paperBalance)) ? Number(paperBalance) : 0;
@@ -316,7 +318,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
   }, [maintenanceOnly, activeSubTab]);
 
   const modeScopedBots = modeScope === 'CURRENT'
-    ? safeBots.filter((b) => (b.mode || 'PAPER') === mode)
+    ? safeBots.filter((b) => (b.mode || 'DEMO') === mode)
     : safeBots;
 
   const normalizedBotSearch = botSearch.trim().toLowerCase();
@@ -474,46 +476,11 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                 : 'Bot Maintenance'
               : t('botDashboardTitle', language)}
           </h1>
-          {mode === 'PAPER' && !maintenanceOnly && (safeSpotInvested !== undefined || safeFuturesInitial !== undefined) && (
-            <div className="mt-1.5 text-[11px] font-mono text-slate-400 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums">
-              {safeSpotInvested !== undefined && (
-                <span>
-                  Spot Inv <strong className="text-slate-200">${safeSpotInvested.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-                  {' → '}Eq <strong className="text-emerald-300">${safeSpotEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-                  {Math.abs(safeSpotUnrealizedPnl) >= 0.01 && (
-                    <span className={safeSpotUnrealizedPnl >= 0 ? ' text-emerald-400' : ' text-red-400'}>
-                      {' '}({safeSpotUnrealizedPnl >= 0 ? '+' : '-'}${Math.abs(safeSpotUnrealizedPnl).toFixed(2)} uPnL)
-                    </span>
-                  )}
-                </span>
-              )}
-              {safeFuturesInitial !== undefined && (
-                <span>
-                  · Futures Inv <strong className="text-slate-200">${safeFuturesInitial.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-                  {' → '}Eq <strong className="text-amber-300">${safeFuturesEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-                  <span className="text-slate-500"> (Avail + Locked{Math.abs(safeFuturesUnrealizedPnl) >= 0.01 ? ' + uPnL' : ''})</span>
-                </span>
-              )}
-            </div>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-          {/* Mode Selector in Bot Dashboard: Paper Trade, Demo Trade, Live (Real Trade) */}
-          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setMode && setMode('PAPER')}
-              className={`px-2.5 py-1.5 text-[11px] sm:text-xs font-mono font-bold rounded transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                mode === 'PAPER'
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-sm'
-                  : 'text-slate-400 hover:text-white border border-transparent'
-              }`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${mode === 'PAPER' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-              <span>Paper</span>
-            </button>
-
+          {/* Mode Selector in Bot Dashboard: Demo Trade & Live (Real Trade) */}
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setMode && setMode('DEMO')}
@@ -541,167 +508,21 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
             </button>
           </div>
 
-          {isEditingBal && mode === 'PAPER' && onUpdateSimulatedBalance ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const parsed = Number(balInput);
-                if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100000000) {
-                  onUpdateSimulatedBalance('PAPER', parsed);
-                  setIsEditingBal(false);
-                }
-              }}
-              className="flex items-center gap-1.5 px-2 py-1 bg-slate-950 border border-emerald-500/40 rounded-lg text-[11px] font-mono"
-            >
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="100000000"
-                value={balInput}
-                onChange={(e) => setBalInput(e.target.value)}
-                className="w-24 px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-white font-bold focus:outline-none"
-                autoFocus
-              />
-              <button
-                type="submit"
-                className="p-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded cursor-pointer"
-                title="Save Balance"
-              >
-                <Check className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsEditingBal(false)}
-                className="p-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded cursor-pointer"
-                title="Cancel"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </form>
-          ) : (
-            <div className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-[11px] font-mono flex items-center gap-1.5">
-              <span className="text-slate-500">
-                {mode === 'LIVE' ? 'Live Avail:' : mode === 'DEMO' ? 'Demo Avail:' : 'Paper Avail:'}
+          <div className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-[11px] font-mono flex items-center gap-1.5">
+            <span className="text-slate-500">
+              {mode === 'LIVE' ? 'Live Avail:' : 'Demo Avail:'}
+            </span>
+            <span className={`font-bold ${mode === 'LIVE' ? 'text-amber-400' : 'text-purple-300'}`}>
+              ${(mode === 'LIVE' ? safeLiveBalance : safeDemoBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+            {safeSpotInTrade > 0.01 && (
+              <span className="text-[10px] sm:inline-flex items-center gap-1.5 text-cyan-300/90">
+                <span>
+                  · In Trade ${safeSpotInTrade.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
               </span>
-              <span className={`font-bold ${mode === 'LIVE' ? 'text-amber-400' : mode === 'DEMO' ? 'text-purple-300' : 'text-emerald-400'}`}>
-                ${(mode === 'LIVE' ? safeLiveBalance : mode === 'DEMO' ? safeDemoBalance : safePaperBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
-              {safeSpotInTrade > 0.01 && (
-                <span className={`text-[10px] sm:inline-flex items-center gap-1.5 ${mode === 'PAPER' && runningSpotBotsCount === 0 ? 'text-amber-300' : 'text-cyan-300/90'}`}>
-                  <span>
-                    · {mode === 'PAPER' && runningSpotBotsCount === 0
-                      ? (language === 'ta' ? 'கையில் உள்ள Coins/Res' : 'Idle Holdings')
-                      : 'In Trade'} ${safeSpotInTrade.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                  {mode === 'PAPER' && runningSpotBotsCount === 0 && onReleaseIdleSpotToUsdt && (
-                    <button
-                      type="button"
-                      onClick={onReleaseIdleSpotToUsdt}
-                      className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 font-bold text-[10px] transition-colors cursor-pointer"
-                      title={language === 'ta' ? 'இயங்காத Spot Coins/Reserved பணத்தை Spot Avail USDT-க்கு மாற்றவும்' : 'Convert idle Spot holdings & orphaned reservations back to Available USDT'}
-                    >
-                      {language === 'ta' ? 'USDT-க்கு மாற்று' : 'Release to USDT'}
-                    </button>
-                  )}
-                </span>
-              )}
-              {safeTotalEquity !== undefined && safeTotalEquity > 0 && (
-                <span className="text-[10px] text-slate-300 hidden sm:inline">
-                  · Paper Eq ${safeTotalEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              )}
-              {mode === 'PAPER' && onUpdateSimulatedBalance && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBalInput(String(Number(safePaperBalance.toFixed(2))));
-                    setIsEditingBal(true);
-                  }}
-                  className="p-0.5 text-slate-400 hover:text-emerald-300 transition-colors cursor-pointer"
-                  title="Edit Paper Balance"
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {mode === 'PAPER' && (
-            isEditingFutBal && onUpdateFuturesPaperBalance ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const parsed = Number(futBalInput);
-                  if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 100000000) {
-                    onUpdateFuturesPaperBalance(parsed);
-                    setIsEditingFutBal(false);
-                  }
-                }}
-                className="flex items-center gap-1.5 px-2 py-1 bg-slate-950 border border-amber-500/40 rounded-lg text-[11px] font-mono"
-              >
-                <span className="text-amber-300 text-[10px]">Fut:</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="100000000"
-                  value={futBalInput}
-                  onChange={(e) => setFutBalInput(e.target.value)}
-                  className="w-20 px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-white font-bold focus:outline-none"
-                  autoFocus
-                />
-                <button
-                  type="submit"
-                  className="p-1 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded cursor-pointer"
-                  title="Save Futures Margin"
-                >
-                  <Check className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsEditingFutBal(false)}
-                  className="p-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded cursor-pointer"
-                  title="Cancel"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </form>
-            ) : (
-              <div className="px-2.5 py-1.5 bg-slate-950 border border-amber-500/30 rounded-lg text-[11px] font-mono flex items-center gap-1.5">
-                <span className="text-amber-400/80">Futures Margin:</span>
-                <span className="font-bold text-amber-300">
-                  ${safeFuturesPaperBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-                {safeFuturesLockedMargin > 0.01 && (
-                  <span className="text-[10px] text-amber-200/80">
-                    · Locked ${safeFuturesLockedMargin.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                )}
-                {Math.abs(safeFuturesUnrealizedPnl) >= 0.01 && (
-                  <span className={`text-[10px] font-bold ${safeFuturesUnrealizedPnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                    ({safeFuturesUnrealizedPnl >= 0 ? '+' : '-'}${Math.abs(safeFuturesUnrealizedPnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
-                  </span>
-                )}
-                <span className="text-[10px] text-slate-300 hidden md:inline">
-                  · Fut Eq ${safeFuturesEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-                {onUpdateFuturesPaperBalance && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFutBalInput(String(Number(safeFuturesPaperBalance.toFixed(2))));
-                      setIsEditingFutBal(true);
-                    }}
-                    className="p-0.5 text-slate-400 hover:text-amber-300 transition-colors cursor-pointer"
-                    title="Edit Isolated Futures Paper Margin"
-                  >
-                    <Pencil className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            )
-          )}
+            )}
+          </div>
 
           {/* Subtab Segmented Switch (hidden in Bot Maintenance view) */}
           {!maintenanceOnly && (
@@ -1248,8 +1069,8 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] sm:text-xs font-bold text-white uppercase tracking-wider">
                       {language === 'ta'
-                        ? 'Auto Spot Paper Bot & Uptrend தேர்வு'
-                        : 'Auto Spot Paper Bot & Uptrend Pilot'}
+                        ? `Auto Spot Bot (${mode}) & Uptrend தேர்வு`
+                        : `Auto Spot Pilot (${mode}) & Uptrend Scanner`}
                     </span>
                     <span className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-bold border ${
                       autoSpotPilotEnabled
@@ -1257,8 +1078,8 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                         : 'bg-slate-800 text-slate-400 border-slate-700'
                     }`}>
                       {autoSpotPilotEnabled
-                        ? `ON · SPOT PAPER (MAX ${autoSpotMaxBots} AUTO BOTS)`
-                        : 'OFF (MANUAL SPOT PAPER)'}
+                        ? `ON · SPOT ${mode} (MAX ${autoSpotMaxBots} AUTO BOTS)`
+                        : `OFF (MANUAL SPOT ${mode})`}
                     </span>
                     {autoScanStats && autoScanStats.scannedPairs > 0 && (
                       <span className="px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
@@ -1268,8 +1089,8 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                   </div>
                   <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">
                     {language === 'ta'
-                      ? 'Binance Spot 3,700+ coins-ஐ தானாக scan செய்து confirmed uptrend pairs-ல் Paper Spot Bots உருவாக்கி Trade செய்யும்.'
-                      : 'Automatically scans 3,700+ Binance Spot USDT coins, picks confirmed uptrends, and runs Paper Trading Spot bots automatically.'}
+                      ? `Binance Spot 3,700+ coins-ஐ தானாக scan செய்து confirmed uptrend pairs-ல் ${mode} Spot Bots உருவாக்கி Trade செய்யும்.`
+                      : `Automatically scans 3,700+ Binance Spot USDT coins, picks confirmed uptrends, and runs ${mode} Spot bots automatically.`}
                   </p>
                 </div>
               </div>
@@ -1331,13 +1152,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] sm:text-xs font-bold text-white uppercase tracking-wider">
-                      {language === 'ta'
-                        ? mode === 'PAPER'
-                          ? 'Auto Futures Paper Pilot (Isolated Virtual USDT)'
-                          : `Auto Futures Pilot (${mode} Isolated Margin)`
-                        : mode === 'PAPER'
-                        ? 'Auto Futures Paper Pilot (Isolated Virtual USDT)'
-                        : `Auto Futures Pilot (${mode} Isolated Margin)`}
+                      {`Auto Futures Pilot (${mode} Isolated Margin)`}
                     </span>
                     <span className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-mono font-bold border ${
                       (mode === 'DEMO' && !connectedDemoExchangeName) || (mode === 'LIVE' && !connectedExchangeName)
@@ -1362,11 +1177,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                   </div>
                   <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">
                     {language === 'ta'
-                      ? mode === 'PAPER'
-                        ? 'PAPER mode-ல் தனி Futures Virtual Wallet ($5,000), Isolated Margin (2x–10x), Stop-Loss & Liquidation Guard உடன் இயக்கப்படும்.'
-                        : `${mode} mode-ல் இணைக்கப்பட்ட Exchange Futures கணக்கில் Isolated Margin (2x–10x) & Mandatory Stop-Loss உடன் தானியங்கி Futures வர்த்தகம் இயக்கப்படும்.`
-                      : mode === 'PAPER'
-                      ? 'Runs in isolated PAPER mode using Virtual Margin ($5,000), 2x–10x Isolated Margin, Mandatory Stop-Loss & Liquidation Guard.'
+                      ? `${mode} mode-ல் இணைக்கப்பட்ட Exchange Futures கணக்கில் Isolated Margin (2x–10x) & Mandatory Stop-Loss உடன் தானியங்கி Futures வர்த்தகம் இயக்கப்படும்.`
                       : `Scans live Binance USD-M perpetuals and launches signed ${mode} Isolated Futures bots (2x–10x) on your connected exchange.`}
                   </p>
                 </div>
@@ -1397,7 +1208,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                     className="px-2.5 sm:px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 text-xs font-mono font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1"
                   >
                     <Zap className="w-3.5 h-3.5 text-amber-300" />
-                    <span>{language === 'ta' ? 'Futures Scan & Trade' : mode === 'PAPER' ? 'Scan & Paper Trade' : `Scan & ${mode} Trade`}</span>
+                    <span>{language === 'ta' ? 'Futures Scan & Trade' : `Scan & ${mode} Trade`}</span>
                   </button>
                 )}
                 {onOpenAutoFuturesLauncher && (
@@ -1493,7 +1304,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                       : 'text-slate-400 hover:text-white border border-transparent'
                   }`}
                 >
-                  {mode} Only ({scopeFilteredBots.filter((b) => (b.mode || 'PAPER') === mode).length})
+                  {mode} Only ({scopeFilteredBots.filter((b) => (b.mode || 'DEMO') === mode).length})
                 </button>
                 <button
                   type="button"
@@ -1770,13 +1581,11 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                       <span className="text-[11px] font-mono font-bold text-cyan-400">{b.strategy}</span>
                       <span className="text-slate-600">·</span>
                       <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded font-bold ${
-                        (b.mode || 'PAPER') === 'LIVE'
+                        (b.mode || 'DEMO') === 'LIVE'
                           ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                          : (b.mode || 'PAPER') === 'DEMO'
-                          ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                          : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                          : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
                       }`}>
-                        {b.mode || 'PAPER'} ENV
+                        {b.mode || 'DEMO'} ENV
                       </span>
                       {hasOpenPosition && (
                         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
@@ -1785,7 +1594,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
                       )}
                       {(botId.startsWith('bot_autofut_') || (b.strategy === 'FUTURES_GRID' && botName.startsWith('Auto '))) ? (
                         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                          PAPER FUTURES · {botConfig.leverage || 3}x ISOLATED
+                          {b.mode || 'DEMO'} FUTURES · {botConfig.leverage || 3}x ISOLATED
                         </span>
                       ) : b.strategy === 'FUTURES_GRID' ? (
                         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
@@ -2388,7 +2197,7 @@ export const BotDashboard: React.FC<BotDashboardProps> = ({
           bots={safeBots}
           tickers={safeTickers}
           mode={mode}
-          paperBalance={mode === 'LIVE' ? safeLiveBalance : mode === 'DEMO' ? safeDemoBalance : safePaperBalance}
+          paperBalance={mode === 'LIVE' ? safeLiveBalance : safeDemoBalance}
           futuresPaperBalance={safeFuturesPaperBalance}
           connectedExchangeName={connectedExchangeName}
           connectedDemoExchangeName={connectedDemoExchangeName}

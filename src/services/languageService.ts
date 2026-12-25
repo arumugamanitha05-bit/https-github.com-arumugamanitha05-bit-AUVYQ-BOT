@@ -5,7 +5,6 @@ export const translations = {
     // Navigation
     home: 'Home',
     bots: 'Bots',
-    education: 'Learn',
     demoApi: 'Demo API',
     history: 'History',
     profile: 'Profile',
@@ -136,7 +135,6 @@ export const translations = {
     // Navigation
     home: 'முகப்பு',
     bots: 'பாட் டிரேடிங்',
-    education: 'கல்வி',
     demoApi: 'டெமோ API',
     history: 'வரலாறு',
     profile: 'சுயவிவரம்',
@@ -267,7 +265,6 @@ export const translations = {
     // Navigation
     home: 'මුල් පිටුව',
     bots: 'බොට් ට්‍රේඩින්',
-    education: 'ඉගෙනුම',
     demoApi: 'ඩෙමෝ API',
     history: 'වාර්තා / ඉතිහාසය',
     profile: 'පැතිකඩ',

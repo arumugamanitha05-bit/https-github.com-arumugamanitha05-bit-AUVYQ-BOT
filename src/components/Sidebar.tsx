@@ -4,11 +4,7 @@ import {
   Wallet,
   Flame,
   Coins,
-  LineChart,
-  Zap,
-  Target,
   Sparkles,
-  GraduationCap,
   Settings,
   LifeBuoy,
   TrendingUp,
@@ -17,16 +13,13 @@ import {
   ChevronLeft,
   X,
   History,
-  FileCode2,
   FlaskConical,
   Radio,
   LayoutGrid,
   MessageSquare,
   ShieldCheck,
   Tag,
-  Trophy,
   Bot,
-  Radar,
   LogOut,
 } from 'lucide-react';
 import { BotSubMode, SidebarSectionId } from '../types/navigation';
@@ -44,11 +37,7 @@ interface SidebarProps {
   language?: Language;
   runningFuturesCount?: number;
   runningSpotCount?: number;
-  openMt5Count?: number;
-  openQuotexCount?: number;
-  openPocketCount?: number;
   netProfitUsd?: number;
-  activeTournamentsCount?: number;
   isSuperAdmin?: boolean;
   totalUsersCount?: number;
   pendingUsersCount?: number;
@@ -57,10 +46,7 @@ interface SidebarProps {
 }
 
 interface BotGroupMeta {
-  id: Extract<
-    SidebarSectionId,
-    'crypto-futures' | 'crypto-spot' | 'mt5' | 'quotex' | 'pocket-option'
-  >;
+  id: Extract<SidebarSectionId, 'crypto-futures' | 'crypto-spot'>;
   label: Record<Language, string>;
   icon: React.ComponentType<{ className?: string }>;
   accentClass: string;
@@ -72,7 +58,6 @@ const SUB_MODE_ITEMS: {
   label: Record<Language, string>;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'PAPER', label: { en: 'Paper', ta: 'Paper (பயிற்சி)', si: 'Paper' }, icon: FileCode2 },
   { id: 'DEMO', label: { en: 'Demo', ta: 'Demo (டெமோ)', si: 'Demo' }, icon: FlaskConical },
   { id: 'LIVE', label: { en: 'Live', ta: 'Live (நேரடி)', si: 'Live' }, icon: Radio },
   { id: 'HISTORY', label: { en: 'History', ta: 'History (வரலாறு)', si: 'History' }, icon: History },
@@ -89,11 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   language = 'en',
   runningFuturesCount = 0,
   runningSpotCount = 0,
-  openMt5Count = 0,
-  openQuotexCount = 0,
-  openPocketCount = 0,
   netProfitUsd = 0,
-  activeTournamentsCount = 0,
   isSuperAdmin = false,
   totalUsersCount = 0,
   pendingUsersCount = 0,
@@ -103,19 +84,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     'crypto-futures': true,
     'crypto-spot': true,
-    mt5: false,
-    quotex: false,
-    'pocket-option': false,
   });
 
   useEffect(() => {
-    if (
-      activeSection === 'crypto-futures' ||
-      activeSection === 'crypto-spot' ||
-      activeSection === 'mt5' ||
-      activeSection === 'quotex' ||
-      activeSection === 'pocket-option'
-    ) {
+    if (activeSection === 'crypto-futures' || activeSection === 'crypto-spot') {
       setExpandedGroups((prev) => ({ ...prev, [activeSection]: true }));
     }
   }, [activeSection]);
@@ -143,45 +115,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       accentClass: 'text-emerald-400',
       activeCount: runningSpotCount,
     },
-    {
-      id: 'mt5',
-      label: {
-        en: 'MT5 Bot',
-        ta: 'MT5 Bot',
-        si: 'MT5 Bot',
-      },
-      icon: LineChart,
-      accentClass: 'text-sky-400',
-      activeCount: openMt5Count,
-    },
-    {
-      id: 'quotex',
-      label: {
-        en: 'Quotex Binary Bot',
-        ta: 'Quotex Binary Bot',
-        si: 'Quotex Binary Bot',
-      },
-      icon: Zap,
-      accentClass: 'text-cyan-400',
-      activeCount: openQuotexCount,
-    },
-    {
-      id: 'pocket-option',
-      label: {
-        en: 'Pocket Option Bot',
-        ta: 'Pocket Option Bot',
-        si: 'Pocket Option Bot',
-      },
-      icon: Target,
-      accentClass: 'text-violet-400',
-      activeCount: openPocketCount,
-    },
   ];
 
   const primaryLinks: {
     id: Extract<
       SidebarSectionId,
-      'dashboard' | 'wallet' | 'profit' | 'tournaments' | 'strategy-effectiveness' | 'bot-maintenance' | 'coin-scanner-bot'
+      'dashboard' | 'wallet' | 'profit' | 'strategy-effectiveness' | 'bot-maintenance'
     >;
     label: Record<Language, string>;
     icon: React.ComponentType<{ className?: string }>;
@@ -194,14 +133,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: { en: 'Dashboard', ta: 'Dashboard (முகப்பு)', si: 'Dashboard' },
       icon: LayoutDashboard,
       accentClass: 'text-emerald-400',
-    },
-    {
-      id: 'coin-scanner-bot',
-      label: { en: 'Coin Scanner Bot', ta: 'Coin Scanner (தனி பாட்)', si: 'Coin Scanner Bot' },
-      icon: Radar,
-      accentClass: 'text-cyan-400',
-      rightText: 'SINGLE',
-      isNeutralBadge: true,
     },
     {
       id: 'bot-maintenance',
@@ -223,18 +154,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       rightText: formatSignedUsd(netProfitUsd),
     },
     {
-      id: 'tournaments',
-      label: {
-        en: 'Tournaments',
-        ta: 'Tournaments (போட்டிகள்)',
-        si: 'Tournaments',
-      },
-      icon: Trophy,
-      accentClass: 'text-amber-400',
-      rightText: activeTournamentsCount > 0 ? `${activeTournamentsCount} LIVE` : undefined,
-      isNeutralBadge: true,
-    },
-    {
       id: 'strategy-effectiveness',
       label: {
         en: 'Strategy Matrix',
@@ -247,7 +166,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const toolLinks: {
-    id: Extract<SidebarSectionId, 'ai-assistant' | 'learning' | 'settings' | 'help-support' | 'community-feed'>;
+    id: Extract<SidebarSectionId, 'ai-assistant' | 'settings' | 'help-support' | 'community-feed'>;
     label: Record<Language, string>;
     icon: React.ComponentType<{ className?: string }>;
     accentClass: string;
@@ -263,12 +182,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: { en: 'AI Assistant', ta: 'AI Assistant (உதவியாளர்)', si: 'AI Assistant' },
       icon: Sparkles,
       accentClass: 'text-cyan-300',
-    },
-    {
-      id: 'learning',
-      label: { en: 'Learning', ta: 'Learning (கற்றல்)', si: 'Learning' },
-      icon: GraduationCap,
-      accentClass: 'text-sky-400',
     },
     {
       id: 'settings',
@@ -290,7 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const openBotGroup = (groupId: BotGroupMeta['id']) => {
     setExpandedGroups((prev) => ({ ...prev, [groupId]: true }));
-    onNavigate(groupId, activeSection === groupId && activeSubMode !== 'HISTORY' ? activeSubMode : 'PAPER');
+    onNavigate(groupId, activeSection === groupId && activeSubMode !== 'HISTORY' ? activeSubMode : 'DEMO');
     onCloseMobile();
   };
 
@@ -300,12 +213,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="h-14 px-3 flex items-center justify-between border-b border-slate-800/80 shrink-0">
         {!compact ? (
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap truncate">
+            <img
+              src="/assets/aistudio/file_00000000d8fc8211b33dfe108fe53792_79ab6d15.png"
+              alt="AUVYQ"
+              className="w-6 h-6 rounded-md object-cover object-center border border-cyan-500/35 bg-slate-950 shrink-0"
+            />
+            <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-300 whitespace-nowrap truncate">
               {language === 'ta' ? 'வழிசெலுத்தல்' : language === 'si' ? 'මෙනුව' : 'TRADING SUITE'}
             </span>
           </div>
         ) : (
-          <span className="mx-auto text-[10px] font-mono font-bold text-slate-500">NAV</span>
+          <img
+            src="/assets/aistudio/file_00000000d8fc8211b33dfe108fe53792_79ab6d15.png"
+            alt="AUVYQ"
+            className="mx-auto w-7 h-7 rounded-md object-cover object-center border border-cyan-500/35 bg-slate-950 shrink-0"
+          />
         )}
 
         {/* Mobile close button */}
@@ -449,9 +371,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       const SubIcon = sub.icon;
                       const isSubActive = isGroupActive && activeSubMode === sub.id;
                       const subColor =
-                        sub.id === 'PAPER'
-                          ? 'text-emerald-400'
-                          : sub.id === 'DEMO'
+                        sub.id === 'DEMO'
                           ? 'text-violet-400'
                           : sub.id === 'LIVE'
                           ? 'text-amber-400'
@@ -487,7 +407,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </div>
 
-        {/* Assistant, Academy & Support */}
+        {/* Assistant & Support */}
         <div className="space-y-1">
           {!compact && (
             <div className="px-2 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
@@ -569,7 +489,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             <button
               type="button"
-              title={language === 'ta' ? 'Referral & Bot Offer திருத்தம்' : 'Referral & Offer Edit'}
+              title={language === 'ta' ? 'Bot Payment Offer திருத்தம்' : 'Bot Payment Offer Edit'}
               onClick={() => {
                 onNavigate('super-admin-offers');
                 onCloseMobile();
@@ -587,7 +507,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               />
               {!compact && (
                 <span className="whitespace-nowrap truncate">
-                  {language === 'ta' ? 'Referral & Bot Offers' : 'Referral & Offers Edit'}
+                  {language === 'ta' ? 'Bot Payment Offers' : 'Bot Payment Offers'}
                 </span>
               )}
             </button>

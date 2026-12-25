@@ -5,7 +5,6 @@ import {
   Order,
   StrategyType,
 } from '../types/trading';
-import { ExternalPlatformId, ExternalTradeRecord } from '../types/navigation';
 import { classifyTradeOutcome } from './botExecutionEngine';
 import { escapeCSVValue } from './csvExport';
 import {
@@ -52,7 +51,7 @@ export interface MonthlyBotSummaryRow {
 
 export interface MonthlySignalToSlRow {
   signalId: string;
-  source: 'COIN_SCANNER' | 'FUTURES_BOT' | 'SPOT_BOT' | ExternalPlatformId;
+  source: 'COIN_SCANNER' | 'FUTURES_BOT' | 'SPOT_BOT';
   botOrEngineName: string;
   mode: string;
   marketType: string;
@@ -109,7 +108,7 @@ export interface MonthlyTradeReportRow {
   dateSl: string;
   monthKey: string;
   sourceLabel: string;
-  marketType: 'SPOT' | 'FUTURES' | 'SCANNER' | ExternalPlatformId;
+  marketType: 'SPOT' | 'FUTURES' | 'SCANNER';
   mode: string;
   symbol: string;
   side: string;
@@ -192,7 +191,6 @@ export function listAvailableReportMonths(params: {
   orders?: Order[];
   bots?: BotModel[];
   scannerTrades?: ScannerBotTradeLog[];
-  externalTrades?: ExternalTradeRecord[];
   now?: Date;
 }): string[] {
   const keys = new Set<string>();
@@ -210,10 +208,6 @@ export function listAvailableReportMonths(params: {
   }
   for (const tr of params.scannerTrades || []) {
     const mk = getColomboMonthKey(tr.timestamp);
-    if (mk) keys.add(mk);
-  }
-  for (const ext of params.externalTrades || []) {
-    const mk = getColomboMonthKey(ext.closedAt || ext.openedAt);
     if (mk) keys.add(mk);
   }
 
@@ -341,7 +335,6 @@ export function buildMonthlyClearReport(params: {
   orders: Order[];
   tickers?: CryptoTicker[];
   scannerState?: ScannerSingleBotState | null;
-  externalTrades?: ExternalTradeRecord[];
   now?: Date;
 }): MonthlyClearReport {
   const now = params.now ?? new Date();
@@ -353,7 +346,6 @@ export function buildMonthlyClearReport(params: {
   const orders = params.orders || [];
   const tickers = params.tickers || [];
   const scannerState = params.scannerState || null;
-  const externalTrades = params.externalTrades || [];
 
   const botsById = new Map<string, BotModel>(bots.map((b) => [b.id, b]));
   const priceBySymbol = new Map<string, number>();
@@ -999,52 +991,6 @@ export function buildMonthlyClearReport(params: {
     }
   }
 
-  // C) External Platform Signals / Trades (MT5, Quotex, Pocket Option)
-  const monthExternalTrades = externalTrades.filter((ext) => {
-    const mk = getColomboMonthKey(ext.closedAt || ext.openedAt);
-    return mk === monthKey && matchesModeFilter(ext.mode, modeFilter);
-  });
-
-  for (const ext of monthExternalTrades) {
-    const entrySl = formatColomboDateTime(ext.openedAt, { includeOffset: true });
-    const exitSl = ext.closedAt ? formatColomboDateTime(ext.closedAt, { includeOffset: true }) : '';
-    const isOpen = ext.status === 'OPEN';
-    const isWin = ext.outcome === 'WIN' || (!isOpen && ext.pnl >= 0);
-
-    signalToSlRows.push({
-      signalId: ext.id,
-      source: ext.platform,
-      botOrEngineName: `${ext.platform} Signal`,
-      mode: ext.mode,
-      marketType: ext.platform,
-      symbol: ext.pair,
-      side: ext.direction,
-      leverage: ext.leverage || 1,
-      signalTimeIso: toUtcIso(ext.openedAt) || ext.openedAt,
-      signalTimeSl: entrySl,
-      scanScore: null,
-      entryPrice: ext.entryPrice,
-      tp1Price: ext.takeProfit ?? null,
-      tp1Hit: !isOpen && isWin,
-      tp1TimeSl: !isOpen && isWin ? exitSl : '',
-      tp2Price: null,
-      tp2Hit: false,
-      tp2TimeSl: '',
-      tp3Price: null,
-      tp3Hit: false,
-      tp3TimeSl: '',
-      slPrice: ext.stopLoss ?? null,
-      slStage: isOpen ? 'ACTIVE' : isWin ? 'COMPLETED_TP' : 'STOP_LOSS_HIT',
-      finalExitPrice: ext.exitPrice ?? null,
-      finalExitTimeSl: exitSl,
-      finalStatus: isOpen ? 'RUNNING' : isWin ? 'WIN_SETTLED' : 'LOSS_SETTLED',
-      outcome: isOpen ? 'OPEN' : isWin ? 'WIN' : 'LOSS',
-      feesUsd: 0,
-      netPnlUsd: round2(Number(ext.pnl || 0)),
-      signalReason: ext.strategyTag || ext.notes || `${ext.platform} Trade`,
-    });
-  }
-
   // Sort Signal-to-SL newest first
   signalToSlRows.sort(
     (a, b) =>
@@ -1131,37 +1077,6 @@ export function buildMonthlyClearReport(params: {
       outcome: tr.outcome || (tr.stage === 'ENTRY' ? 'ENTRY' : '-'),
       status: 'FILLED',
       reason: tr.reason,
-    });
-  }
-
-  for (const ext of monthExternalTrades) {
-    const tsIso = toUtcIso(ext.closedAt || ext.openedAt) || ext.openedAt;
-    const isWin = ext.outcome === 'WIN' || (ext.status === 'SETTLED' && ext.pnl >= 0);
-    tradeRows.push({
-      tradeId: ext.id,
-      timestampIso: tsIso,
-      dateSl: formatColomboDateTime(tsIso, { includeOffset: true }),
-      monthKey,
-      sourceLabel: `${ext.platform} Engine`,
-      marketType: ext.platform,
-      mode: ext.mode,
-      symbol: ext.pair,
-      side: ext.direction,
-      orderType: ext.platform === 'MT5' ? 'MARKET' : 'BINARY_EXPIRY',
-      exitStage: ext.status === 'OPEN' ? 'OPEN' : isWin ? 'TAKE_PROFIT' : 'STOP_LOSS',
-      entryTimeSl: formatColomboDateTime(ext.openedAt, { includeOffset: true }),
-      exitTimeSl: ext.closedAt ? formatColomboDateTime(ext.closedAt, { includeOffset: true }) : '',
-      entryPrice: ext.entryPrice,
-      price: ext.exitPrice ?? ext.entryPrice,
-      tpReference: ext.takeProfit ? `TP $${ext.takeProfit}` : ext.payoutPercent ? `${ext.payoutPercent}% Payout` : '-',
-      slReference: ext.stopLoss ? `SL $${ext.stopLoss}` : '-',
-      quantity: ext.lotSize ?? 1,
-      notionalUsd: round2(Number(ext.amount || 0)),
-      feeUsd: 0,
-      pnlUsd: round2(Number(ext.pnl || 0)),
-      outcome: ext.status === 'OPEN' ? 'OPEN' : ext.outcome || (isWin ? 'WIN' : 'LOSS'),
-      status: ext.status,
-      reason: ext.strategyTag || ext.notes || `${ext.platform} Execution`,
     });
   }
 

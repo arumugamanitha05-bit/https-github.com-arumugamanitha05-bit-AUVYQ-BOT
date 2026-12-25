@@ -13,6 +13,7 @@ import {
   reconcileFuturesPaperPortfolio,
   repairBotsRiskRewardList,
 } from './futuresPaperEngine';
+import { resolveRealExchangeFuturesMargin } from './exchangeExecutionService';
 import { BotModel, CryptoTicker, Order, RealMarketAnalysisResult } from '../types/trading';
 
 function makeFuturesBot(overrides: Partial<BotModel> = {}): BotModel {
@@ -2108,6 +2109,67 @@ test('Audit #7: Cross Margin widens liquidation threshold with shared wallet col
   assert.equal(crashRes.executedOrders[0].outcome, 'LOSS');
   assert.ok(crashRes.pnlChange < -300, `Cross loss (${crashRes.pnlChange}) exceeds initial $300 position margin`);
   assert.ok(crashRes.updatedFuturesMargin < 1200, `Shared wallet must absorb excess Cross loss, remaining ${crashRes.updatedFuturesMargin}`);
+});
+
+test('resolveRealExchangeFuturesMargin prefers positive wallet balance and falls back to synced Futures USDT', () => {
+  const key = {
+    exchangeId: 'binance' as const,
+    name: 'Demo Key',
+    apiKey: 'a'.repeat(32),
+    apiSecret: 'b'.repeat(32),
+    isConnected: true,
+    isTestnet: true,
+    marketType: 'BOTH' as const,
+    ipWhitelist: [],
+    lastValidated: 'Synced',
+    lastSyncedFuturesUsdt: 4200,
+    lastSyncedSpotUsdt: 1000,
+  };
+  assert.equal(resolveRealExchangeFuturesMargin(key, 1850), 1850);
+  assert.equal(resolveRealExchangeFuturesMargin(key, 0), 4200);
+  assert.equal(resolveRealExchangeFuturesMargin(key, undefined), 4200);
+  assert.equal(resolveRealExchangeFuturesMargin({ ...key, lastSyncedFuturesUsdt: 0 }, 0), 0);
+});
+
+test('DEMO Futures bot emits throttled diagnostic log for insufficient margin and waiting setup', () => {
+  const demoBot = makeFuturesBot({
+    id: 'fut_demo_diag_1',
+    mode: 'DEMO',
+    logs: [],
+  });
+  const weakChart = makeChart(5, 50, true);
+  weakChart.indicators.adx14 = 12;
+
+  const noMarginRes = evaluateFuturesPaperBotTick(demoBot, makeTicker(3000), {
+    availableFuturesMargin: 0,
+    chartAnalysis: weakChart,
+    allowRealExchangeMode: true,
+    now: new Date('2026-12-21T05:00:00Z'),
+  });
+  assert.equal(noMarginRes.executedOrders.length, 0);
+  assert.equal(noMarginRes.updatedBot.logs.length, 1);
+  assert.match(noMarginRes.updatedBot.logs[0].message, /INSUFFICIENT FUTURES MARGIN/);
+  assert.match(noMarginRes.updatedBot.logs[0].message, /DEMO Futures USDT/);
+
+  // Same minute should be throttled
+  const throttledRes = evaluateFuturesPaperBotTick(noMarginRes.updatedBot, makeTicker(3001), {
+    availableFuturesMargin: 0,
+    chartAnalysis: weakChart,
+    allowRealExchangeMode: true,
+    now: new Date('2026-12-21T05:02:00Z'),
+  });
+  assert.equal(throttledRes.updatedBot.logs.length, 1);
+
+  // With valid margin but choppy market, logs WAITING FOR SETUP after interval
+  const waitRes = evaluateFuturesPaperBotTick(noMarginRes.updatedBot, makeTicker(3002), {
+    availableFuturesMargin: 2000,
+    chartAnalysis: weakChart,
+    allowRealExchangeMode: true,
+    now: new Date('2026-12-21T05:20:00Z'),
+  });
+  assert.equal(waitRes.executedOrders.length, 0);
+  assert.match(waitRes.updatedBot.logs[0].message, /WAITING FOR SETUP/);
+  assert.match(waitRes.updatedBot.logs[0].message, /ADX 12/);
 });
 
 

@@ -79,7 +79,7 @@ interface MarketOverviewProps {
   onOpenAutoSpotLauncher?: () => void;
   onOpenAutoFuturesLauncher?: () => void;
   onOpenCopilot: () => void;
-  onSelectTab: (tab: 'home' | 'bots' | 'education' | 'demo-api' | 'history' | 'settings') => void;
+  onSelectTab: (tab: 'home' | 'bots' | 'demo-api' | 'history' | 'settings') => void;
   onOpenAddPair?: () => void;
   onEnsureTicker?: (ticker: CryptoTicker) => void;
   onRemovePair?: (symbol: string) => void;
@@ -235,23 +235,7 @@ export const MarketOverview: React.FC<MarketOverviewProps> = ({
               Trading Mode:
             </span>
 
-            <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-xl w-full sm:w-auto">
-              {/* 1. Paper Trade */}
-              <button
-                type="button"
-                onClick={() => setMode && setMode('PAPER')}
-                className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-mono font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                  mode === 'PAPER'
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-sm'
-                    : 'text-slate-400 hover:text-white border border-transparent'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full shrink-0 ${mode === 'PAPER' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-                <span>Paper</span>
-                <span className="hidden md:inline text-[9px] px-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/80">
-                  Simulated
-                </span>
-              </button>
+            <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-xl w-full sm:w-auto">
 
               {/* 2. Demo Trade */}
               <button
@@ -299,64 +283,15 @@ export const MarketOverview: React.FC<MarketOverviewProps> = ({
               }`} />
               <div className="flex flex-col sm:flex-row sm:items-center sm:gap-1.5 leading-tight">
                 <span className="text-[10px] text-slate-500 uppercase">
-                  {mode === 'LIVE' ? 'Real Live' : mode === 'DEMO' ? 'Demo API' : 'Spot Avail'}:
+                  {mode === 'LIVE' ? 'Real Live' : 'Demo API'}:
                 </span>
                 <span className={`font-bold tabular-nums ${
-                  mode === 'LIVE' ? 'text-amber-400' : mode === 'DEMO' ? 'text-purple-300' : 'text-emerald-400'
+                  mode === 'LIVE' ? 'text-amber-400' : 'text-purple-300'
                 }`}>
-                  ${(mode === 'LIVE' ? liveBalance : mode === 'DEMO' ? demoBalance : paperBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
+                  ${(mode === 'LIVE' ? liveBalance : demoBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
                 </span>
-                {mode === 'PAPER' && (spotMarketValue + reservedBalance) > 0.01 && (
-                  <span className={`text-[10px] tabular-nums flex items-center gap-1.5 ${runningSpotBotsCount === 0 ? 'text-amber-300' : 'text-cyan-300/90'}`}>
-                    <span>
-                      · {runningSpotBotsCount === 0
-                        ? (language === 'ta' ? 'கையில் உள்ள Coins/Res' : 'Idle Holdings')
-                        : 'In Trade'} ${(spotMarketValue + reservedBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                    {runningSpotBotsCount === 0 && onReleaseIdleSpotToUsdt && (
-                      <button
-                        type="button"
-                        onClick={onReleaseIdleSpotToUsdt}
-                        className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 font-bold text-[10px] transition-colors cursor-pointer"
-                        title={language === 'ta' ? 'இயங்காத Spot Coins/Reserved பணத்தை Spot Avail USDT-க்கு மாற்றவும்' : 'Convert idle Spot holdings & orphaned reservations back to Available USDT'}
-                      >
-                        {language === 'ta' ? 'USDT-க்கு மாற்று' : 'Release to USDT'}
-                      </button>
-                    )}
-                  </span>
-                )}
               </div>
-              {mode === 'PAPER' && onUpdateSimulatedBalance && (
-                <button
-                  type="button"
-                  onClick={() => (isEditingBalance ? setIsEditingBalance(false) : openBalanceEditor())}
-                  className="ml-1 p-1 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/80 transition-colors cursor-pointer"
-                  title="Change Paper Spot Balance"
-                  aria-label="Change Paper Spot Balance"
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
-              )}
             </div>
-
-            {mode === 'PAPER' && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-950 border border-amber-500/30 rounded-xl text-xs font-mono leading-tight">
-                <span className="text-[10px] text-amber-400/80 uppercase">Futures:</span>
-                <span className="font-bold text-amber-300 tabular-nums">
-                  ${futuresPaperBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-                {futuresLockedMargin > 0.01 && (
-                  <span className="text-[10px] text-amber-200/80 tabular-nums">
-                    · Locked ${futuresLockedMargin.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                )}
-                {totalEquity !== undefined && totalEquity > 0 && (
-                  <span className="text-[10px] text-slate-300 tabular-nums">
-                    · Paper Eq ${totalEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                )}
-              </div>
-            )}
 
             <button
               type="button"
@@ -401,13 +336,9 @@ export const MarketOverview: React.FC<MarketOverviewProps> = ({
                 ? connectedExchangeName
                   ? `Connected to ${connectedExchangeName} · Real orders & Live Wallet active`
                   : 'No exchange API key connected · Add Mainnet API & Secret Key in Settings to trade live'
-                : mode === 'DEMO'
-                ? connectedDemoExchangeName
-                  ? `Connected to ${connectedDemoExchangeName} · Demo API & Secret verified`
-                  : 'No Demo/Testnet API Key & Secret connected · Add key in Settings to confirm Demo trades & bots'
-                : (spotMarketValue + reservedBalance + futuresLockedMargin) > 0.01 || (spotInvestedCapital !== undefined && futuresInitialBalance !== undefined)
-                ? `${spotInvestedCapital !== undefined && futuresInitialBalance !== undefined ? `Inv: $${(spotInvestedCapital + futuresInitialBalance).toFixed(2)} · ` : ''}Spot Avail: $${paperBalance.toFixed(2)} + In-Trade: $${(spotMarketValue + reservedBalance).toFixed(2)} · Fut Avail: $${futuresPaperBalance.toFixed(2)} + Locked: $${futuresLockedMargin.toFixed(2)}${Math.abs(futuresUnrealizedPnl + unrealizedPnl) >= 0.01 ? ` · uPnL: ${(futuresUnrealizedPnl + unrealizedPnl) >= 0 ? '+' : '-'}$${Math.abs(futuresUnrealizedPnl + unrealizedPnl).toFixed(2)}` : ''}${totalEquity !== undefined ? ` · Total Paper Eq: $${totalEquity.toFixed(2)}` : ''}`
-                : 'Zero-risk simulated USDT execution at live Binance market prices'}
+                : connectedDemoExchangeName
+                ? `Connected to ${connectedDemoExchangeName} · Demo API & Secret verified`
+                : 'No Demo/Testnet API Key & Secret connected · Add key in Settings to confirm Demo trades & bots'}
             </span>
           </div>
 
@@ -440,70 +371,6 @@ export const MarketOverview: React.FC<MarketOverviewProps> = ({
           )}
         </div>
 
-        {/* Inline Paper Balance Editor */}
-        {isEditingBalance && mode === 'PAPER' && onUpdateSimulatedBalance && (
-          <form
-            onSubmit={submitBalanceEdit}
-            className="p-3 rounded-xl bg-slate-950 border border-emerald-500/40 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs font-mono"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold text-emerald-300 uppercase">
-                Set Paper Balance (USDT):
-              </span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="100000000"
-                value={balanceInput}
-                onChange={(e) => {
-                  setBalanceInput(e.target.value);
-                  setBalanceError(null);
-                }}
-                placeholder="e.g. 10000"
-                className="w-36 px-2.5 py-1.5 bg-slate-900 border border-slate-700 focus:border-emerald-500 rounded-lg text-white font-bold tabular-nums focus:outline-none"
-                autoFocus
-              />
-              <button
-                type="submit"
-                className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>Apply</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditingBalance(false);
-                  setBalanceError(null);
-                }}
-                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Cancel</span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] text-slate-500 uppercase mr-1">Presets:</span>
-              {[1000, 5000, 10000, 25000, 50000, 100000].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => {
-                    onUpdateSimulatedBalance('PAPER', preset);
-                    setIsEditingBalance(false);
-                    setBalanceError(null);
-                  }}
-                  className="px-2 py-1 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-emerald-300 rounded text-[10px] font-bold transition-colors cursor-pointer"
-                >
-                  ${preset >= 1000 ? `${preset / 1000}k` : preset}
-                </button>
-              ))}
-            </div>
-            {balanceError && <div className="text-[11px] text-red-400 w-full">{balanceError}</div>}
-          </form>
-        )}
       </div>
 
       {/* Circuit Breaker Alert Banner when Tripped */}
@@ -686,28 +553,18 @@ export const MarketOverview: React.FC<MarketOverviewProps> = ({
         <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-4 flex flex-col justify-between min-w-0 overflow-hidden">
           <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-400 mb-1">
             <span className="truncate">
-              {mode === 'LIVE' ? 'Live Wallet Balance' : mode === 'DEMO' ? 'Demo API Balance' : t('paperBalance', language)}
+              {mode === 'LIVE' ? 'Live Wallet Balance' : 'Demo API Balance'}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className={`font-mono text-[10px] sm:text-[11px] ${
-                mode === 'LIVE' ? 'text-amber-400' : mode === 'DEMO' ? 'text-purple-400' : 'text-emerald-400'
+                mode === 'LIVE' ? 'text-amber-400' : 'text-purple-400'
               }`}>USDT</span>
-              {mode === 'PAPER' && onUpdateSimulatedBalance && (
-                <button
-                  type="button"
-                  onClick={openBalanceEditor}
-                  className="p-0.5 rounded text-slate-400 hover:text-emerald-300 hover:bg-slate-800 transition-colors cursor-pointer"
-                  title="Edit Paper Balance"
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
-              )}
             </div>
           </div>
           <div className={`text-base sm:text-xl md:text-2xl font-extrabold font-mono tabular-nums truncate ${
-            mode === 'LIVE' ? 'text-amber-300' : mode === 'DEMO' ? 'text-purple-300' : 'text-white'
+            mode === 'LIVE' ? 'text-amber-300' : 'text-purple-300'
           }`}>
-            ${(mode === 'LIVE' ? liveBalance : mode === 'DEMO' ? demoBalance : paperBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            ${(mode === 'LIVE' ? liveBalance : demoBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           {(reservedBalance > 0 || spotMarketValue > 0 || totalEquity !== undefined) && (
             <div className="mt-1 text-[10px] font-mono text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -731,9 +588,7 @@ export const MarketOverview: React.FC<MarketOverviewProps> = ({
             <span className="truncate">
               {mode === 'LIVE'
                 ? connectedExchangeName || 'Real Market API'
-                : mode === 'DEMO'
-                ? connectedDemoExchangeName || 'Demo API Key Required'
-                : t('simulatedBalance', language)}
+                : connectedDemoExchangeName || 'Demo API Key Required'}
             </span>
           </div>
         </div>
@@ -752,9 +607,7 @@ export const MarketOverview: React.FC<MarketOverviewProps> = ({
           <div className="mt-2 text-[10px] sm:text-[11px] text-slate-400 flex items-center gap-1 truncate">
             <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             <span className="truncate">
-              {mode === 'PAPER' && paperInvestedBasis > 0
-                ? `Inv $${paperInvestedBasis.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · ${modeBots.length} Bots`
-                : t('acrossActiveBots', language, { count: modeBots.length })}
+              {t('acrossActiveBots', language, { count: modeBots.length })}
             </span>
           </div>
         </div>

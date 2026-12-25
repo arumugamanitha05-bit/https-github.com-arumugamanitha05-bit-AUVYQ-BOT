@@ -201,7 +201,7 @@ export const GeminiCopilotModal: React.FC<GeminiCopilotModalProps> = ({
   tickers,
   bots = [],
   orders = [],
-  mode = 'PAPER',
+  mode = 'DEMO',
   activeBalance = 0,
   futuresBalance,
   dailyLossProtection,

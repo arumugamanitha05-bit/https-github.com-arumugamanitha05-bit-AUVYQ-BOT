@@ -383,13 +383,55 @@ export function buildLocalStorageBackupSnapshot(
   for (const key of BACKUP_TARGET_KEYS) {
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
-      if (raw && key === KEYS.PROFILE && raw.length > 150_000) {
+      if (raw && key === KEYS.EXCHANGE_KEYS) {
         try {
-          const parsed = JSON.parse(raw) as UserProfile;
-          data[key] = JSON.stringify(compactProfileForStorage(parsed, 50, 200, true));
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const scrubbed = parsed.map((item) => {
+              if (!item || typeof item !== 'object') return item;
+              const k = typeof item.apiKey === 'string' ? item.apiKey.trim() : '';
+              return {
+                ...item,
+                apiKey: k.length > 10 ? `${k.slice(0, 6)}...${k.slice(-4)}` : k ? '••••••' : '',
+                apiSecret: item.apiSecret ? 'REDACTED_IN_BACKUP' : '',
+              };
+            });
+            data[key] = JSON.stringify(scrubbed);
+            continue;
+          }
+        } catch {
+          data[key] = null;
+          continue;
+        }
+      }
+      if (raw && key === KEYS.PROFILE) {
+        try {
+          let parsed = JSON.parse(raw) as UserProfile;
+          if (parsed && typeof parsed === 'object') {
+            parsed = {
+              ...parsed,
+              tradingViewWebhookSecret: undefined,
+              ...(parsed.notifications
+                ? {
+                    notifications: {
+                      ...parsed.notifications,
+                      telegramBotToken: '',
+                      telegramWebhook: '',
+                    },
+                  }
+                : {}),
+            };
+          }
+          if (raw.length > 150_000) {
+            data[key] = JSON.stringify(compactProfileForStorage(parsed, 50, 200, true));
+          } else {
+            data[key] = JSON.stringify(parsed);
+          }
           continue;
         } catch {
-          // keep original raw
+          // fall through to safe null if profile backup cannot be scrubbed
+          data[key] = null;
+          continue;
         }
       }
       data[key] = raw;
@@ -661,14 +703,14 @@ export const storage = {
   getMode(): Mode {
     try {
       const m = localStorage.getItem(KEYS.MODE);
-      if (m === 'PAPER' || m === 'DEMO' || m === 'LIVE') return m;
-      return 'PAPER';
+      if (m === 'DEMO' || m === 'LIVE') return m;
+      return 'DEMO';
     } catch {
-      return 'PAPER';
+      return 'DEMO';
     }
   },
   saveMode(mode: Mode): void {
-    safeSetItem(KEYS.MODE, mode);
+    safeSetItem(KEYS.MODE, mode === 'LIVE' ? 'LIVE' : 'DEMO');
   },
   saveProfile(profile: UserProfile): void {
     if (profile.timezone) {

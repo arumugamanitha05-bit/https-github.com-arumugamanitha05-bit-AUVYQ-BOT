@@ -62,7 +62,7 @@ export const DailyLossAnalysisCard: React.FC<DailyLossAnalysisCardProps> = ({
   bots,
   orders,
   protection,
-  mode = 'PAPER',
+  mode = 'DEMO',
   language = 'en',
   onResumeBots,
   onResetLosses,

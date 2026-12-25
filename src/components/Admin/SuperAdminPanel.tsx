@@ -511,7 +511,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
               }`}
             >
               <Tag className="w-3.5 h-3.5" />
-              <span>{isTa ? 'Referral & Bot Offers திருத்து' : 'Referral & Payment Offers'}</span>
+              <span>{isTa ? 'Bot Offers திருத்து' : 'Bot Payment Offers'}</span>
             </button>
           </div>
 
@@ -535,118 +535,8 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
             onSubmit={handleSavePlatformProgramConfig}
             className="xl:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-6"
           >
-            {/* Section A: Global Referral Rules */}
+            {/* Bot Subscription & Payment Offer Editor */}
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
-                <div className="flex items-center gap-2">
-                  <Gift className="w-4 h-4 text-amber-400 shrink-0" />
-                  <h2 className="text-sm font-bold text-white">
-                    {isTa ? 'Referral புள்ளிகள் & போனஸ் விதிகள்' : 'Global Referral Points & Rewards Rules'}
-                  </h2>
-                </div>
-                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={configDraft.referralEnabled}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({ ...prev, referralEnabled: e.target.checked }))
-                    }
-                    className="rounded border-slate-700 bg-slate-950 text-emerald-500 focus:ring-emerald-500"
-                  />
-                  <span>{isTa ? 'Referral திட்டம் Active' : 'Referral Program Active'}</span>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="text-xs text-slate-400 space-y-1 block">
-                  <span>{isTa ? 'ஒரு Referral-க்கு புள்ளிகள் (PTS)' : 'Points Per Verified Referral (PTS)'}</span>
-                  <input
-                    type="number"
-                    min={PLATFORM_CONFIG_BOUNDS.pointsPerReferral.min}
-                    max={PLATFORM_CONFIG_BOUNDS.pointsPerReferral.max}
-                    step="1"
-                    value={configDraft.pointsPerReferral}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({
-                        ...prev,
-                        pointsPerReferral: Number(e.target.value),
-                      }))
-                    }
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-amber-300 focus:outline-none focus:border-emerald-500"
-                  />
-                </label>
-
-                <label className="text-xs text-slate-400 space-y-1 block">
-                  <span>{isTa ? 'ஒரு Referral-க்கு USDT போனஸ் ($)' : 'USDT Bonus Per Referral ($)'}</span>
-                  <input
-                    type="number"
-                    min={PLATFORM_CONFIG_BOUNDS.bonusUsdtPerReferral.min}
-                    max={PLATFORM_CONFIG_BOUNDS.bonusUsdtPerReferral.max}
-                    step="0.5"
-                    value={configDraft.bonusUsdtPerReferral}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({
-                        ...prev,
-                        bonusUsdtPerReferral: Number(e.target.value),
-                      }))
-                    }
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-emerald-300 focus:outline-none focus:border-emerald-500"
-                  />
-                </label>
-
-                <label className="text-xs text-slate-400 space-y-1 block">
-                  <span>{isTa ? 'Redeem செய்யத் தேவையான புள்ளிகள்' : 'Redeem Threshold (PTS Required)'}</span>
-                  <input
-                    type="number"
-                    min={PLATFORM_CONFIG_BOUNDS.redeemPointsCost.min}
-                    max={PLATFORM_CONFIG_BOUNDS.redeemPointsCost.max}
-                    step="10"
-                    value={configDraft.redeemPointsCost}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({
-                        ...prev,
-                        redeemPointsCost: Number(e.target.value),
-                      }))
-                    }
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </label>
-
-                <label className="text-xs text-slate-400 space-y-1 block">
-                  <span>{isTa ? 'Redeem போனஸ் மதிப்பு ($ USDT)' : 'Redeem Payout Value ($ USDT)'}</span>
-                  <input
-                    type="number"
-                    min={PLATFORM_CONFIG_BOUNDS.redeemBonusUsdt.min}
-                    max={PLATFORM_CONFIG_BOUNDS.redeemBonusUsdt.max}
-                    step="1"
-                    value={configDraft.redeemBonusUsdt}
-                    onChange={(e) =>
-                      setConfigDraft((prev) => ({
-                        ...prev,
-                        redeemBonusUsdt: Number(e.target.value),
-                      }))
-                    }
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-emerald-300 focus:outline-none focus:border-emerald-500"
-                  />
-                </label>
-              </div>
-
-              <label className="text-xs text-slate-400 space-y-1 block">
-                <span>{isTa ? 'Referral விளம்பர உரை (Promo Text)' : 'Referral Banner Description'}</span>
-                <textarea
-                  rows={2}
-                  maxLength={PLATFORM_CONFIG_BOUNDS.referralPromoTextMaxLen}
-                  value={configDraft.referralPromoText}
-                  onChange={(e) =>
-                    setConfigDraft((prev) => ({ ...prev, referralPromoText: e.target.value }))
-                  }
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                />
-              </label>
-            </div>
-
-            {/* Section B: Bot Subscription & Payment Offer Editor */}
-            <div className="space-y-4 pt-4 border-t border-slate-800">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
                 <div className="flex items-center gap-2">
                   <CreditCard className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -883,36 +773,6 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                 <div className="text-xs font-mono text-cyan-300">
                   Contact: {configDraft.paymentContact}
                 </div>
-              )}
-            </div>
-
-            {/* Referral Preview Card */}
-            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-white flex items-center gap-1.5">
-                  <Gift className="w-4 h-4 text-amber-400" />
-                  <span>Referral Rewards Rate</span>
-                </span>
-                <span className="font-mono text-[11px] text-amber-300">
-                  {configDraft.referralEnabled ? 'ACTIVE' : 'PAUSED'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 font-mono tabular-nums pt-1">
-                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                  <div className="text-[10px] text-slate-400">Per Invite</div>
-                  <div className="text-amber-300 font-bold">
-                    +{configDraft.pointsPerReferral} PTS · +${configDraft.bonusUsdtPerReferral}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
-                  <div className="text-[10px] text-slate-400">Redeem Rate</div>
-                  <div className="text-emerald-300 font-bold">
-                    {configDraft.redeemPointsCost} PTS = ${configDraft.redeemBonusUsdt}
-                  </div>
-                </div>
-              </div>
-              {configDraft.referralPromoText && (
-                <p className="text-[11px] text-slate-400 pt-1">{configDraft.referralPromoText}</p>
               )}
             </div>
 

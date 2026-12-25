@@ -407,7 +407,7 @@ export const StrategyEffectivenessDashboard: React.FC<StrategyEffectivenessDashb
                 aria-label="Execution Mode Filter"
                 className="inline-flex items-center p-1 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono"
               >
-                {(['ALL', 'PAPER', 'DEMO', 'LIVE'] as const).map((m) => (
+                {(['ALL', 'DEMO', 'LIVE'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"

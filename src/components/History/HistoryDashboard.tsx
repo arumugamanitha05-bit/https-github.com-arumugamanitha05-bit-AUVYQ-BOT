@@ -13,7 +13,6 @@ import {
   Share2
 } from 'lucide-react';
 import { Order, BotModel, Mode, TradeOutcome, CryptoTicker } from '../../types/trading';
-import { ExternalTradeRecord } from '../../types/navigation';
 import { Language, t } from '../../services/languageService';
 import { downloadOrdersAsCSV } from '../../services/csvExport';
 import { formatColomboDateTime, getTimeZoneOffsetLabel, getTimeZoneShortLabel } from '../../services/dateTimeService';
@@ -31,7 +30,6 @@ interface HistoryDashboardProps {
   mode?: Mode;
   totalEquity?: number;
   realizedPnl?: number;
-  externalPaperSettledCount?: number;
   language?: Language;
   onClearHistory?: (scope?: 'ALL' | Mode) => void;
   onDeleteOrder?: (orderId: string) => void;
@@ -41,17 +39,15 @@ interface HistoryDashboardProps {
   onChangeMarketScope?: (scope: 'ALL' | 'FUTURES' | 'SPOT') => void;
   onShowToast?: (msg: string) => void;
   userId?: string | null;
-  externalTrades?: ExternalTradeRecord[];
 }
 
 export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
   orders,
   bots,
   tickers = [],
-  mode = 'PAPER',
+  mode = 'DEMO',
   totalEquity = 10000,
   realizedPnl = 0,
-  externalPaperSettledCount = 0,
   language = 'en',
   onClearHistory,
   onDeleteOrder,
@@ -61,7 +57,6 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
   onChangeMarketScope,
   onShowToast = () => {},
   userId,
-  externalTrades = [],
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [sideFilter, setSideFilter] = useState<'ALL' | 'BUY' | 'SELL'>('ALL');
@@ -98,9 +93,10 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
   };
 
   const scopedOrders = React.useMemo(() => {
-    if (marketScopeFilter === 'FUTURES') return orders.filter(isFuturesOrder);
-    if (marketScopeFilter === 'SPOT') return orders.filter((o) => !isFuturesOrder(o));
-    return orders;
+    const nonPaperOrders = orders.filter((o) => getOrderMode(o) !== 'PAPER');
+    if (marketScopeFilter === 'FUTURES') return nonPaperOrders.filter(isFuturesOrder);
+    if (marketScopeFilter === 'SPOT') return nonPaperOrders.filter((o) => !isFuturesOrder(o));
+    return nonPaperOrders;
   }, [orders, marketScopeFilter, futuresBotIdSet]);
 
   const entryFallbackByOrderId = React.useMemo(() => {
@@ -205,7 +201,6 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
           {onClearHistory &&
             (orders.length > 0 ||
               Math.abs(realizedPnl) > 0.001 ||
-              externalPaperSettledCount > 0 ||
               bots.some(
                 (b) => b.tradesExecuted > 0 || b.winCount > 0 || b.lossCount > 0 || b.totalPnL !== 0
               )) && (
@@ -213,10 +208,8 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
               <div className="flex flex-wrap items-center gap-1.5 bg-red-950/60 border border-red-500/40 rounded-xl px-2.5 py-1.5">
                 {(() => {
                   const targetScope: 'ALL' | Mode =
-                    modeFilter === 'PAPER' || modeFilter === 'DEMO' || modeFilter === 'LIVE'
+                    modeFilter === 'DEMO' || modeFilter === 'LIVE'
                       ? modeFilter
-                      : mode === 'PAPER'
-                      ? 'PAPER'
                       : 'ALL';
                   const scopedOrderCount = orders.filter(
                     (o) => getOrderMode(o) === targetScope
@@ -224,11 +217,9 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
                   const hasPaperOrScoped =
                     targetScope !== 'ALL' &&
                     (scopedOrderCount > 0 ||
-                      (targetScope === 'PAPER' &&
-                        (externalPaperSettledCount > 0 || Math.abs(realizedPnl) > 0.001)) ||
                       bots.some(
                         (b) =>
-                          (b.mode || 'PAPER') === targetScope &&
+                          (b.mode || 'DEMO') === targetScope &&
                           (b.tradesExecuted > 0 || b.winCount > 0 || b.lossCount > 0 || b.totalPnL !== 0)
                       ));
                   return (
@@ -274,8 +265,8 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
               >
                 <Trash2 className="w-4 h-4" />
                 <span>
-                  {modeFilter === 'PAPER'
-                    ? 'Delete Paper History & Profit'
+                  {modeFilter === 'DEMO' || modeFilter === 'LIVE'
+                    ? `Delete ${modeFilter} History & Profit`
                     : 'Delete History & Reset Stats'}
                 </span>
               </button>
@@ -343,7 +334,6 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
           bots={bots}
           orders={orders}
           tickers={tickers}
-          externalTrades={externalTrades}
           userId={userId}
           language={language}
           onShowToast={onShowToast}
@@ -571,7 +561,7 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
 
             {/* Mode filter */}
             <div className="flex items-center p-1 bg-slate-950 border border-slate-800 rounded-lg">
-              {(['ALL', 'PAPER', 'DEMO', 'LIVE'] as const).map((m) => (
+              {(['ALL', 'DEMO', 'LIVE'] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => setModeFilter(m)}
@@ -581,8 +571,6 @@ export const HistoryDashboard: React.FC<HistoryDashboardProps> = ({
                         ? 'bg-amber-500/20 text-amber-300 font-bold'
                         : m === 'DEMO'
                         ? 'bg-purple-500/20 text-purple-300 font-bold'
-                        : m === 'PAPER'
-                        ? 'bg-emerald-500/20 text-emerald-300 font-bold'
                         : 'bg-slate-800 text-white font-bold'
                       : 'text-slate-400 hover:text-white'
                   }`}

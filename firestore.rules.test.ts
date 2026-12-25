@@ -1515,3 +1515,71 @@ test('Single-Email Registration & Approval Invariant: enforces 1 registration an
     true
   );
 });
+
+function isValidTradingBotPayload(data: Record<string, any>): boolean {
+  const keys = Object.keys(data);
+  if (!BOT_REQUIRED_KEYS.every((k) => keys.includes(k))) return false;
+  if (!keys.every((k) => BOT_ALLOWED_KEYS.includes(k))) return false;
+  if (typeof data.botId !== 'string' || !VALID_ID_RE.test(data.botId) || data.botId.length > 128) return false;
+  if (typeof data.uid !== 'string' || !VALID_ID_RE.test(data.uid) || data.uid.length > 128) return false;
+  if (typeof data.name !== 'string' || data.name.length < 1 || data.name.length > 120) return false;
+  if (typeof data.pair !== 'string' || data.pair.length < 3 || data.pair.length > 32) return false;
+  if (!['REAL_SMART_CONFLUENCE', 'GRID', 'DCA', 'RSI_MOMENTUM', 'MACD_CROSS', 'AI_ADAPTIVE', 'FUTURES_GRID', 'SCALP'].includes(data.strategy)) return false;
+  if (!['PAPER', 'DEMO', 'LIVE'].includes(data.mode)) return false;
+  if (!['RUNNING', 'PAUSED', 'STOPPED'].includes(data.status)) return false;
+  if (typeof data.createdTime !== 'string' || data.createdTime.length < 1 || data.createdTime.length > 64) return false;
+  if ('startedAt' in data && data.startedAt !== null && (typeof data.startedAt !== 'string' || data.startedAt.length > 64)) return false;
+  if ('lastActivityAt' in data && data.lastActivityAt !== null && (typeof data.lastActivityAt !== 'string' || data.lastActivityAt.length > 64)) return false;
+  if (typeof data.config !== 'object' || data.config === null || Array.isArray(data.config) || Object.keys(data.config).length > 32) return false;
+  if ('openPosition' in data && data.openPosition !== null && (typeof data.openPosition !== 'object' || Array.isArray(data.openPosition) || Object.keys(data.openPosition).length > 32)) return false;
+  if ('activeGridOrders' in data && (!Array.isArray(data.activeGridOrders) || data.activeGridOrders.length > 40 || (data.activeGridOrders.length > 0 && typeof data.activeGridOrders[0] !== 'object'))) return false;
+  if ('runtimeState' in data && (typeof data.runtimeState !== 'object' || data.runtimeState === null || Array.isArray(data.runtimeState) || Object.keys(data.runtimeState).length > 16)) return false;
+  if (!Array.isArray(data.recentLogs) || data.recentLogs.length > 50 || (data.recentLogs.length > 0 && typeof data.recentLogs[0] !== 'object')) return false;
+  return true;
+}
+
+test('tradingBots rule accepts auto-launched Spot/Grid bot payloads for verified owner super admin', () => {
+  const NOW = 1_700_000_000_000;
+  const uid = 'gVC4JTsv4ATlX6To8pJmQb3SqVR2';
+  const auth: MockAuth = {
+    uid,
+    email: SUPER_ADMIN_EMAIL,
+    email_verified: true,
+  };
+  const payload = {
+    botId: 'bot_auto_ttk2o4',
+    uid,
+    name: 'Auto SOL GRID Spot',
+    pair: 'SOL/USDT',
+    strategy: 'GRID',
+    mode: 'DEMO',
+    status: 'RUNNING',
+    createdTime: '2026-12-19T05:00:00.000Z',
+    startedAt: '2026-12-19T05:00:00.000Z',
+    lastActivityAt: '2026-12-19T05:00:00.000Z',
+    totalPnL: 0,
+    pnlPercent: 0,
+    winCount: 0,
+    lossCount: 0,
+    tradesExecuted: 0,
+    activeOrdersCount: 4,
+    investmentAmount: 500,
+    takeProfitPercent: 3.5,
+    stopLossPercent: 2.0,
+    config: { investmentAmount: 500, gridCount: 4, takeProfitPercent: 3.5, stopLossPercent: 2.0 },
+    openPosition: null,
+    activeGridOrders: [
+      { id: 'ord_1', side: 'BUY', type: 'LIMIT', price: 150, amount: 1, total: 150, status: 'OPEN', createdAt: '2026-12-19T05:00:00.000Z' },
+    ],
+    runtimeState: { maxOpenPositions: 1 },
+    recentLogs: [
+      { id: 'log_1', timestamp: '2026-12-19T05:00:00.000Z', level: 'INFO', message: 'Auto spot launched' },
+    ],
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+
+  assert.equal(auth.email_verified && auth.uid === uid && isValidTradingBotPayload(payload), true);
+  assert.equal(isValidTradingBotPayload({ ...payload, pair: 'AB' }), false);
+});
+

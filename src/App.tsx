@@ -6,50 +6,34 @@ import { TradingViewBotPreset } from './components/Home/TradingViewChart';
 import { Sidebar } from './components/Sidebar';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { lazyWithRetry } from './utils/lazyWithRetry';
-
-const QuickTradeModal = lazyWithRetry(() => import('./components/Home/QuickTradeModal').then((m) => ({ default: m.QuickTradeModal })), 'QuickTradeModal');
-const BotDashboard = lazyWithRetry(() => import('./components/Bots/BotDashboard').then((m) => ({ default: m.BotDashboard })), 'BotDashboard');
-const CreateBotModal = lazyWithRetry(() => import('./components/Bots/CreateBotModal').then((m) => ({ default: m.CreateBotModal })), 'CreateBotModal');
-const QuickBacktestModal = lazyWithRetry(() => import('./components/Bots/QuickBacktestModal').then((m) => ({ default: m.QuickBacktestModal })), 'QuickBacktestModal');
-const AutoSpotLauncherModal = lazyWithRetry(() => import('./components/Bots/AutoSpotLauncherModal').then((m) => ({ default: m.AutoSpotLauncherModal })), 'AutoSpotLauncherModal');
-const AutoFuturesLauncherModal = lazyWithRetry(() => import('./components/Bots/AutoFuturesLauncherModal').then((m) => ({ default: m.AutoFuturesLauncherModal })), 'AutoFuturesLauncherModal');
-const DemoApiDashboard = lazyWithRetry(() => import('./components/DemoAPI/DemoApiDashboard').then((m) => ({ default: m.DemoApiDashboard })), 'DemoApiDashboard');
-const HistoryDashboard = lazyWithRetry(() => import('./components/History/HistoryDashboard').then((m) => ({ default: m.HistoryDashboard })), 'HistoryDashboard');
-const EducationDashboard = lazyWithRetry(() => import('./components/Education/EducationDashboard').then((m) => ({ default: m.EducationDashboard })), 'EducationDashboard');
-const SettingsDashboard = lazyWithRetry(() => import('./components/Settings/SettingsDashboard').then((m) => ({ default: m.SettingsDashboard })), 'SettingsDashboard');
-const ProTradingSuiteModal = lazyWithRetry(() => import('./components/Bots/ProTradingSuiteModal').then((m) => ({ default: m.ProTradingSuiteModal })), 'ProTradingSuiteModal');
-const GeminiCopilotModal = lazyWithRetry(() => import('./components/AI/GeminiCopilotModal').then((m) => ({ default: m.GeminiCopilotModal })), 'GeminiCopilotModal');
-const AiAssistantLaunchView = lazyWithRetry(() => import('./components/AI/AiAssistantLaunchView').then((m) => ({ default: m.AiAssistantLaunchView })), 'AiAssistantLaunchView');
-const WalletDashboard = lazyWithRetry(() => import('./components/Wallet/WalletDashboard').then((m) => ({ default: m.WalletDashboard })), 'WalletDashboard');
-const Mt5BotWorkspace = lazyWithRetry(() => import('./components/Platforms/Mt5BotWorkspace').then((m) => ({ default: m.Mt5BotWorkspace })), 'Mt5BotWorkspace');
-const BinaryBotWorkspace = lazyWithRetry(() => import('./components/Platforms/BinaryBotWorkspace').then((m) => ({ default: m.BinaryBotWorkspace })), 'BinaryBotWorkspace');
-const ProfitDashboard = lazyWithRetry(() => import('./components/Profit/ProfitDashboard').then((m) => ({ default: m.ProfitDashboard })), 'ProfitDashboard');
-const StrategyEffectivenessDashboard = lazyWithRetry(() => import('./components/Bots/StrategyEffectivenessDashboard').then((m) => ({ default: m.StrategyEffectivenessDashboard })), 'StrategyEffectivenessDashboard');
-const CoinScannerSingleBotWorkspace = lazyWithRetry(() => import('./components/ScannerBot/CoinScannerSingleBotWorkspace').then((m) => ({ default: m.CoinScannerSingleBotWorkspace })), 'CoinScannerSingleBotWorkspace');
-const HelpSupportDashboard = lazyWithRetry(() => import('./components/Support/HelpSupportDashboard').then((m) => ({ default: m.HelpSupportDashboard })), 'HelpSupportDashboard');
-const AddPairModal = lazyWithRetry(() => import('./components/Home/AddPairModal').then((m) => ({ default: m.AddPairModal })), 'AddPairModal');
-const NewsDetailModal = lazyWithRetry(() => import('./components/News/NewsDetailModal').then((m) => ({ default: m.NewsDetailModal })), 'NewsDetailModal');
-const NewsDrawerModal = lazyWithRetry(() => import('./components/News/NewsDrawerModal').then((m) => ({ default: m.NewsDrawerModal })), 'NewsDrawerModal');
-const ReferralDashboardModal = lazyWithRetry(() => import('./components/Referral/ReferralDashboardModal').then((m) => ({ default: m.ReferralDashboardModal })), 'ReferralDashboardModal');
-const CommunityFeedDashboard = lazyWithRetry(() => import('./components/Community/CommunityFeedDashboard').then((m) => ({ default: m.CommunityFeedDashboard })), 'CommunityFeedDashboard');
-const SuperAdminPanel = lazyWithRetry(() => import('./components/Admin/SuperAdminPanel').then((m) => ({ default: m.SuperAdminPanel })), 'SuperAdminPanel');
-const TournamentHub = lazyWithRetry(() => import('./components/Tournaments/TournamentHub').then((m) => ({ default: m.TournamentHub })), 'TournamentHub');
+import { QuickTradeModal } from './components/Home/QuickTradeModal';
+import { BotDashboard } from './components/Bots/BotDashboard';
+import { CreateBotModal } from './components/Bots/CreateBotModal';
+import { QuickBacktestModal } from './components/Bots/QuickBacktestModal';
+import { AutoSpotLauncherModal } from './components/Bots/AutoSpotLauncherModal';
+import { AutoFuturesLauncherModal } from './components/Bots/AutoFuturesLauncherModal';
+import { DemoApiDashboard } from './components/DemoAPI/DemoApiDashboard';
+import { HistoryDashboard } from './components/History/HistoryDashboard';
+import { SettingsDashboard } from './components/Settings/SettingsDashboard';
+import { ProTradingSuiteModal } from './components/Bots/ProTradingSuiteModal';
+import { GeminiCopilotModal } from './components/AI/GeminiCopilotModal';
+import { AiAssistantLaunchView } from './components/AI/AiAssistantLaunchView';
+import { WalletDashboard } from './components/Wallet/WalletDashboard';
+import { ProfitDashboard } from './components/Profit/ProfitDashboard';
+import { StrategyEffectivenessDashboard } from './components/Bots/StrategyEffectivenessDashboard';
+import { HelpSupportDashboard } from './components/Support/HelpSupportDashboard';
+import { AddPairModal } from './components/Home/AddPairModal';
+import { NewsDetailModal } from './components/News/NewsDetailModal';
+import { NewsDrawerModal } from './components/News/NewsDrawerModal';
+import { CommunityFeedDashboard } from './components/Community/CommunityFeedDashboard';
+import { SuperAdminPanel } from './components/Admin/SuperAdminPanel';
 import {
   BotSubMode,
-  ExternalPlatformId,
-  ExternalPlatformsState,
-  ExternalTradeRecord,
   SidebarSectionId,
 } from './types/navigation';
 import {
   buildConsolidatedProfitSummary,
-  closeMt5Trade,
-  loadExternalPlatformsState,
-  roundAmount,
-  saveExternalPlatformsState,
-  settleBinaryTrade,
-} from './services/externalPlatformService';
+} from './services/profitSummaryService';
 import {
   getLastBackgroundTickTime,
   saveLastBackgroundTickTime,
@@ -88,19 +72,11 @@ import {
   EmotionalFilterConfig,
   SharedBotStrategy,
   PlatformProgramConfig,
-  TournamentRecord,
-  TournamentEntryRecord,
 } from './types/trading';
 import {
   DEFAULT_PLATFORM_CONFIG,
   subscribeToPlatformConfig,
 } from './services/platformConfigService';
-import { computeTraderTournamentPerformance } from './services/tournamentService';
-import {
-  fetchUserTournamentEntry,
-  subscribeToTournaments,
-  syncTournamentEntryScoreInFirestore,
-} from './services/tournamentFirestoreService';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from './services/firebase';
 import {
@@ -113,7 +89,6 @@ import {
   subscribeToAllUsers,
   subscribeToAuditLogs,
   subscribeToEmailLocks,
-  subscribeToMyReferrals,
   logoutAccount,
   syncApprovedUserBalances,
 } from './services/authService';
@@ -213,6 +188,7 @@ import {
 import {
   fetchRealExchangeAccount,
   hasRealExchangeCredentials,
+  resolveRealExchangeFuturesMargin,
   submitRealExchangeOrder,
 } from './services/exchangeExecutionService';
 import {
@@ -248,7 +224,6 @@ import {
   TelegramAlertEventType,
   TelegramAlertLogEntry,
   detectSignificantPriceMoves,
-  formatBinarySettlementTelegramMessage,
   formatBotStoppedTelegramMessage,
   formatMorningGreetingTelegramMessage,
   formatPriceMoveTelegramMessage,
@@ -272,10 +247,27 @@ import {
 import { loadScannerSingleBotState } from './services/scannerSingleBotEngine';
 
 export default function App() {
-  const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [userAccount, setUserAccount] = useState<FirebaseUserAccount | null>(null);
-  const [accountLoading, setAccountLoading] = useState(true);
+  const initialAuthSnapshotRef = useRef<{
+    fbUser: User | null;
+    account: FirebaseUserAccount | null;
+  } | null>(null);
+  if (!initialAuthSnapshotRef.current) {
+    const fbUser = auth.currentUser;
+    const account =
+      fbUser && fbUser.emailVerified
+        ? getCachedVerifiedUserAccount(fbUser.uid, fbUser.email)
+        : null;
+    initialAuthSnapshotRef.current = { fbUser, account };
+  }
+  const [authReady, setAuthReady] = useState(() => Boolean(initialAuthSnapshotRef.current?.fbUser));
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => initialAuthSnapshotRef.current?.fbUser ?? null);
+  const [userAccount, setUserAccount] = useState<FirebaseUserAccount | null>(() => initialAuthSnapshotRef.current?.account ?? null);
+  const [accountLoading, setAccountLoading] = useState(() =>
+    Boolean(
+      initialAuthSnapshotRef.current?.fbUser?.emailVerified &&
+      !initialAuthSnapshotRef.current?.account
+    )
+  );
   const [accountError, setAccountError] = useState<string | null>(null);
   const preserveAccountErrorRef = useRef<string | null>(null);
   const reconciledEmailLocksSignatureRef = useRef<string>('');
@@ -285,9 +277,6 @@ export default function App() {
   const [wallets, setWallets] = useState<PaymentWalletMethod[]>([]);
   const [transfers, setTransfers] = useState<ExchangeTransferRecord[]>([]);
   const [sharedStrategies, setSharedStrategies] = useState<SharedBotStrategy[]>([]);
-  const [tournaments, setTournaments] = useState<TournamentRecord[]>([]);
-  const joinedTournamentEntriesRef = useRef<Map<string, TournamentEntryRecord>>(new Map());
-  const lastTournamentSyncRef = useRef<Map<string, { sig: string; at: number }>>(new Map());
   const [platformConfig, setPlatformConfig] = useState<PlatformProgramConfig>(DEFAULT_PLATFORM_CONFIG);
   const platformConfigRef = useRef<PlatformProgramConfig>(platformConfig);
   useEffect(() => {
@@ -301,24 +290,36 @@ export default function App() {
     userAccount.accountStatus === 'APPROVED'
   );
 
-  const [activeTab, setActiveTab] = useState<'home' | 'bots' | 'education' | 'demo-api' | 'history' | 'settings'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'bots' | 'demo-api' | 'history' | 'settings'>('home');
   const [sidebarSection, setSidebarSection] = useState<SidebarSectionId>('dashboard');
-  const [sidebarSubMode, setSidebarSubMode] = useState<BotSubMode>('PAPER');
+  const [sidebarSubMode, setSidebarSubMode] = useState<BotSubMode>('DEMO');
   const [botMarketScope, setBotMarketScope] = useState<'ALL' | 'FUTURES' | 'SPOT'>('ALL');
   const [historyMarketScope, setHistoryMarketScope] = useState<'ALL' | 'FUTURES' | 'SPOT'>('ALL');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(false);
-  const [externalPlatforms, setExternalPlatforms] = useState<ExternalPlatformsState>(() =>
-    loadExternalPlatformsState()
-  );
-  const [requestedSettingsTab, setRequestedSettingsTab] = useState<'profile' | 'wallet' | 'super-admin' | 'referrals' | 'exchanges' | 'risk' | 'notifications' | undefined>(undefined);
-  const [mode, setMode] = useState<Mode>(() => storage.getMode());
+  const [requestedSettingsTab, setRequestedSettingsTab] = useState<'profile' | 'wallet' | 'super-admin' | 'exchanges' | 'risk' | 'notifications' | undefined>(undefined);
+  const [mode, setMode] = useState<Mode>(() => {
+    const saved = storage.getMode();
+    return saved === 'LIVE' ? 'LIVE' : 'DEMO';
+  });
 
-  // Non-destructive localStorage backups before Step 2 / Step 3 / Step 4 runtime initializes
+  // Defer non-destructive localStorage backups until after initial interactive paint
   useEffect(() => {
-    storage.createBackup();
-    storage.createStep3Backup();
-    storage.createStep4Backup();
+    const runBackups = () => {
+      storage.createBackup();
+      storage.createStep3Backup();
+      storage.createStep4Backup();
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(runBackups, { timeout: 3000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(runBackups, 2500);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Persistence State
@@ -686,7 +687,7 @@ export default function App() {
         setAuthReady(true);
         setAccountLoading(false);
       }
-    }, 2500);
+    }, 1200);
 
     const clearAccountLoadingFailsafe = () => {
       if (accountLoadingFailsafe) {
@@ -739,7 +740,7 @@ export default function App() {
         setAccountLoading(true);
         accountLoadingFailsafe = setTimeout(() => {
           setAccountLoading(false);
-        }, 3500);
+        }, 1800);
       }
       setAccountError(null);
 
@@ -922,40 +923,6 @@ export default function App() {
     unsubs.push(
       subscribeToUserWallets(uid, (items) => setWallets(items)),
       subscribeToUserTransfers(uid, (items) => setTransfers(items)),
-      subscribeToMyReferrals(uid, (refs) => {
-        if (refs.length > 0) {
-          const prev = profileRef.current;
-          const totalPts = refs.reduce(
-            (acc, r) => acc + (r.pointsAwarded ?? platformConfigRef.current.pointsPerReferral),
-            0
-          );
-          const totalUsdt = refs.reduce(
-            (acc, r) => acc + (r.bonusUsdtAwarded ?? platformConfigRef.current.bonusUsdtPerReferral),
-            0
-          );
-          const mapped = refs.map((r) => ({
-            id: r.referralId,
-            friendName: r.refereeName,
-            friendEmail: r.refereeEmail,
-            status: 'REGISTERED' as const,
-            joinedDate: typeof r.createdAt?.toDate === 'function'
-              ? r.createdAt.toDate().toISOString().split('T')[0]
-              : new Date().toISOString().split('T')[0],
-            pointsEarned: r.pointsAwarded,
-            bonusUsdtEarned: r.bonusUsdtAwarded,
-          }));
-          const next: UserProfile = {
-            ...prev,
-            referralPoints: Math.max(prev.referralPoints || 0, totalPts),
-            totalReferredUsers: Math.max(prev.totalReferredUsers || 0, refs.length),
-            referralEarningsUsdt: Math.max(prev.referralEarningsUsdt || 0, totalUsdt),
-            referralsList: mapped,
-          };
-          profileRef.current = next;
-          setProfile(next);
-          storage.saveProfile(next);
-        }
-      }),
       subscribeToUserTradingBots(
         uid,
         tracker,
@@ -1125,123 +1092,6 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [firebaseUser?.uid, isAccountApproved, bots, orders, testWalletState, profile.wallets]);
 
-  // Subscribe to public Trading Tournaments feed for approved users
-  useEffect(() => {
-    if (!firebaseUser || !isAccountApproved) {
-      setTournaments([]);
-      joinedTournamentEntriesRef.current.clear();
-      lastTournamentSyncRef.current.clear();
-      return;
-    }
-    const unsub = subscribeToTournaments(
-      (items) => {
-        setTournaments(items);
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [firebaseUser?.uid, isAccountApproved]);
-
-  // Keep local joined active tournament entry cache fresh & auto-sync live bot/order performance
-  useEffect(() => {
-    if (!firebaseUser || !isAccountApproved) return;
-    const uid = firebaseUser.uid;
-    const activeTournaments = tournaments.filter((t) => t.status === 'ACTIVE');
-    if (activeTournaments.length === 0) {
-      joinedTournamentEntriesRef.current.clear();
-      return;
-    }
-
-    let cancelled = false;
-    void (async () => {
-      const results = await Promise.all(
-        activeTournaments.map(async (t) => ({
-          tournament: t,
-          entry: await fetchUserTournamentEntry(t.tournamentId, uid).catch(() => null),
-        }))
-      );
-      if (cancelled) return;
-
-      const activeIds = new Set(activeTournaments.map((t) => t.tournamentId));
-      for (const existingId of Array.from(joinedTournamentEntriesRef.current.keys())) {
-        if (!activeIds.has(existingId)) {
-          joinedTournamentEntriesRef.current.delete(existingId);
-        }
-      }
-
-      const displayName = userAccount?.displayName || profileRef.current.name || 'AUVYQ Trader';
-      for (const { tournament, entry } of results) {
-        if (!entry) {
-          joinedTournamentEntriesRef.current.delete(tournament.tournamentId);
-          continue;
-        }
-        joinedTournamentEntriesRef.current.set(tournament.tournamentId, entry);
-
-        const metrics = computeTraderTournamentPerformance({
-          bots: botsRef.current,
-          orders: ordersRef.current,
-          mode: tournament.mode,
-          marketScope: tournament.marketScope,
-          tradingType: tournament.tradingType || 'ALL',
-          baseline: entry,
-        });
-        const sig = `${metrics.realizedPnl}|${metrics.roiPercent}|${metrics.winRate}|${metrics.tradesCount}|${metrics.winCount}|${metrics.lossCount}|${metrics.activeBotsCount}|${metrics.bestPair}`;
-        const prev = lastTournamentSyncRef.current.get(tournament.tournamentId);
-        const now = Date.now();
-        if (prev?.sig !== sig && (now - (prev?.at || 0) >= 8000 || metrics.tradesCount !== entry.tradesCount)) {
-          lastTournamentSyncRef.current.set(tournament.tournamentId, { sig, at: now });
-          void syncTournamentEntryScoreInFirestore({
-            tournamentId: tournament.tournamentId,
-            uid,
-            displayName,
-            metrics,
-          }).catch(() => {});
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [firebaseUser?.uid, isAccountApproved, tournaments, userAccount?.displayName]);
-
-  useEffect(() => {
-    if (!firebaseUser || !isAccountApproved) return;
-    const uid = firebaseUser.uid;
-    const activeTournaments = tournaments.filter((t) => t.status === 'ACTIVE');
-    if (activeTournaments.length === 0 || joinedTournamentEntriesRef.current.size === 0) return;
-
-    const timer = setTimeout(() => {
-      const displayName = userAccount?.displayName || profileRef.current.name || 'AUVYQ Trader';
-      for (const tournament of activeTournaments) {
-        const entry = joinedTournamentEntriesRef.current.get(tournament.tournamentId);
-        if (!entry) continue;
-        const metrics = computeTraderTournamentPerformance({
-          bots: botsRef.current,
-          orders: ordersRef.current,
-          mode: tournament.mode,
-          marketScope: tournament.marketScope,
-          tradingType: tournament.tradingType || 'ALL',
-          baseline: entry,
-        });
-        const sig = `${metrics.realizedPnl}|${metrics.roiPercent}|${metrics.winRate}|${metrics.tradesCount}|${metrics.winCount}|${metrics.lossCount}|${metrics.activeBotsCount}|${metrics.bestPair}`;
-        const prev = lastTournamentSyncRef.current.get(tournament.tournamentId);
-        const now = Date.now();
-        if (prev?.sig !== sig && (now - (prev?.at || 0) >= 8000 || metrics.tradesCount !== entry.tradesCount)) {
-          lastTournamentSyncRef.current.set(tournament.tournamentId, { sig, at: now });
-          void syncTournamentEntryScoreInFirestore({
-            tournamentId: tournament.tournamentId,
-            uid,
-            displayName,
-            metrics,
-          }).catch(() => {});
-        }
-      }
-    }, 1200);
-
-    return () => clearTimeout(timer);
-  }, [firebaseUser?.uid, isAccountApproved, bots, orders, tournaments, userAccount?.displayName]);
-
   // Modals state
   const [isQuickTradeOpen, setIsQuickTradeOpen] = useState(false);
   const [quickTradeInitialSide, setQuickTradeInitialSide] = useState<OrderSide>('BUY');
@@ -1252,7 +1102,7 @@ export default function App() {
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [aiPrefillRequest, setAiPrefillRequest] = useState<{ text: string; pair?: string; nonce: number } | null>(null);
   const [isAddPairOpen, setIsAddPairOpen] = useState(false);
-  const [isReferralModalOpen, setIsReferralModalOpen] = useState(false);
+
   const [showProSuiteModal, setShowProSuiteModal] = useState(false);
   const [modalSymbol, setModalSymbol] = useState('BTC/USDT');
   const [aiBotDraft, setAiBotDraft] = useState<AiBotDraft | null>(null);
@@ -1595,6 +1445,7 @@ export default function App() {
 
       if (bot.status !== 'RUNNING') return bot;
       const isRealExchange = botMode === 'DEMO' || botMode === 'LIVE';
+      if (!isRealExchange) return bot;
 
       if (isRealExchange && pendingExchangeBotIdsRef.current.has(bot.id)) {
         return bot;
@@ -1689,7 +1540,10 @@ export default function App() {
         if (!futEligibility.allowed) return bot;
 
         const futAvailMargin = isRealExchange
-          ? (walletsByMode[botMode]?.availableUsdt ?? getBalanceForMode(currentProfile, botMode))
+          ? resolveRealExchangeFuturesMargin(
+              futKey,
+              walletsByMode[botMode]?.availableUsdt ?? getBalanceForMode(currentProfile, botMode)
+            )
           : workingFuturesMargin;
 
         const cleanFutSym = guardedBot.pair.replace(/[^A-Z0-9]/gi, '').toUpperCase();
@@ -3788,15 +3642,6 @@ export default function App() {
     });
     handleSaveBots(resetBots);
 
-    // Clear settled external trades matching scope so Profit & Performance Hub resets cleanly too
-    updateExternalPlatforms((prev) => ({
-      ...prev,
-      trades: prev.trades.filter((t) => {
-        if (t.status !== 'SETTLED') return true;
-        return scope !== 'ALL' && (t.mode || 'PAPER') !== scope;
-      }),
-    }));
-
     // Reset wallet realizedPnl/fees counters for matching mode(s) without altering user cash or spot holdings
     const curProf = profileRef.current;
     const targetModes: Mode[] = scope === 'ALL' ? ['PAPER', 'DEMO', 'LIVE'] : [scope];
@@ -3972,7 +3817,7 @@ export default function App() {
     setActiveTab('settings');
   };
 
-  const handleSelectTab = (tab: 'home' | 'bots' | 'education' | 'demo-api' | 'history' | 'settings') => {
+  const handleSelectTab = (tab: 'home' | 'bots' | 'demo-api' | 'history' | 'settings') => {
     setIsMobileSidebarOpen(false);
     if (tab !== 'settings') {
       setRequestedSettingsTab(undefined);
@@ -3981,109 +3826,11 @@ export default function App() {
     if (tab === 'home') setSidebarSection('dashboard');
     else if (tab === 'bots') {
       setSidebarSection(botMarketScope === 'FUTURES' ? 'crypto-futures' : 'crypto-spot');
-      setSidebarSubMode(modeRef.current);
-    } else if (tab === 'education') setSidebarSection('learning');
-    else if (tab === 'history') {
+      setSidebarSubMode(modeRef.current === 'LIVE' ? 'LIVE' : 'DEMO');
+    } else if (tab === 'history') {
       setSidebarSection(historyMarketScope === 'FUTURES' ? 'crypto-futures' : 'crypto-spot');
       setSidebarSubMode('HISTORY');
     } else if (tab === 'settings') setSidebarSection('settings');
-  };
-
-  const updateExternalPlatforms = (updater: (prev: ExternalPlatformsState) => ExternalPlatformsState) => {
-    setExternalPlatforms((prev) => {
-      const next = updater(prev);
-      saveExternalPlatformsState(next);
-      return next;
-    });
-  };
-
-  const handleOpenExternalTrade = (
-    draft: Omit<ExternalTradeRecord, 'id' | 'openedAt' | 'status' | 'pnl'>
-  ) => {
-    const id = `ext_${draft.platform.toLowerCase()}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    const newTrade: ExternalTradeRecord = {
-      ...draft,
-      id,
-      status: 'OPEN',
-      pnl: 0,
-      openedAt: new Date().toISOString(),
-    };
-    updateExternalPlatforms((prev) => ({
-      ...prev,
-      balances: {
-        ...prev.balances,
-        [draft.platform]: {
-          ...prev.balances[draft.platform],
-          [draft.mode]: roundAmount(
-            Math.max(0, (prev.balances[draft.platform][draft.mode] ?? 0) - draft.amount),
-            2
-          ),
-        },
-      },
-      trades: [newTrade, ...prev.trades].slice(0, 300),
-    }));
-    showToast(`⚡ [${draft.platform} · ${draft.mode}] Opened ${draft.direction} ${draft.pair} ($${draft.amount})`);
-  };
-
-  const handleCloseMt5Trade = (tradeId: string, exitPrice: number) => {
-    updateExternalPlatforms((prev) => {
-      const target = prev.trades.find((t) => t.id === tradeId && t.status === 'OPEN');
-      if (!target) return prev;
-      const { settledTrade, balanceDelta } = closeMt5Trade(target, exitPrice);
-      const nextBal = roundAmount((prev.balances.MT5[target.mode] ?? 0) + balanceDelta, 2);
-      showToast(
-        `📊 [MT5 ${target.mode}] Closed ${target.pair} (${settledTrade.pnl >= 0 ? '+' : '-'}$${Math.abs(settledTrade.pnl).toFixed(2)})`
-      );
-      return {
-        ...prev,
-        balances: {
-          ...prev.balances,
-          MT5: {
-            ...prev.balances.MT5,
-            [target.mode]: nextBal,
-          },
-        },
-        trades: prev.trades.map((t) => (t.id === tradeId ? settledTrade : t)),
-      };
-    });
-  };
-
-  const handleSettleBinaryTrade = (tradeId: string, exitPrice: number) => {
-    updateExternalPlatforms((prev) => {
-      const target = prev.trades.find((t) => t.id === tradeId && t.status === 'OPEN');
-      if (!target) return prev;
-      const { settledTrade, balanceDelta } = settleBinaryTrade(target, exitPrice);
-      const nextBal = roundAmount((prev.balances[target.platform][target.mode] ?? 0) + balanceDelta, 2);
-
-      const isQuo = target.platform === 'QUOTEX';
-      const platformName = isQuo ? 'Quotex' : 'Pocket Option';
-      const tgMsg = formatBinarySettlementTelegramMessage({
-        platform: isQuo ? 'QUOTEX' : 'POCKET_OPTION',
-        mode: target.mode,
-        pair: target.pair,
-        direction: target.direction === 'PUT' ? 'PUT' : 'CALL',
-        stake: target.amount,
-        entryPrice: target.entryPrice,
-        exitPrice: settledTrade.exitPrice || exitPrice,
-        outcome: settledTrade.outcome || 'DRAW',
-        pnl: settledTrade.pnl || 0,
-        payoutPercent: target.payoutPercent ?? 88,
-        language: profileRef.current?.language || 'en',
-      });
-      dispatchRealtimeTelegramAlert('TRADE', `${platformName} ${settledTrade.outcome} ${target.pair}`, tgMsg, `binsettle:${target.id}`);
-
-      return {
-        ...prev,
-        balances: {
-          ...prev.balances,
-          [target.platform]: {
-            ...prev.balances[target.platform],
-            [target.mode]: nextBal,
-          },
-        },
-        trades: prev.trades.map((t) => (t.id === tradeId ? settledTrade : t)),
-      };
-    });
   };
 
   const handleSidebarNavigate = (section: SidebarSectionId, subMode?: BotSubMode) => {
@@ -4096,10 +3843,6 @@ export default function App() {
       setActiveTab('home');
       return;
     }
-    if (section === 'learning') {
-      setActiveTab('education');
-      return;
-    }
     if (section === 'settings') {
       setActiveTab('settings');
       return;
@@ -4109,7 +3852,7 @@ export default function App() {
       return;
     }
     if (section === 'bot-maintenance') {
-      const targetSub = subMode || sidebarSubMode || 'PAPER';
+      const targetSub = subMode || sidebarSubMode || 'DEMO';
       setSidebarSubMode(targetSub);
       if (targetSub === 'HISTORY') {
         setActiveTab('history');
@@ -4125,7 +3868,7 @@ export default function App() {
     }
     if (section === 'crypto-futures' || section === 'crypto-spot') {
       const scope = section === 'crypto-futures' ? 'FUTURES' : 'SPOT';
-      const targetSub = subMode || sidebarSubMode || 'PAPER';
+      const targetSub = subMode || sidebarSubMode || 'DEMO';
       setSidebarSubMode(targetSub);
       if (targetSub === 'HISTORY') {
         setHistoryMarketScope(scope);
@@ -4139,32 +3882,23 @@ export default function App() {
       }
       return;
     }
-    if (section === 'mt5' || section === 'quotex' || section === 'pocket-option') {
-      const targetSub = subMode || sidebarSubMode || 'PAPER';
-      setSidebarSubMode(targetSub);
-      if (targetSub !== 'HISTORY' && targetSub !== modeRef.current) {
-        handleSelectMode(targetSub);
-      }
-    }
   };
 
   // getBalanceForMode defined above handleSaveProfile; helper retained for safe non-negative balance adjustments
 
   const handleSelectMode = (newMode: Mode) => {
-    modeRef.current = newMode;
-    setMode(newMode);
-    storage.saveMode(newMode);
+    const safeMode: Mode = newMode === 'LIVE' ? 'LIVE' : 'DEMO';
+    modeRef.current = safeMode;
+    setMode(safeMode);
+    storage.saveMode(safeMode);
     if (
       (sidebarSection === 'crypto-futures' ||
-        sidebarSection === 'crypto-spot' ||
-        sidebarSection === 'mt5' ||
-        sidebarSection === 'quotex' ||
-        sidebarSection === 'pocket-option') &&
+        sidebarSection === 'crypto-spot') &&
       sidebarSubMode !== 'HISTORY'
     ) {
-      setSidebarSubMode(newMode);
+      setSidebarSubMode(safeMode);
     }
-    if (newMode === 'DEMO') {
+    if (safeMode === 'DEMO') {
       const hasDemoKey =
         Boolean(findExchangeKeyForExecution(exchangeKeysRef.current, 'DEMO', 'SPOT')) ||
         Boolean(findExchangeKeyForExecution(exchangeKeysRef.current, 'DEMO', 'FUTURES'));
@@ -4173,7 +3907,7 @@ export default function App() {
           ? '🟣 Switched to DEMO Mode · Testnet Exchange Execution Active'
           : '🟣 Switched to DEMO Mode · Connect a Demo/Testnet API Key in Settings to trade'
       );
-    } else if (newMode === 'LIVE') {
+    } else {
       const hasLiveKey =
         Boolean(findExchangeKeyForExecution(exchangeKeysRef.current, 'LIVE', 'SPOT')) ||
         Boolean(findExchangeKeyForExecution(exchangeKeysRef.current, 'LIVE', 'FUTURES'));
@@ -4182,8 +3916,6 @@ export default function App() {
           ? '🟠 Switched to REAL (LIVE) Mode · Real-Money Exchange Orders Active'
           : '🟠 Switched to REAL (LIVE) Mode · Connect a Mainnet API Key in Settings before trading'
       );
-    } else {
-      showToast('🟢 Switched to Paper Trade · Simulated Spot & Futures Mode Active');
     }
   };
 
@@ -5192,7 +4924,7 @@ export default function App() {
       desiredCount: params.selectedCandidates.length,
       capitalPerBot: params.capitalPerBot,
       leverage: Math.max(1, Math.min(10, Math.round(params.leverage || 3))),
-      marginType: params.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
+      marginType: 'ISOLATED',
       sidePreference: params.sidePreference,
       enforceSpotOnlyScope: false,
     });
@@ -5262,8 +4994,7 @@ export default function App() {
 
     handleSaveBots([...createdFuturesBots, ...botsRef.current]);
     const pairLabels = createdFuturesBots.map((b) => `${b.pair} (${b.config.leverage}x ${b.config.futuresSide || 'AUTO'})`).join(', ');
-    const deployedMarginLabel = params.marginType === 'CROSS' ? 'Cross' : 'Isolated';
-    showToast(`🔥 [${activeMode} FUTURES] Launched ${createdFuturesBots.length} ${deployedMarginLabel} Bot(s): ${pairLabels}`);
+    showToast(`🔥 [${activeMode} FUTURES] Launched ${createdFuturesBots.length} Isolated Bot(s): ${pairLabels}`);
 
     void refreshChartAnalysisForRunningBots(createdFuturesBots.map((b) => b.pair)).then(() => {
       runBotExecutionCycle(nextTickers);
@@ -5399,8 +5130,7 @@ export default function App() {
         ? getBalanceForMode(latestProf, activeMode)
         : (latestProf.futuresPaperBalance ?? DEFAULT_FUTURES_PAPER_BALANCE);
       const desiredSlots = Math.max(1, cap - runningAutoFutCount);
-      const resolvedPilotMarginType: 'ISOLATED' | 'CROSS' =
-        latestPilot.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED';
+      const resolvedPilotMarginType: 'ISOLATED' = 'ISOLATED';
       const batch = selectAutoFuturesDeploymentBatch({
         candidates: scan.candidates,
         existingBots: botsRef.current,
@@ -6918,16 +6648,35 @@ export default function App() {
       buildConsolidatedProfitSummary({
         bots,
         orders,
-        externalTrades: externalPlatforms.trades,
         modeFilter: mode,
       }),
-    [bots, orders, externalPlatforms.trades, mode]
+    [bots, orders, mode]
   );
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center font-mono text-xs">
-        Initializing AUVYQ Security & Trading Engine...
+      <div className="min-h-dvh bg-slate-950 text-slate-200 flex flex-col">
+        <div className="h-14 border-b border-slate-800 px-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-500 to-cyan-500" />
+            <span className="font-extrabold text-sm tracking-tight text-white">AUVYQ</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-16 h-6 rounded-md bg-slate-900 border border-slate-800 animate-pulse" />
+            <div className="w-7 h-7 rounded-md bg-slate-900 border border-slate-800 animate-pulse" />
+          </div>
+        </div>
+        <div className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="h-20 rounded-xl bg-slate-900 border border-slate-800 animate-pulse" />
+            <div className="h-20 rounded-xl bg-slate-900 border border-slate-800 animate-pulse" />
+            <div className="h-20 rounded-xl bg-slate-900 border border-slate-800 animate-pulse" />
+          </div>
+          <div className="h-64 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center gap-2.5">
+            <div className="w-6 h-6 rounded-full border-2 border-slate-700 border-t-emerald-400 animate-spin" />
+            <span className="text-xs font-mono text-slate-400">Opening AUVYQ...</span>
+          </div>
+        </div>
       </div>
     );
   }
@@ -7041,11 +6790,7 @@ export default function App() {
           language={profile.language}
           runningFuturesCount={(bots || []).filter((b) => b && b.status === 'RUNNING' && b.strategy === 'FUTURES_GRID').length}
           runningSpotCount={(bots || []).filter((b) => b && b.status === 'RUNNING' && b.strategy !== 'FUTURES_GRID').length}
-          openMt5Count={externalPlatforms.trades.filter((t) => t.platform === 'MT5' && t.status === 'OPEN').length}
-          openQuotexCount={externalPlatforms.trades.filter((t) => t.platform === 'QUOTEX' && t.status === 'OPEN').length}
-          openPocketCount={externalPlatforms.trades.filter((t) => t.platform === 'POCKET_OPTION' && t.status === 'OPEN').length}
           netProfitUsd={consolidatedProfitSummary.totalRealizedPnl}
-          activeTournamentsCount={tournaments.filter((t) => t.status === 'ACTIVE').length}
           isSuperAdmin={userAccount?.role === 'SUPER_ADMIN'}
           totalUsersCount={adminUsers.length}
           pendingUsersCount={adminUsers.filter((u) => u.accountStatus === 'PENDING_APPROVAL').length}
@@ -7086,7 +6831,6 @@ export default function App() {
             exchangeKeys={exchangeKeys}
             wallets={wallets}
             transfers={transfers}
-            externalPlatforms={externalPlatforms}
             language={profile.language}
             onUpdateSimulatedBalance={handleUpdateSimulatedBalance}
             onUpdateFuturesPaperBalance={handleUpdateFuturesPaperBalance}
@@ -7102,126 +6846,11 @@ export default function App() {
           />
         )}
 
-        {sidebarSection === 'mt5' && (
-          <Mt5BotWorkspace
-            subMode={sidebarSubMode}
-            onSelectSubMode={(sub) => {
-              setSidebarSubMode(sub);
-              if (sub !== 'HISTORY' && sub !== modeRef.current) {
-                handleSelectMode(sub);
-              }
-            }}
-            balances={externalPlatforms.balances.MT5}
-            configs={externalPlatforms.configs.MT5}
-            trades={externalPlatforms.trades}
-            language={profile.language}
-            onUpdateBalance={(targetMode, amount) => {
-              updateExternalPlatforms((prev) => ({
-                ...prev,
-                balances: {
-                  ...prev.balances,
-                  MT5: { ...prev.balances.MT5, [targetMode]: roundAmount(amount, 2) },
-                },
-              }));
-              showToast(`Updated MT5 ${targetMode} balance to $${amount.toFixed(2)}`);
-            }}
-            onUpdateConfig={(targetMode, patch) => {
-              updateExternalPlatforms((prev) => ({
-                ...prev,
-                configs: {
-                  ...prev.configs,
-                  MT5: {
-                    ...prev.configs.MT5,
-                    [targetMode]: { ...prev.configs.MT5[targetMode], ...patch },
-                  },
-                },
-              }));
-            }}
-            onOpenTrade={handleOpenExternalTrade}
-            onCloseTrade={handleCloseMt5Trade}
-            onClearHistory={() => {
-              updateExternalPlatforms((prev) => ({
-                ...prev,
-                trades: prev.trades.filter((t) => !(t.platform === 'MT5' && t.status === 'SETTLED')),
-              }));
-              showToast('Cleared settled MT5 trade history.');
-            }}
-            onSendTelegramSignal={(subject, html) =>
-              dispatchRealtimeTelegramAlert('TRADE', subject, html, `mt5:${Date.now()}`)
-            }
-            onNotify={showToast}
-          />
-        )}
-
-        {(sidebarSection === 'quotex' || sidebarSection === 'pocket-option') && (
-          <BinaryBotWorkspace
-            platform={sidebarSection === 'quotex' ? 'QUOTEX' : 'POCKET_OPTION'}
-            subMode={sidebarSubMode}
-            onSelectSubMode={(sub) => {
-              setSidebarSubMode(sub);
-              if (sub !== 'HISTORY' && sub !== modeRef.current) {
-                handleSelectMode(sub);
-              }
-            }}
-            balances={
-              sidebarSection === 'quotex'
-                ? externalPlatforms.balances.QUOTEX
-                : externalPlatforms.balances.POCKET_OPTION
-            }
-            configs={
-              sidebarSection === 'quotex'
-                ? externalPlatforms.configs.QUOTEX
-                : externalPlatforms.configs.POCKET_OPTION
-            }
-            trades={externalPlatforms.trades}
-            language={profile.language}
-            onUpdateBalance={(targetMode, amount) => {
-              const pid: ExternalPlatformId = sidebarSection === 'quotex' ? 'QUOTEX' : 'POCKET_OPTION';
-              updateExternalPlatforms((prev) => ({
-                ...prev,
-                balances: {
-                  ...prev.balances,
-                  [pid]: { ...prev.balances[pid], [targetMode]: roundAmount(amount, 2) },
-                },
-              }));
-              showToast(`Updated ${pid} ${targetMode} balance to $${amount.toFixed(2)}`);
-            }}
-            onUpdateConfig={(targetMode, patch) => {
-              const pid: ExternalPlatformId = sidebarSection === 'quotex' ? 'QUOTEX' : 'POCKET_OPTION';
-              updateExternalPlatforms((prev) => ({
-                ...prev,
-                configs: {
-                  ...prev.configs,
-                  [pid]: {
-                    ...prev.configs[pid],
-                    [targetMode]: { ...prev.configs[pid][targetMode], ...patch },
-                  },
-                },
-              }));
-            }}
-            onOpenTrade={handleOpenExternalTrade}
-            onSettleTrade={handleSettleBinaryTrade}
-            onClearHistory={() => {
-              const pid: ExternalPlatformId = sidebarSection === 'quotex' ? 'QUOTEX' : 'POCKET_OPTION';
-              updateExternalPlatforms((prev) => ({
-                ...prev,
-                trades: prev.trades.filter((t) => !(t.platform === pid && t.status === 'SETTLED')),
-              }));
-              showToast(`Cleared settled ${pid} trade history.`);
-            }}
-            onSendTelegramSignal={(subject, html) =>
-              dispatchRealtimeTelegramAlert('TRADE', subject, html, `bin:${Date.now()}`)
-            }
-            onNotify={showToast}
-          />
-        )}
-
         {sidebarSection === 'profit' && (
           <ProfitDashboard
             bots={bots}
             orders={orders}
             tickers={tickers}
-            externalTrades={externalPlatforms.trades}
             activeMode={mode}
             language={profile.language}
             userId={firebaseUser?.uid}
@@ -7235,38 +6864,6 @@ export default function App() {
             spotUnrealizedPnl={paperSpotEquitySummary.unrealizedPnl}
           />
         )}
-
-        <CoinScannerSingleBotWorkspace
-          isVisible={sidebarSection === 'coin-scanner-bot'}
-          tickers={tickers}
-          userId={firebaseUser?.uid}
-          language={profile.language}
-          defaultTelegramToken={profile.notifications?.telegramBotToken}
-          defaultTelegramChatId={profile.notifications?.telegramChatId}
-          morningGreetingEnabled={profile.notifications?.morningGreetingEnabled !== false}
-          profileMorningGreetingDate={profile.notifications?.lastMorningGreetingDate}
-          onMorningGreetingSent={(dateKey, targetChatId) => {
-            const curProf = profileRef.current;
-            const profChatId = normalizeTelegramChatId(curProf.notifications?.telegramChatId);
-            if (profChatId && profChatId === normalizeTelegramChatId(targetChatId)) {
-              sentTelegramKeysRef.current.add(`morning_${dateKey}`);
-              if (curProf.notifications?.lastMorningGreetingDate !== dateKey) {
-                const nextProf: UserProfile = {
-                  ...curProf,
-                  notifications: {
-                    ...curProf.notifications,
-                    lastMorningGreetingDate: dateKey,
-                  },
-                };
-                profileRef.current = nextProf;
-                handleSaveProfile(nextProf);
-              }
-            }
-          }}
-          bots={bots}
-          orders={orders}
-          externalTrades={externalPlatforms.trades}
-        />
 
         {sidebarSection === 'help-support' && (
           <HelpSupportDashboard
@@ -7362,41 +6959,14 @@ export default function App() {
           />
         )}
 
-        {sidebarSection === 'tournaments' && (
-          <TournamentHub
-            tournaments={tournaments}
-            currentUser={userAccount}
-            profile={profile}
-            bots={bots}
-            orders={orders}
-            tickers={tickers}
-            mode={mode}
-            language={profile.language}
-            onOpenQuickTrade={(sym, targetMode, side) => {
-              if (targetMode && targetMode !== modeRef.current) {
-                handleSelectMode(targetMode);
-              }
-              setModalSymbol(sym || 'BTC/USDT');
-              setQuickTradeInitialSide(side || 'BUY');
-              setIsQuickTradeOpen(true);
-            }}
-            onNotify={showToast}
-          />
-        )}
-
         {sidebarSection !== 'wallet' &&
-          sidebarSection !== 'mt5' &&
-          sidebarSection !== 'quotex' &&
-          sidebarSection !== 'pocket-option' &&
           sidebarSection !== 'profit' &&
           sidebarSection !== 'strategy-effectiveness' &&
           sidebarSection !== 'community-feed' &&
-          sidebarSection !== 'tournaments' &&
           sidebarSection !== 'super-admin-users' &&
           sidebarSection !== 'super-admin-offers' &&
           sidebarSection !== 'help-support' &&
           sidebarSection !== 'ai-assistant' &&
-          sidebarSection !== 'coin-scanner-bot' &&
           activeTab === 'home' && (
           <MarketOverview
             tickers={tickers}
@@ -7479,18 +7049,13 @@ export default function App() {
         {activeTab === 'bots' &&
           sidebarSubMode !== 'HISTORY' &&
           sidebarSection !== 'wallet' &&
-          sidebarSection !== 'mt5' &&
-          sidebarSection !== 'quotex' &&
-          sidebarSection !== 'pocket-option' &&
           sidebarSection !== 'profit' &&
           sidebarSection !== 'strategy-effectiveness' &&
           sidebarSection !== 'community-feed' &&
-          sidebarSection !== 'tournaments' &&
           sidebarSection !== 'super-admin-users' &&
           sidebarSection !== 'super-admin-offers' &&
           sidebarSection !== 'help-support' &&
-          sidebarSection !== 'ai-assistant' &&
-          sidebarSection !== 'coin-scanner-bot' && (
+          sidebarSection !== 'ai-assistant' && (
           <BotDashboard
             bots={bots}
             orders={orders}
@@ -7613,8 +7178,7 @@ export default function App() {
               const cur = profileRef.current;
               const prevPilot = cur.autoFuturesPilot;
               const toggleNow = Date.now();
-              const preservedMarginType: 'ISOLATED' | 'CROSS' =
-                prevPilot?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED';
+              const preservedMarginType: 'ISOLATED' = 'ISOLATED';
               const nextPilot: AutoFuturesPilotConfig = {
                 enabled,
                 maxConcurrentBots: prevPilot?.maxConcurrentBots || 2,
@@ -7652,8 +7216,7 @@ export default function App() {
               const safeLev = Math.max(1, Math.min(10, Math.round(nextLev || 3)));
               const cur = profileRef.current;
               const prevPilot = cur.autoFuturesPilot;
-              const preservedMarginType: 'ISOLATED' | 'CROSS' =
-                prevPilot?.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED';
+              const preservedMarginType: 'ISOLATED' = 'ISOLATED';
               const nextPilot: AutoFuturesPilotConfig = {
                 enabled: Boolean(prevPilot?.enabled),
                 maxConcurrentBots: prevPilot?.maxConcurrentBots || 2,
@@ -7757,50 +7320,13 @@ export default function App() {
         )}
 
         {sidebarSection !== 'wallet' &&
-          sidebarSection !== 'mt5' &&
-          sidebarSection !== 'quotex' &&
-          sidebarSection !== 'pocket-option' &&
           sidebarSection !== 'profit' &&
           sidebarSection !== 'strategy-effectiveness' &&
           sidebarSection !== 'community-feed' &&
-          sidebarSection !== 'tournaments' &&
           sidebarSection !== 'super-admin-users' &&
           sidebarSection !== 'super-admin-offers' &&
           sidebarSection !== 'help-support' &&
           sidebarSection !== 'ai-assistant' &&
-          sidebarSection !== 'coin-scanner-bot' &&
-          activeTab === 'education' && (
-          <EducationDashboard
-            language={profile.language}
-            mode={mode}
-            news={news}
-            tickers={tickers}
-            bots={bots}
-            orders={orders}
-            isRefreshingNews={isNewsRefreshing}
-            onRefreshNews={handleRefreshNews}
-            onNavigateToBots={() => handleSelectTab('bots')}
-            onDeployFromAcademy={(draft) => {
-              setAiBotDraft(draft);
-              setModalSymbol(draft.symbol);
-              setIsCreateBotOpen(true);
-            }}
-          />
-        )}
-
-        {sidebarSection !== 'wallet' &&
-          sidebarSection !== 'mt5' &&
-          sidebarSection !== 'quotex' &&
-          sidebarSection !== 'pocket-option' &&
-          sidebarSection !== 'profit' &&
-          sidebarSection !== 'strategy-effectiveness' &&
-          sidebarSection !== 'community-feed' &&
-          sidebarSection !== 'tournaments' &&
-          sidebarSection !== 'super-admin-users' &&
-          sidebarSection !== 'super-admin-offers' &&
-          sidebarSection !== 'help-support' &&
-          sidebarSection !== 'ai-assistant' &&
-          sidebarSection !== 'coin-scanner-bot' &&
           activeTab === 'demo-api' && (
           <DemoApiDashboard
             demoKeys={demoKeys}
@@ -7810,18 +7336,13 @@ export default function App() {
         )}
 
         {sidebarSection !== 'wallet' &&
-          sidebarSection !== 'mt5' &&
-          sidebarSection !== 'quotex' &&
-          sidebarSection !== 'pocket-option' &&
           sidebarSection !== 'profit' &&
           sidebarSection !== 'strategy-effectiveness' &&
           sidebarSection !== 'community-feed' &&
-          sidebarSection !== 'tournaments' &&
           sidebarSection !== 'super-admin-users' &&
           sidebarSection !== 'super-admin-offers' &&
           sidebarSection !== 'help-support' &&
           sidebarSection !== 'ai-assistant' &&
-          sidebarSection !== 'coin-scanner-bot' &&
           activeTab === 'history' && (
           <HistoryDashboard
             orders={orders}
@@ -7834,11 +7355,6 @@ export default function App() {
                 ? roundDec(paperSpotEquitySummary.realizedPnl + futuresPaperSummary.realizedPnl, 2)
                 : activeEquitySummary.realizedPnl
             }
-            externalPaperSettledCount={
-              externalPlatforms.trades.filter(
-                (t) => t.status === 'SETTLED' && (t.mode || 'PAPER') === 'PAPER'
-              ).length
-            }
             language={profile.language}
             onClearHistory={handleClearHistory}
             onDeleteOrder={handleDeleteSingleOrder}
@@ -7848,23 +7364,17 @@ export default function App() {
             onChangeMarketScope={setHistoryMarketScope}
             onShowToast={showToast}
             userId={firebaseUser?.uid}
-            externalTrades={externalPlatforms.trades}
           />
         )}
 
         {sidebarSection !== 'wallet' &&
-          sidebarSection !== 'mt5' &&
-          sidebarSection !== 'quotex' &&
-          sidebarSection !== 'pocket-option' &&
           sidebarSection !== 'profit' &&
           sidebarSection !== 'strategy-effectiveness' &&
           sidebarSection !== 'community-feed' &&
-          sidebarSection !== 'tournaments' &&
           sidebarSection !== 'super-admin-users' &&
           sidebarSection !== 'super-admin-offers' &&
           sidebarSection !== 'help-support' &&
           sidebarSection !== 'ai-assistant' &&
-          sidebarSection !== 'coin-scanner-bot' &&
           activeTab === 'settings' && (
           <SettingsDashboard
             profile={profile}
@@ -8106,7 +7616,7 @@ export default function App() {
               ...profileRef.current,
               autoFuturesPilot: {
                 ...cfg,
-                marginType: cfg.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
+                marginType: 'ISOLATED',
                 updatedAt: Date.now(),
               },
             });
@@ -8114,7 +7624,7 @@ export default function App() {
           onDeployAutoFuturesBots={(deployParams) => {
             handleDeployAutoFuturesBatch({
               ...deployParams,
-              marginType: deployParams.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED',
+              marginType: 'ISOLATED',
               targetMode: mode,
             });
           }}
@@ -8193,18 +7703,6 @@ export default function App() {
           isRefreshing={isNewsRefreshing}
           liveFeedsActive={liveNewsFeedsActive}
           language={profile.language}
-        />
-      )}
-
-      {/* Referral Hub & Rewards Modal */}
-      {isReferralModalOpen && (
-        <ReferralDashboardModal
-          isOpen={isReferralModalOpen}
-          onClose={() => setIsReferralModalOpen(false)}
-          profile={profile}
-          language={profile.language}
-          platformConfig={platformConfig}
-          onUpdateProfile={(updated) => handleSaveProfile({ ...profile, ...updated })}
         />
       )}
 

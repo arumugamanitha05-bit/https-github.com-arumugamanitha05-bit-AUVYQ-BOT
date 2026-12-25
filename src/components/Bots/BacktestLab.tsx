@@ -66,7 +66,7 @@ function getDecimals(price: number): number {
 export const BacktestLab: React.FC<BacktestLabProps> = ({
   tickers,
   bots = [],
-  currentMode = 'PAPER',
+  currentMode = 'DEMO',
   prefillBot = null,
   onClearPrefill,
   onDeployStrategy,
@@ -119,7 +119,7 @@ export const BacktestLab: React.FC<BacktestLabProps> = ({
 
   const [leverage, setLeverage] = useState<number>(3);
   const [futuresSide, setFuturesSide] = useState<'AUTO' | 'LONG' | 'SHORT'>('AUTO');
-  const [marginType, setMarginType] = useState<'ISOLATED' | 'CROSS'>('ISOLATED');
+  const [marginType, setMarginType] = useState<'ISOLATED'>('ISOLATED');
 
   const [takeProfitPercent, setTakeProfitPercent] = useState<number>(3.0);
   const [stopLossPercent, setStopLossPercent] = useState<number>(0);
@@ -187,7 +187,7 @@ export const BacktestLab: React.FC<BacktestLabProps> = ({
     setRsiSellThreshold(cfg.rsiSellThreshold ?? 66);
     setLeverage(cfg.leverage ?? 3);
     setFuturesSide(cfg.futuresSide || 'AUTO');
-    setMarginType(cfg.marginType || 'ISOLATED');
+    setMarginType('ISOLATED');
     setTakeProfitPercent(cfg.takeProfitPercent ?? 3.0);
     setStopLossPercent(cfg.stopLossPercent ?? 3.5);
     setTrailingStopEnabled(Boolean(cfg.trailingStopEnabled));
@@ -1418,10 +1418,10 @@ export const BacktestLab: React.FC<BacktestLabProps> = ({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => handleDeploy('PAPER')}
-                className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => handleDeploy('DEMO')}
+                className="px-4 py-2 bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/40 font-bold text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Deploy in Paper Mode
+                Deploy in Demo Mode
               </button>
 
               <button
@@ -1431,16 +1431,6 @@ export const BacktestLab: React.FC<BacktestLabProps> = ({
               >
                 Deploy in Real (Live) Mode
               </button>
-
-              {currentMode === 'DEMO' && (
-                <button
-                  type="button"
-                  onClick={() => handleDeploy('DEMO')}
-                  className="px-4 py-2 bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/40 font-bold text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Deploy in Demo Mode
-                </button>
-              )}
             </div>
           </div>
         </div>

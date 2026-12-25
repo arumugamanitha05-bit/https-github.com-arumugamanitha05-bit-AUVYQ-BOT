@@ -1,5 +1,6 @@
 import {
   User,
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -382,7 +383,46 @@ export function evaluateEmailApprovalEligibility(
   return result;
 }
 
+const POPUP_ASSERTION_GRACE_MS = 15_000;
+let googlePopupInFlight: Promise<User> | null = null;
+let lastGooglePopupSettledAt = 0;
+let popupAssertionGuardInstalled = false;
+
+export function isFirebasePopupAssertionError(err: unknown): boolean {
+  const message =
+    typeof err === 'string'
+      ? err
+      : typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message?: unknown }).message || '')
+        : '';
+  return message.toLowerCase().includes('pending promise was never set');
+}
+
+function installFirebasePopupAssertionGuard(): void {
+  if (popupAssertionGuardInstalled || typeof window === 'undefined') return;
+  popupAssertionGuardInstalled = true;
+  window.addEventListener('unhandledrejection', (event) => {
+    const popupRecentlyActive =
+      googlePopupInFlight !== null ||
+      (lastGooglePopupSettledAt > 0 && Date.now() - lastGooglePopupSettledAt <= POPUP_ASSERTION_GRACE_MS);
+    if (popupRecentlyActive && isFirebasePopupAssertionError(event.reason)) {
+      // @firebase/auth 13.3.0 PopupOperation.onAuthEvent can throw after pendingPromise
+      // was cleared when a popup closes or cancels mid-handshake.
+      event.preventDefault();
+    }
+  });
+}
+
+installFirebasePopupAssertionGuard();
+
 export function parseAuthError(err: unknown): AuthActionError {
+  if (isFirebasePopupAssertionError(err)) {
+    return {
+      code: 'auth/cancelled-popup-request',
+      message:
+        'Google sign-in popup was interrupted. Please tap Continue with Google once and keep the popup open until login finishes.',
+    };
+  }
   const anyErr = err as { code?: string; message?: string };
   const code = anyErr?.code || 'auth/unknown';
   switch (code) {
@@ -419,6 +459,23 @@ export function parseAuthError(err: unknown): AuthActionError {
       return { code, message: 'Too many attempts. Please wait a minute before trying again.' };
     case 'auth/popup-closed-by-user':
       return { code, message: 'Google sign-in popup was closed before completing login.' };
+    case 'auth/cancelled-popup-request':
+      return {
+        code,
+        message:
+          'Another Google sign-in attempt interrupted this request. Please tap Continue with Google once and try again.',
+      };
+    case 'auth/popup-blocked':
+      return {
+        code,
+        message: 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.',
+      };
+    case 'auth/web-storage-unsupported':
+      return {
+        code,
+        message:
+          'Your browser blocked storage required for Google sign-in. Enable cookies/site storage or try another browser.',
+      };
     case 'auth/unauthorized-domain':
       return {
         code,
@@ -489,27 +546,65 @@ export async function loginWithEmailPassword(email: string, password: string): P
 }
 
 export async function loginWithGoogle(referredByCode?: string): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  if (referredByCode && cred.user.email) {
-    const cleanRef = sanitizeReferralCode(referredByCode);
-    if (cleanRef.length >= 4) {
-      savePendingRegistration(cred.user.email, {
-        displayName: cred.user.displayName || undefined,
-        referredByCode: cleanRef,
-      });
-    }
+  installFirebasePopupAssertionGuard();
+  if (googlePopupInFlight) {
+    return googlePopupInFlight;
   }
-  if (cred.user.emailVerified) {
+
+  const previousUid = auth.currentUser?.uid || null;
+  const run = (async (): Promise<User> => {
+    let user: User;
     try {
-      await ensureUserDocument(cred.user, referredByCode);
+      const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+      user = cred.user;
     } catch (err) {
-      if (err instanceof DuplicateEmailRegistrationError || (err as { code?: string })?.code === DUPLICATE_EMAIL_ERROR_CODE) {
-        await logoutAccount().catch(() => {});
+      if (isFirebasePopupAssertionError(err)) {
+        if (auth.currentUser?.emailVerified && auth.currentUser.uid !== previousUid) {
+          user = auth.currentUser;
+        } else {
+          const wrapped = new Error(
+            'Google sign-in popup was interrupted. Please tap Continue with Google once and try again.'
+          ) as Error & { code?: string };
+          wrapped.code = 'auth/cancelled-popup-request';
+          throw wrapped;
+        }
+      } else {
+        throw err;
       }
-      throw err;
     }
+
+    if (referredByCode && user.email) {
+      const cleanRef = sanitizeReferralCode(referredByCode);
+      if (cleanRef.length >= 4) {
+        savePendingRegistration(user.email, {
+          displayName: user.displayName || undefined,
+          referredByCode: cleanRef,
+        });
+      }
+    }
+    if (user.emailVerified) {
+      try {
+        await ensureUserDocument(user, referredByCode);
+      } catch (err) {
+        if (
+          err instanceof DuplicateEmailRegistrationError ||
+          (err as { code?: string })?.code === DUPLICATE_EMAIL_ERROR_CODE
+        ) {
+          await logoutAccount().catch(() => {});
+        }
+        throw err;
+      }
+    }
+    return user;
+  })();
+
+  googlePopupInFlight = run;
+  try {
+    return await run;
+  } finally {
+    lastGooglePopupSettledAt = Date.now();
+    googlePopupInFlight = null;
   }
-  return cred.user;
 }
 
 export async function resendVerificationEmail(): Promise<void> {

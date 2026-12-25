@@ -184,7 +184,7 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
         setAutoPauseOnTradeClose(initialDraft.autoPauseOnTradeClose ?? true);
         if (initialDraft.leverage !== undefined) setFuturesLeverage(Math.max(1, Math.min(10, initialDraft.leverage)));
         setFuturesSide(initialDraft.futuresSide || 'AUTO');
-        setMarginType(initialDraft.marginType === 'CROSS' ? 'CROSS' : 'ISOLATED');
+        setMarginType('ISOLATED');
         setMultiTpEnabled(initialDraft.multiTpEnabled ?? true);
         setMoveSlOnTp1(initialDraft.moveSlOnTp1 ?? true);
         if (initialDraft.tp1ClosePercent !== undefined) setTp1ClosePercent(initialDraft.tp1ClosePercent);
@@ -643,9 +643,7 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                {strategy === 'FUTURES_GRID' && mode === 'PAPER'
-                  ? `Futures Paper Margin Available: $${futuresPaperBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })} Virtual USDT (Isolated)`
-                  : `Available ${mode} balance: $${paperBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })} USDT${connectedExchangeName ? ` · ${connectedExchangeName}` : ''}`}
+                {`Available ${mode === 'LIVE' ? 'LIVE' : 'DEMO'} balance: $${paperBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })} USDT${connectedExchangeName ? ` · ${connectedExchangeName}` : ''}`}
               </p>
             </div>
           </div>
@@ -678,11 +676,8 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
                 { id: 'REAL_SMART_CONFLUENCE', name: 'Smart Confluence', desc: 'Multi-factor RSI + EMA active scalping' },
                 {
                   id: 'FUTURES_GRID',
-                  name: mode === 'PAPER' ? 'Futures Paper (2x–10x)' : `${mode} Futures (2x–10x)`,
-                  desc:
-                    mode === 'PAPER'
-                      ? 'Isolated Margin LONG/SHORT · Virtual USDT'
-                      : `Isolated Margin LONG/SHORT · ${mode === 'DEMO' ? 'Testnet' : 'Live'} Exchange`,
+                  name: `${mode === 'LIVE' ? 'LIVE' : 'DEMO'} Futures (2x–10x)`,
+                  desc: `Isolated Margin LONG/SHORT · ${mode === 'LIVE' ? 'Live' : 'Testnet'} Exchange`,
                 },
                 { id: 'SCALP', name: 'High-Frequency Scalp', desc: 'Fee-aware Spot micro-gains (1.0% TP / 1x Spot)' },
               ].map((st) => {
@@ -1021,41 +1016,23 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
             </div>
           </div>
 
-          {/* Futures Margin Configuration (Isolated or Cross Margin) */}
+          {/* Futures Margin Configuration (Isolated Margin Only) */}
           {strategy === 'FUTURES_GRID' && (
             <div className="p-4 bg-slate-950 rounded-xl border border-amber-500/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                   <Sliders className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{mode === 'PAPER' ? 'Paper Futures Margin Settings' : `${mode} Futures Margin Settings`}</span>
+                  <span>{`${mode === 'LIVE' ? 'LIVE' : 'DEMO'} Futures Margin Settings`}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {(['ISOLATED', 'CROSS'] as const).map((mType) => (
-                    <button
-                      key={mType}
-                      type="button"
-                      onClick={() => setMarginType(mType)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
-                        marginType === mType
-                          ? mType === 'CROSS'
-                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
-                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
-                      }`}
-                    >
-                      {mType}
-                    </button>
-                  ))}
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
+                    ISOLATED ONLY
+                  </span>
                   <span className="px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800 text-[10px] font-mono font-bold">
-                    {mode === 'PAPER' ? 'VIRTUAL WALLET' : `${mode} EXCHANGE`}
+                    {`${mode === 'LIVE' ? 'LIVE' : 'DEMO'} EXCHANGE`}
                   </span>
                 </div>
               </div>
-              {marginType === 'CROSS' && (
-                <div className="text-[10px] font-mono text-cyan-300 bg-cyan-950/30 border border-cyan-500/30 rounded px-2.5 py-1.5">
-                  ⚖️ Cross Margin active: shared Futures wallet margin backs this position against liquidation; losses above initial allocation debit shared collateral.
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1802,8 +1779,8 @@ export const CreateBotModal: React.FC<CreateBotModalProps> = ({
               {missingExchangeKey
                 ? `Add ${mode === 'DEMO' ? 'Demo/Testnet' : 'Live'} API & Secret Key Required`
                 : strategy === 'FUTURES_GRID'
-                ? `Launch ${mode === 'PAPER' ? 'Paper' : mode} Futures Bot (${safeFuturesLev}x ISOLATED)`
-                : `Launch Bot in ${mode} Mode`}
+                ? `Launch ${mode === 'LIVE' ? 'LIVE' : 'DEMO'} Futures Bot (${safeFuturesLev}x ISOLATED)`
+                : `Launch Bot in ${mode === 'LIVE' ? 'LIVE' : 'DEMO'} Mode`}
             </span>
           </button>
         </form>
